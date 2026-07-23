@@ -505,7 +505,17 @@ class ReviewOutlineStep(Step):
             f"DRAFT CHAPTER\n{json.dumps(draft_chapter, ensure_ascii=False, indent=2)}\n\n"
             "Return this chapter only. Preserve its chapter number, every section and "
             "subsection count, all ordering, and every event_id. Preserve valid character "
-            "IDs. Give every section a chapter-specific purpose and every subsection a "
+            "IDs. For every key event, populate exactly one causal_links entry that states "
+            "who acts (actor_character_ids and actor_description), what action they take, "
+            "who or what is affected (target_character_ids, target_description, and "
+            "affected_object), why it happens (causal_origin and earlier cause_event_ids), "
+            "and the observable outcome. Use prior_event only with one or more strictly earlier "
+            "event IDs. Use character_decision, external_trigger, or background_condition when "
+            "an event begins a new causal chain, and make that origin concrete rather than "
+            "leaving the event unmotivated. Actors who act directly in the scene must be scene "
+            "participants. Ensure each outcome becomes the next relevant start state or a "
+            "planned state update; do not merely restate the event description. Give every "
+            "section a chapter-specific purpose and every subsection a "
             "distinct start state, irreversible state change, resulting state, and handoff. "
             "Populate planned_state_updates so every GLOBAL STORY PLAN thread opening, "
             "resolution, clue plant, clue payoff, and character turning point assigned to "
@@ -517,7 +527,17 @@ class ReviewOutlineStep(Step):
             "characters gradually as the story needs them instead of assembling them all at "
             "the opening for convenience. Give every section a concrete scene_location, "
             "scene_activity describing what is currently happening, and scene_phase describing "
-            "the scene's narrative stage rather than merely its topic. Give every section "
+            "the scene's narrative stage rather than merely its topic. Give every section a "
+            "scene_time using story-relative day and 24-hour start_time. Estimate a realistic "
+            "duration_minutes and explain it in duration_basis. Make elapsed_since_previous_minutes "
+            "match the actual gap after the previous scene ends, and set a defensible "
+            "minimum_elapsed_since_previous_minutes for travel, investigation, treatment, sleep, "
+            "analysis, hearings, or other work that cannot happen instantly. Set "
+            "requires_overnight_gap when the story must cross into a later day, and explain every "
+            "nonzero minimum or overnight requirement in constraint_reason. Use continuous only "
+            "for an immediate continuation, parallel only for a genuinely simultaneous scene, "
+            "and flashback or flashforward only for an intentional chronology break. Do not "
+            "compress incompatible travel or long-running tasks into the same day. Give every section "
             "a participant_presence entry for every participating character. Use "
             "location_status_before=not_introduced only at a character's first appearance; "
             "otherwise distinguish a known prior location from an unknown current location. "
@@ -542,7 +562,9 @@ class ReviewOutlineStep(Step):
             "its introduction. A character may be foreshadowed by name or reputation before "
             "appearing, but that alone does not make the character a scene participant. When "
             "a known location differs from scene_location, include a plausible movement, "
-            "summons, or meeting transition before the character participates in person."
+            "summons, or meeting transition before the character participates in person. Record "
+            "the minimum plausible movement or preparation time in required_transition_minutes; "
+            "it must fit between that character's previous scene and this one."
         )
 
     @staticmethod
@@ -576,12 +598,25 @@ class ReviewOutlineStep(Step):
                     f"Reviewed chapter {draft['chapter_no']} section "
                     f"{draft_section['section_no']} changed the event count"
                 )
+            if len(reviewed_section["causal_links"]) != len(
+                draft_section["causal_links"]
+            ):
+                raise ValueError(
+                    f"Reviewed chapter {draft['chapter_no']} section "
+                    f"{draft_section['section_no']} changed the causal link count"
+                )
             for reviewed_event, draft_event in zip(
                 reviewed_section["key_events"],
                 draft_section["key_events"],
                 strict=True,
             ):
                 reviewed_event["event_id"] = draft_event["event_id"]
+            for reviewed_link, draft_link in zip(
+                reviewed_section["causal_links"],
+                draft_section["causal_links"],
+                strict=True,
+            ):
+                reviewed_link["event_id"] = draft_link["event_id"]
             for reviewed_subsection, draft_subsection in zip(
                 reviewed_subsections, draft_subsections, strict=True
             ):

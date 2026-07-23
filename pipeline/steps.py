@@ -349,10 +349,14 @@ class GenerateOutlineStep(Step):
         chapters = []
         appeared_character_ids: set[str] = set()
         last_planned_locations: dict[str, str] = {}
+        previous_story_event_id: str | None = None
         for chapter_no in range(1, target["chapter_count"] + 1):
             sections = []
             for section_no in range(1, target["sections_per_chapter"] + 1):
                 phase = (chapter_no - 1) * target["sections_per_chapter"] + section_no
+                start_absolute_minutes = 9 * 60 + (phase - 1) * 120
+                scene_day = start_absolute_minutes // (24 * 60) + 1
+                scene_minute_of_day = start_absolute_minutes % (24 * 60)
                 purpose = (
                     f"Develop the theme '{input_data['scenario_idea']['theme']}' "
                     f"through story phase {phase}"
@@ -468,10 +472,48 @@ class GenerateOutlineStep(Step):
                                 "Establish what this character is doing during the scene"
                             ),
                             "participation_status": "active",
+                            "required_transition_minutes": 0,
                         }
                     )
                     appeared_character_ids.add(character_id)
                     last_planned_locations[character_id] = scene_location
+                causal_links = []
+                for event in key_events:
+                    cause_event_ids = (
+                        [previous_story_event_id]
+                        if previous_story_event_id is not None
+                        else []
+                    )
+                    causal_links.append(
+                        {
+                            "event_id": event["event_id"],
+                            "actor_character_ids": participants[:1],
+                            "actor_description": (
+                                "The primary scene participant"
+                                if participants
+                                else "An external story force"
+                            ),
+                            "action": event["description"],
+                            "target_character_ids": participants[1:2],
+                            "target_description": (
+                                "Another scene participant"
+                                if len(participants) > 1
+                                else "The current story situation"
+                            ),
+                            "affected_object": "The current story situation",
+                            "causal_origin": (
+                                "prior_event"
+                                if cause_event_ids
+                                else "background_condition"
+                            ),
+                            "cause_event_ids": cause_event_ids,
+                            "outcome": (
+                                f"The event produces the planned state change: "
+                                f"{event['description']}"
+                            ),
+                        }
+                    )
+                    previous_story_event_id = event["event_id"]
                 sections.append(
                     {
                         "section_no": section_no,
@@ -482,7 +524,24 @@ class GenerateOutlineStep(Step):
                             "Establish the concrete action currently unfolding during review"
                         ),
                         "scene_phase": "Establish the scene's narrative phase during review",
+                        "scene_time": {
+                            "day": scene_day,
+                            "start_time": (
+                                f"{scene_minute_of_day // 60:02d}:"
+                                f"{scene_minute_of_day % 60:02d}"
+                            ),
+                            "duration_minutes": 60,
+                            "elapsed_since_previous_minutes": 0 if phase == 1 else 60,
+                            "temporal_relation": "after_previous",
+                            "minimum_elapsed_since_previous_minutes": 0,
+                            "requires_overnight_gap": False,
+                            "duration_basis": (
+                                "Replace with a realistic duration for the reviewed scene"
+                            ),
+                            "constraint_reason": None,
+                        },
                         "key_events": key_events,
+                        "causal_links": causal_links,
                         "participating_characters": participants,
                         "participant_presence": participant_presence,
                         "subsections": subsections,
@@ -1331,7 +1390,14 @@ class GenerateSectionsStep(Step):
                         "scene_location": section["scene_location"],
                         "scene_activity": section["scene_activity"],
                         "scene_phase": section["scene_phase"],
+                        "scene_time": section["scene_time"],
                         "key_events": subsection["key_events"],
+                        "causal_links": [
+                            link
+                            for link in section["causal_links"]
+                            if link["event_id"]
+                            in {event["event_id"] for event in subsection["key_events"]}
+                        ],
                         "participating_characters": section[
                             "participating_characters"
                         ],

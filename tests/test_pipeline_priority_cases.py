@@ -436,7 +436,32 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
                 "scene_location": "office",
                 "scene_activity": "The protagonist reviews the case.",
                 "scene_phase": "setup",
+                "scene_time": {
+                    "day": 1,
+                    "start_time": "09:00",
+                    "duration_minutes": 60,
+                    "elapsed_since_previous_minutes": 0,
+                    "temporal_relation": "after_previous",
+                    "minimum_elapsed_since_previous_minutes": 0,
+                    "requires_overnight_gap": False,
+                    "duration_basis": "A short case review.",
+                    "constraint_reason": None,
+                },
                 "key_events": [deepcopy(event)],
+                "causal_links": [
+                    {
+                        "event_id": "phase-1-beat-1",
+                        "actor_character_ids": ["c001"],
+                        "actor_description": "The protagonist",
+                        "action": "Reviews the draft event.",
+                        "target_character_ids": [],
+                        "target_description": "The case",
+                        "affected_object": "The case file",
+                        "causal_origin": "character_decision",
+                        "cause_event_ids": [],
+                        "outcome": "The draft event is understood.",
+                    }
+                ],
                 "participating_characters": ["c001"],
                 "participant_presence": [
                     {
@@ -449,6 +474,7 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
                         "scene_role": "investigator",
                         "current_activity": "Reviewing the case file.",
                         "participation_status": "active",
+                        "required_transition_minutes": 0,
                     }
                 ],
                 "subsections": [deepcopy(subsection)],
@@ -459,6 +485,7 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     reviewed["chapter_no"] = 1
     reviewed["sections"][0]["section_no"] = 1
     reviewed["sections"][0]["key_events"][0]["event_id"] = "wrong"
+    reviewed["sections"][0]["causal_links"][0]["event_id"] = "wrong"
     reviewed["sections"][0]["subsections"][0]["subsection_no"] = 1
     reviewed["sections"][0]["subsections"][0]["key_events"][0][
         "event_id"
@@ -472,6 +499,9 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     assert restored["chapter_no"] == 5
     assert restored["sections"][0]["section_no"] == 6
     assert restored["sections"][0]["key_events"][0]["event_id"] == event[
+        "event_id"
+    ]
+    assert restored["sections"][0]["causal_links"][0]["event_id"] == event[
         "event_id"
     ]
     assert restored["sections"][0]["subsections"][0]["state_change"] == (
@@ -795,6 +825,12 @@ def test_minimal_steps_produce_schema_valid_outputs(make_context) -> None:
     assert all(section["scene_location"] for section in outline_sections)
     assert all(section["scene_activity"] for section in outline_sections)
     assert all(section["scene_phase"] for section in outline_sections)
+    assert all(section["scene_time"]["duration_minutes"] > 0 for section in outline_sections)
+    assert all(
+        [link["event_id"] for link in section["causal_links"]]
+        == [event["event_id"] for event in section["key_events"]]
+        for section in outline_sections
+    )
     assert all(
         [item["character_id"] for item in section["participant_presence"]]
         == section["participating_characters"]
@@ -844,6 +880,67 @@ def test_outline_rejects_inconsistent_character_presence(make_context) -> None:
             {"scenario_outline": outline},
         )
 
+
+def test_outline_rejects_impossible_scene_timing(make_context) -> None:
+    context, _ = make_context()
+    context.shared_data["input"]["scenario_idea"]["target_length"] = {
+        "chapter_count": 1,
+        "sections_per_chapter": 2,
+    }
+    output = StepExecutionEngine(build_minimal_steps()).run(context)
+
+    outline = deepcopy(output["scenario_outline"])
+    second_time = outline["chapters"][0]["sections"][1]["scene_time"]
+    second_time["minimum_elapsed_since_previous_minutes"] = 120
+    second_time["constraint_reason"] = "Laboratory analysis needs two hours."
+    with pytest.raises(ConsistencyCheckError, match="required minimum elapsed time"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
+
+    outline = deepcopy(output["scenario_outline"])
+    second_time = outline["chapters"][0]["sections"][1]["scene_time"]
+    second_time.update(
+        {
+            "start_time": "09:30",
+            "elapsed_since_previous_minutes": 30,
+            "temporal_relation": "parallel",
+        }
+    )
+    with pytest.raises(ConsistencyCheckError, match="scheduled in overlapping scenes"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
+
+
+def test_outline_rejects_invalid_causal_links(make_context) -> None:
+    context, _ = make_context()
+    context.shared_data["input"]["scenario_idea"]["target_length"] = {
+        "chapter_count": 1,
+        "sections_per_chapter": 2,
+    }
+    output = StepExecutionEngine(build_minimal_steps()).run(context)
+
+    outline = deepcopy(output["scenario_outline"])
+    second_link = outline["chapters"][0]["sections"][1]["causal_links"][0]
+    second_link["cause_event_ids"] = [second_link["event_id"]]
+    with pytest.raises(ConsistencyCheckError, match="causes that do not precede"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
+
+    outline = deepcopy(output["scenario_outline"])
+    first_link = outline["chapters"][0]["sections"][0]["causal_links"][0]
+    first_link["causal_origin"] = "prior_event"
+    first_link["cause_event_ids"] = []
+    with pytest.raises(ConsistencyCheckError, match="must reference an earlier event"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
 
 def test_scenario_body_quality_checks_length_and_required_events(make_context) -> None:
     context, _ = make_context()

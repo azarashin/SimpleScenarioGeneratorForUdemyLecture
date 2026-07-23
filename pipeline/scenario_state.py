@@ -84,6 +84,9 @@ def advance_scenario_state(
     occurred_events = list(state["occurred_events"])
     completed_event_id_list = updates["completed_event_ids"]
     completed_event_ids = set(completed_event_id_list)
+    causal_links_by_event = {
+        link["event_id"]: link for link in outline_section.get("causal_links", [])
+    }
     for event in outline_section["key_events"]:
         if event["event_id"] not in completed_event_ids:
             continue
@@ -93,6 +96,7 @@ def advance_scenario_state(
             "subsection_no": subsection_no,
             "event_id": event["event_id"],
             "description": event["description"],
+            "causal_link": deepcopy(causal_links_by_event.get(event["event_id"])),
         }
         if event_record not in occurred_events:
             occurred_events.append(event_record)

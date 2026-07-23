@@ -47,7 +47,9 @@ def test_section_prompt_contains_all_generation_inputs(make_context) -> None:
     assert section["participating_characters"][0] in prompt.text
     assert section["scene_location"] in prompt.text
     assert section["scene_activity"] in prompt.text
+    assert section["scene_time"]["start_time"] in prompt.text
     assert "participant_presence are binding" in prompt.text
+    assert "causal_links is binding" in prompt.text
     assert "the key is missing" in prompt.text
     assert "scenario-sections.schema.json" in prompt.text
     assert "narration requires speaker_id=null" in prompt.text

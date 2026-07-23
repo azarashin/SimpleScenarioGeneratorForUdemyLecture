@@ -62,10 +62,35 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
+                                "scene_time": {
+                                    "day": 1,
+                                    "start_time": "09:00",
+                                    "duration_minutes": 60,
+                                    "elapsed_since_previous_minutes": 0,
+                                    "temporal_relation": "after_previous",
+                                    "minimum_elapsed_since_previous_minutes": 0,
+                                    "requires_overnight_gap": False,
+                                    "duration_basis": "A short discussion.",
+                                    "constraint_reason": None,
+                                },
                                 "key_events": [
                                     {
                                         "event_id": "phase-1-beat-1",
                                         "description": "二人が出会う。",
+                                    }
+                                ],
+                                "causal_links": [
+                                    {
+                                        "event_id": "phase-1-beat-1",
+                                        "actor_character_ids": ["c001"],
+                                        "actor_description": "The character",
+                                        "action": "Starts the discussion.",
+                                        "target_character_ids": [],
+                                        "target_description": "The case",
+                                        "affected_object": "The discussion",
+                                        "causal_origin": "character_decision",
+                                        "cause_event_ids": [],
+                                        "outcome": "The discussion begins.",
                                     }
                                 ],
                                 "participating_characters": ["c001"],
@@ -80,6 +105,7 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                                         "scene_role": "speaker",
                                         "current_activity": "Discussing the case.",
                                         "participation_status": "active",
+                                        "required_transition_minutes": 0,
                                     }
                                 ],
                             }
@@ -170,10 +196,35 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
+                                "scene_time": {
+                                    "day": 1,
+                                    "start_time": "09:00",
+                                    "duration_minutes": 60,
+                                    "elapsed_since_previous_minutes": 0,
+                                    "temporal_relation": "after_previous",
+                                    "minimum_elapsed_since_previous_minutes": 0,
+                                    "requires_overnight_gap": False,
+                                    "duration_basis": "A short discussion.",
+                                    "constraint_reason": None,
+                                },
                                 "key_events": [
                                     {
                                         "event_id": "phase-1-beat-1",
                                         "description": "二人が出会う。",
+                                    }
+                                ],
+                                "causal_links": [
+                                    {
+                                        "event_id": "phase-1-beat-1",
+                                        "actor_character_ids": ["c001"],
+                                        "actor_description": "The character",
+                                        "action": "Starts the discussion.",
+                                        "target_character_ids": [],
+                                        "target_description": "The case",
+                                        "affected_object": "The discussion",
+                                        "causal_origin": "character_decision",
+                                        "cause_event_ids": [],
+                                        "outcome": "The discussion begins.",
                                     }
                                 ],
                                 "participating_characters": ["c001"],
@@ -188,6 +239,7 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                                         "scene_role": "speaker",
                                         "current_activity": "Discussing the case.",
                                         "participation_status": "active",
+                                        "required_transition_minutes": 0,
                                     }
                                 ],
                             }

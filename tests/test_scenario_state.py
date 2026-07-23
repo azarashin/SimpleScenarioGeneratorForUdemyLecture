@@ -150,6 +150,9 @@ def test_section_checkpoint_state_is_restored_and_passed_to_next_prompt(
     ]
     assert state["current_subsection"] == 1
     assert len(state["occurred_events"]) == 1
+    assert state["occurred_events"][0]["causal_link"]["event_id"] == (
+        "phase-1-beat-1"
+    )
     assert state["plan_progress"]["completed_event_ids"] == [
         "phase-1-beat-1"
     ]
