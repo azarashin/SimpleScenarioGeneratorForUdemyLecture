@@ -337,7 +337,9 @@ class ReviewOutlineStep(Step):
         cls._require_passed(data["review_report"], f"chapter {chapter_no}")
         chapter = cls._restore_chapter_identity(data["chapter"], draft)
         cls._validate_chapter_participation(chapter)
+        cls._normalize_chapter_elapsed_times(chapter, previous_chapter)
         cls._validate_chapter_timeline(chapter, previous_chapter)
+        data["chapter"] = deepcopy(chapter)
         return chapter
 
     @staticmethod
@@ -453,6 +455,39 @@ class ReviewOutlineStep(Step):
                     f"Reviewed chapter {chapter['chapter_no']} section "
                     f"{section['section_no']} must explain its time constraint"
                 )
+            previous_section = section
+
+    @classmethod
+    def _normalize_chapter_elapsed_times(
+        cls,
+        chapter: dict[str, Any],
+        previous_chapter: dict[str, Any] | None = None,
+    ) -> None:
+        """Recompute elapsed time, which is derived rather than creative data."""
+        previous_section = None
+        if previous_chapter is not None:
+            previous_section = previous_chapter["sections"][-1]
+
+        for section in chapter["sections"]:
+            scene_time = section["scene_time"]
+            if previous_section is None:
+                scene_time["elapsed_since_previous_minutes"] = 0
+            else:
+                previous_time = previous_section["scene_time"]
+                previous_start = cls._scene_start_minutes(previous_time)
+                scene_start = cls._scene_start_minutes(scene_time)
+                relation = scene_time["temporal_relation"]
+                if relation in {"after_previous", "continuous", "flashforward"}:
+                    previous_end = (
+                        previous_start + previous_time["duration_minutes"]
+                    )
+                    gap = scene_start - previous_end
+                    if gap >= 0:
+                        scene_time["elapsed_since_previous_minutes"] = gap
+                elif relation == "parallel":
+                    offset = scene_start - previous_start
+                    if offset >= 0:
+                        scene_time["elapsed_since_previous_minutes"] = offset
             previous_section = section
 
     @staticmethod

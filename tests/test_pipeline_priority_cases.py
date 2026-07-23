@@ -498,7 +498,11 @@ def test_outline_review_rejects_elapsed_time_measured_from_previous_start() -> N
     ):
         ReviewOutlineStep._validate_chapter_timeline(chapter)
 
-    chapter["sections"][1]["scene_time"]["elapsed_since_previous_minutes"] = 1320
+    ReviewOutlineStep._normalize_chapter_elapsed_times(chapter)
+    assert (
+        chapter["sections"][1]["scene_time"]["elapsed_since_previous_minutes"]
+        == 1320
+    )
     ReviewOutlineStep._validate_chapter_timeline(chapter)
 
 
