@@ -163,6 +163,7 @@ class ReviewOutlineStep(Step):
             previous_reviewed_chapter = (
                 reviewed_chapters[-1] if reviewed_chapters else None
             )
+            prior_reviewed_chapters = tuple(reviewed_chapters)
             chapter_prompt = self._chapter_prompt(
                 shared_input=shared_input,
                 profiles=profiles,
@@ -177,8 +178,8 @@ class ReviewOutlineStep(Step):
                 response_schema=chapter_response_schema,
                 response_name=f"scenario_outline_chapter_{chapter_no}_review",
                 transform=lambda data, draft=draft_chapter, number=chapter_no,
-                previous=previous_reviewed_chapter: (
-                    self._validated_chapter(data, draft, number, previous)
+                prior=prior_reviewed_chapters: (
+                    self._validated_chapter(data, draft, number, prior)
                 ),
             )
             reviewed_chapters.append(chapter_data["value"])
@@ -332,15 +333,93 @@ class ReviewOutlineStep(Step):
         data: dict[str, Any],
         draft: dict[str, Any],
         chapter_no: int,
-        previous_chapter: dict[str, Any] | None = None,
+        prior_chapters: tuple[dict[str, Any], ...] = (),
     ) -> dict[str, Any]:
         cls._require_passed(data["review_report"], f"chapter {chapter_no}")
         chapter = cls._restore_chapter_identity(data["chapter"], draft)
+        cls._normalize_chapter_presence_history(chapter, prior_chapters)
         cls._validate_chapter_participation(chapter)
+        previous_chapter = prior_chapters[-1] if prior_chapters else None
         cls._normalize_chapter_elapsed_times(chapter, previous_chapter)
         cls._validate_chapter_timeline(chapter, previous_chapter)
         data["chapter"] = deepcopy(chapter)
         return chapter
+
+    @classmethod
+    def _normalize_chapter_presence_history(
+        cls,
+        chapter: dict[str, Any],
+        prior_chapters: tuple[dict[str, Any], ...] = (),
+    ) -> None:
+        """Normalize identity and exact prior locations from authoritative history."""
+        introduced: set[str] = set()
+        last_in_person_locations: dict[str, str] = {}
+        last_in_person_end: dict[str, int] = {}
+
+        for prior_chapter in prior_chapters:
+            for section in prior_chapter["sections"]:
+                scene_end = (
+                    cls._scene_start_minutes(section["scene_time"])
+                    + section["scene_time"]["duration_minutes"]
+                )
+                for entry in section["participant_presence"]:
+                    character_id = entry["character_id"]
+                    introduced.add(character_id)
+                    if entry["presence_mode"] == "in_person":
+                        last_in_person_locations[character_id] = section[
+                            "scene_location"
+                        ]
+                        last_in_person_end[character_id] = scene_end
+
+        for section in chapter["sections"]:
+            scene_start = cls._scene_start_minutes(section["scene_time"])
+            scene_end = scene_start + section["scene_time"]["duration_minutes"]
+            participant_ids = section["participating_characters"]
+            presence_by_id = {
+                entry["character_id"]: entry
+                for entry in section["participant_presence"]
+            }
+            if (
+                len(presence_by_id) == len(section["participant_presence"])
+                and set(presence_by_id) == set(participant_ids)
+            ):
+                section["participant_presence"] = [
+                    presence_by_id[character_id]
+                    for character_id in participant_ids
+                ]
+
+            for entry in section["participant_presence"]:
+                character_id = entry["character_id"]
+                is_first_appearance = character_id not in introduced
+                entry["first_appearance"] = is_first_appearance
+                if is_first_appearance:
+                    entry["location_status_before"] = "not_introduced"
+                    entry["location_before"] = None
+                elif entry["location_status_before"] == "known":
+                    previous_location = last_in_person_locations.get(character_id)
+                    if previous_location is not None:
+                        entry["location_before"] = previous_location
+                        if (
+                            entry["presence_mode"] == "in_person"
+                            and previous_location != section["scene_location"]
+                            and entry["required_transition_minutes"] == 0
+                        ):
+                            available = scene_start - last_in_person_end.get(
+                                character_id, scene_start
+                            )
+                            if available > 0:
+                                entry["required_transition_minutes"] = min(
+                                    30, available
+                                )
+                elif entry["location_before"] is not None:
+                    entry["location_before"] = None
+
+                introduced.add(character_id)
+                if entry["presence_mode"] == "in_person":
+                    last_in_person_locations[character_id] = section[
+                        "scene_location"
+                    ]
+                    last_in_person_end[character_id] = scene_end
 
     @staticmethod
     def _validate_chapter_participation(chapter: dict[str, Any]) -> None:

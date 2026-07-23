@@ -506,6 +506,68 @@ def test_outline_review_rejects_elapsed_time_measured_from_previous_start() -> N
     ReviewOutlineStep._validate_chapter_timeline(chapter)
 
 
+def test_outline_review_normalizes_exact_prior_location_and_presence_order() -> None:
+    previous_location = "A long canonical location description."
+    prior_chapter = {
+        "sections": [
+            {
+                "scene_location": previous_location,
+                "scene_time": {
+                    "day": 1,
+                    "start_time": "09:00",
+                    "duration_minutes": 60,
+                },
+                "participant_presence": [
+                    {"character_id": "c001", "presence_mode": "in_person"}
+                ],
+            }
+        ]
+    }
+    chapter = {
+        "sections": [
+            {
+                "scene_location": "A new location.",
+                "scene_time": {
+                    "day": 1,
+                    "start_time": "11:00",
+                    "duration_minutes": 60,
+                },
+                "participating_characters": ["c001", "c002"],
+                "participant_presence": [
+                    {
+                        "character_id": "c002",
+                        "presence_mode": "in_person",
+                        "first_appearance": False,
+                        "location_status_before": "unknown",
+                        "location_before": "incorrect",
+                    },
+                    {
+                        "character_id": "c001",
+                        "presence_mode": "in_person",
+                        "first_appearance": False,
+                        "location_status_before": "known",
+                        "location_before": "shortened location",
+                        "required_transition_minutes": 0,
+                    },
+                ],
+            }
+        ]
+    }
+
+    ReviewOutlineStep._normalize_chapter_presence_history(
+        chapter, (prior_chapter,)
+    )
+
+    presence = chapter["sections"][0]["participant_presence"]
+    assert [entry["character_id"] for entry in presence] == ["c001", "c002"]
+    assert presence[0]["location_before"] == previous_location
+    assert presence[0]["required_transition_minutes"] == 30
+    assert presence[0]["first_appearance"] is False
+    assert presence[1]["first_appearance"] is True
+    assert presence[1]["location_status_before"] == "not_introduced"
+    assert presence[1]["location_before"] is None
+
+
 def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     event = {"event_id": "phase-1-beat-1", "description": "Draft event"}
     planned_updates = {
