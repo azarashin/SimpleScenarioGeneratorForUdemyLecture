@@ -1033,6 +1033,7 @@ def test_outline_rejects_inconsistent_character_presence(make_context) -> None:
     ][0]
     recurring_presence["location_status_before"] = "known"
     recurring_presence["location_before"] = "an impossible prior location"
+    recurring_presence["location_before_id"] = "loc-impossible"
 
     with pytest.raises(ConsistencyCheckError, match="does not match last in-person"):
         PipelineConsistencyChecker().check(

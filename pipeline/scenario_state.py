@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 
-STATE_VERSION = 4
+STATE_VERSION = 5
 
 
 def create_initial_scenario_state(character_ids: set[str]) -> dict[str, Any]:
@@ -59,7 +59,7 @@ def advance_scenario_state(
             raise ValueError(
                 f"Scenario state update contains unknown character {character_id!r}"
             )
-        state["character_locations"][character_id] = location_update["location"]
+        state["character_locations"][character_id] = location_update["location_id"]
 
     for possession_update in updates["possessions"]:
         character_id = possession_update["character_id"]

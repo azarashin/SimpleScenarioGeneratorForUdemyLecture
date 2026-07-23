@@ -386,8 +386,9 @@ class GenerateOutlineStep(Step):
 
         chapters = []
         appeared_character_ids: set[str] = set()
-        last_planned_locations: dict[str, str] = {}
+        last_planned_locations: dict[str, tuple[str, str]] = {}
         previous_story_event_id: str | None = None
+        location_catalog = []
         for chapter_no in range(1, target["chapter_count"] + 1):
             sections = []
             for section_no in range(1, target["sections_per_chapter"] + 1):
@@ -481,10 +482,26 @@ class GenerateOutlineStep(Step):
                 scene_location = (
                     "Establish a concrete story location during outline review"
                 )
+                scene_location_id = "loc-unresolved"
+                if not location_catalog:
+                    location_catalog.append(
+                        {
+                            "location_id": scene_location_id,
+                            "name": "Unresolved story location",
+                            "description": scene_location,
+                            "parent_location_id": None,
+                        }
+                    )
                 participant_presence = []
                 for character_id in participants:
                     first_appearance = character_id not in appeared_character_ids
-                    prior_location = last_planned_locations.get(character_id)
+                    prior_location_data = last_planned_locations.get(character_id)
+                    prior_location_id = (
+                        prior_location_data[0] if prior_location_data else None
+                    )
+                    prior_location = (
+                        prior_location_data[1] if prior_location_data else None
+                    )
                     participant_presence.append(
                         {
                             "character_id": character_id,
@@ -496,6 +513,7 @@ class GenerateOutlineStep(Step):
                                 else ("known" if prior_location else "unknown")
                             ),
                             "location_before": prior_location,
+                            "location_before_id": prior_location_id,
                             "entry_explanation": (
                                 "Establish this character's first appearance and reason "
                                 "for being present in the reviewed outline."
@@ -514,7 +532,10 @@ class GenerateOutlineStep(Step):
                         }
                     )
                     appeared_character_ids.add(character_id)
-                    last_planned_locations[character_id] = scene_location
+                    last_planned_locations[character_id] = (
+                        scene_location_id,
+                        scene_location,
+                    )
                 causal_links = []
                 for event in key_events:
                     cause_event_ids = (
@@ -558,6 +579,7 @@ class GenerateOutlineStep(Step):
                         "section_title": f"Section {chapter_no}-{section_no}",
                         "section_purpose": purpose,
                         "scene_location": scene_location,
+                        "scene_location_id": scene_location_id,
                         "scene_activity": (
                             "Establish the concrete action currently unfolding during review"
                         ),
@@ -608,6 +630,7 @@ class GenerateOutlineStep(Step):
                 "foreshadowing": [],
                 "character_arcs": [],
             },
+            "location_catalog": location_catalog,
             "chapters": chapters,
         }
 
@@ -1427,6 +1450,7 @@ class GenerateSectionsStep(Step):
                         "section_title": section["section_title"],
                         "section_purpose": subsection["subsection_purpose"],
                         "scene_location": section["scene_location"],
+                        "scene_location_id": section["scene_location_id"],
                         "scene_activity": section["scene_activity"],
                         "scene_phase": section["scene_phase"],
                         "scene_time": section["scene_time"],
@@ -2198,6 +2222,11 @@ class GenerateSectionsStep(Step):
         generated["chapter_no"] = chapter["chapter_no"]
         generated["section_no"] = section["section_no"]
         generated["section_title"] = section["section_title"]
+        for update in generated.get("state_updates", {}).get(
+            "character_locations", []
+        ):
+            if update.get("location") == section["scene_location"]:
+                update["location_id"] = section["scene_location_id"]
 
     @staticmethod
     def _validate_target(

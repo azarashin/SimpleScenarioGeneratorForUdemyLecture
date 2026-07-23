@@ -193,6 +193,7 @@ class ReviewOutlineStep(Step):
             "title": shared_input["scenario_idea"]["title"],
             "logline": shared_input["scenario_idea"]["premise"],
             "story_plan": story_plan,
+            "location_catalog": self._build_location_catalog(reviewed_chapters),
             "chapters": reviewed_chapters,
         }
         reviewed_outline = self._align_plan_transitions(reviewed_outline)
@@ -353,11 +354,19 @@ class ReviewOutlineStep(Step):
     ) -> None:
         """Normalize identity and exact prior locations from authoritative history."""
         introduced: set[str] = set()
-        last_in_person_locations: dict[str, str] = {}
+        last_in_person_locations: dict[str, tuple[str, str]] = {}
         last_in_person_end: dict[str, int] = {}
+        locations_by_description: dict[str, str] = {}
 
         for prior_chapter in prior_chapters:
             for section in prior_chapter["sections"]:
+                location_id = section.get("scene_location_id")
+                if location_id is None:
+                    location_id = cls._legacy_location_id(section["scene_location"])
+                    section["scene_location_id"] = location_id
+                locations_by_description.setdefault(
+                    section["scene_location"], location_id
+                )
                 scene_end = (
                     cls._scene_start_minutes(section["scene_time"])
                     + section["scene_time"]["duration_minutes"]
@@ -366,12 +375,22 @@ class ReviewOutlineStep(Step):
                     character_id = entry["character_id"]
                     introduced.add(character_id)
                     if entry["presence_mode"] == "in_person":
-                        last_in_person_locations[character_id] = section[
-                            "scene_location"
-                        ]
+                        last_in_person_locations[character_id] = (
+                            location_id,
+                            section["scene_location"],
+                        )
                         last_in_person_end[character_id] = scene_end
 
         for section in chapter["sections"]:
+            scene_location_id = section.get("scene_location_id")
+            if scene_location_id is None:
+                scene_location_id = locations_by_description.get(
+                    section["scene_location"]
+                ) or cls._legacy_location_id(section["scene_location"])
+                section["scene_location_id"] = scene_location_id
+            locations_by_description.setdefault(
+                section["scene_location"], scene_location_id
+            )
             scene_start = cls._scene_start_minutes(section["scene_time"])
             scene_end = scene_start + section["scene_time"]["duration_minutes"]
             participant_ids = section["participating_characters"]
@@ -395,13 +414,16 @@ class ReviewOutlineStep(Step):
                 if is_first_appearance:
                     entry["location_status_before"] = "not_introduced"
                     entry["location_before"] = None
+                    entry["location_before_id"] = None
                 elif entry["location_status_before"] == "known":
-                    previous_location = last_in_person_locations.get(character_id)
-                    if previous_location is not None:
+                    previous_location_data = last_in_person_locations.get(character_id)
+                    if previous_location_data is not None:
+                        previous_location_id, previous_location = previous_location_data
                         entry["location_before"] = previous_location
+                        entry["location_before_id"] = previous_location_id
                         if (
                             entry["presence_mode"] == "in_person"
-                            and previous_location != section["scene_location"]
+                            and previous_location_id != scene_location_id
                             and entry["required_transition_minutes"] == 0
                         ):
                             available = scene_start - last_in_person_end.get(
@@ -413,13 +435,42 @@ class ReviewOutlineStep(Step):
                                 )
                 elif entry["location_before"] is not None:
                     entry["location_before"] = None
+                    entry["location_before_id"] = None
+                else:
+                    entry["location_before_id"] = None
 
                 introduced.add(character_id)
                 if entry["presence_mode"] == "in_person":
-                    last_in_person_locations[character_id] = section[
-                        "scene_location"
-                    ]
+                    last_in_person_locations[character_id] = (
+                        scene_location_id,
+                        section["scene_location"],
+                    )
                     last_in_person_end[character_id] = scene_end
+
+    @staticmethod
+    def _legacy_location_id(description: str) -> str:
+        digest = hashlib.sha256(description.strip().encode("utf-8")).hexdigest()[:12]
+        return f"loc-legacy-{digest}"
+
+    @classmethod
+    def _build_location_catalog(
+        cls, chapters: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        catalog: dict[str, dict[str, Any]] = {}
+        for chapter in chapters:
+            for section in chapter["sections"]:
+                location_id = section["scene_location_id"]
+                description = section["scene_location"]
+                catalog.setdefault(
+                    location_id,
+                    {
+                        "location_id": location_id,
+                        "name": description.split("。", 1)[0],
+                        "description": description,
+                        "parent_location_id": None,
+                    },
+                )
+        return list(catalog.values())
 
     @staticmethod
     def _validate_chapter_participation(chapter: dict[str, Any]) -> None:
@@ -778,6 +829,11 @@ class ReviewOutlineStep(Step):
             "input source, but introductions must feel narratively earned. Introduce major "
             "characters gradually as the story needs them instead of assembling them all at "
             "the opening for convenience. Give every section a concrete scene_location, "
+            "and a stable scene_location_id beginning with loc-. Reuse the same ID whenever "
+            "the physical place is the same even if the prose description changes. Use a new "
+            "ID only for a genuinely different place. Set each known location_before_id to "
+            "the exact ID of that character's last in-person location; names and descriptions "
+            "are display text, not identity. "
             "scene_activity describing what is currently happening, and scene_phase describing "
             "the scene's narrative stage rather than merely its topic. Give every section a "
             "scene_time using story-relative day and 24-hour start_time. Estimate a realistic "

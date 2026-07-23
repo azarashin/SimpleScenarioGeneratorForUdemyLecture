@@ -223,6 +223,7 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
             {
                 "character_id": item["character_id"],
                 "location": section["scene_location"],
+                "location_id": section["scene_location_id"],
             }
             for item in section["participant_presence"]
             if item["presence_mode"] == "in_person"
@@ -348,12 +349,21 @@ def _scenario_section_response_schema() -> dict[str, Any]:
     }
     character_location_schema = {
         "type": "object",
-        "required": ["character_id", "location"],
+        "required": ["character_id", "location", "location_id"],
         "additionalProperties": False,
         "properties": {
             "character_id": non_empty_string,
             "location": {
                 "anyOf": [non_empty_string, {"type": "null"}],
+            },
+            "location_id": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "pattern": "^loc-[a-z0-9][a-z0-9-]*$",
+                    },
+                    {"type": "null"},
+                ],
             },
         },
     }

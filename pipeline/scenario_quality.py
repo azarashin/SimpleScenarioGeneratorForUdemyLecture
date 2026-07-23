@@ -25,7 +25,7 @@ class ScenarioBodyQualityChecker:
         )
         participants = set(outline_section["participating_characters"])
         location_updates = {
-            item["character_id"]: item["location"]
+            item["character_id"]: item["location_id"]
             for item in generated_section["state_updates"]["character_locations"]
         }
         expected_in_person = {
@@ -42,12 +42,12 @@ class ScenarioBodyQualityChecker:
         wrong_locations = {
             character_id: location_updates[character_id]
             for character_id in expected_in_person
-            if location_updates[character_id] != outline_section["scene_location"]
+            if location_updates[character_id] != outline_section["scene_location_id"]
         }
         if wrong_locations:
             self._fail(
-                f"{location} places in-person characters outside scene_location "
-                f"{outline_section['scene_location']!r}: {wrong_locations}"
+                f"{location} places in-person characters outside scene_location_id "
+                f"{outline_section['scene_location_id']!r}: {wrong_locations}"
             )
         incapacitated = {
             item["character_id"]

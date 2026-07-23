@@ -122,7 +122,7 @@
                         "type": "array",
                         "items": {
                             "type": "object",
-                            "required": ["character_id", "location"],
+                            "required": ["character_id", "location", "location_id"],
                             "additionalProperties": false,
                             "properties": {
                                 "character_id": {"$ref": "common.schema.json#/$defs/characterId"},
@@ -130,6 +130,15 @@
                                     "oneOf": [
                                         {"type": "null"},
                                         {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+                                    ]
+                                },
+                                "location_id": {
+                                    "oneOf": [
+                                        {"type": "null"},
+                                        {
+                                            "type": "string",
+                                            "pattern": "^loc-[a-z0-9][a-z0-9-]*$"
+                                        }
                                     ]
                                 }
                             }

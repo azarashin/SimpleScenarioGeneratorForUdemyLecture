@@ -7,6 +7,7 @@
         "title",
         "logline",
         "story_plan",
+        "location_catalog",
         "chapters"
     ],
     "additionalProperties": false,
@@ -44,6 +45,10 @@
                 }
             }
         },
+        "location_catalog": {
+            "type": "array",
+            "items": {"$ref": "#/$defs/locationDefinition"}
+        },
         "chapters": {
             "type": "array",
             "minItems": 1,
@@ -76,6 +81,7 @@
                                 "section_title",
                                 "section_purpose",
                                 "scene_location",
+                                "scene_location_id",
                                 "scene_activity",
                                 "scene_phase",
                                 "treatment_type",
@@ -98,6 +104,9 @@
                                 },
                                 "scene_location": {
                                     "$ref": "common.schema.json#/$defs/nonEmptyString"
+                                },
+                                "scene_location_id": {
+                                    "$ref": "#/$defs/locationId"
                                 },
                                 "scene_activity": {
                                     "$ref": "common.schema.json#/$defs/nonEmptyString"
@@ -201,6 +210,31 @@
         }
     },
     "$defs": {
+        "locationId": {
+            "type": "string",
+            "pattern": "^loc-[a-z0-9][a-z0-9-]*$"
+        },
+        "locationDefinition": {
+            "type": "object",
+            "required": [
+                "location_id",
+                "name",
+                "description",
+                "parent_location_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "location_id": {"$ref": "#/$defs/locationId"},
+                "name": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "description": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "parent_location_id": {
+                    "anyOf": [
+                        {"$ref": "#/$defs/locationId"},
+                        {"type": "null"}
+                    ]
+                }
+            }
+        },
         "causalLink": {
             "type": "object",
             "required": [
@@ -276,6 +310,7 @@
                 "first_appearance",
                 "location_status_before",
                 "location_before",
+                "location_before_id",
                 "entry_explanation",
                 "scene_role",
                 "current_activity",
@@ -289,6 +324,12 @@
                 "first_appearance": {"type": "boolean"},
                 "location_status_before": {"enum": ["not_introduced", "known", "unknown"]},
                 "location_before": {"type": ["string", "null"]},
+                "location_before_id": {
+                    "anyOf": [
+                        {"$ref": "#/$defs/locationId"},
+                        {"type": "null"}
+                    ]
+                },
                 "entry_explanation": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
                 "scene_role": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
                 "current_activity": {"$ref": "common.schema.json#/$defs/nonEmptyString"},

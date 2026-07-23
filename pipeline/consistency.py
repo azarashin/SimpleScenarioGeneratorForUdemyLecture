@@ -383,12 +383,26 @@ class PipelineConsistencyChecker:
         )
         valid_characters = self._character_ids(data)
         self._check_outline_story_plan(outline, valid_characters)
+        location_catalog = self._unique_items_by_key(
+            outline["location_catalog"],
+            "scenario_outline.location_catalog",
+            "location_id",
+        )
+        known_location_ids = set(location_catalog)
+        for location_id, definition in location_catalog.items():
+            parent_id = definition["parent_location_id"]
+            if parent_id is not None and parent_id not in known_location_ids:
+                self._fail(
+                    f"location {location_id} references unknown parent {parent_id}"
+                )
+            if parent_id == location_id:
+                self._fail(f"location {location_id} cannot be its own parent")
         first_section_participants: set[str] | None = None
         introduced_characters: set[str] = set()
         last_in_person_locations: dict[str, str] = {}
         previous_scene_start: int | None = None
         previous_scene_end: int | None = None
-        previous_scene_location: str | None = None
+        previous_scene_location_id: str | None = None
         character_intervals: dict[str, list[tuple[int, int]]] = {}
         character_last_end: dict[str, int] = {}
         for chapter in chapters:
@@ -404,6 +418,13 @@ class PipelineConsistencyChecker:
                 scene_start = (scene_time["day"] - 1) * 24 * 60 + hour * 60 + minute
                 scene_end = scene_start + scene_time["duration_minutes"]
                 relation = scene_time["temporal_relation"]
+                scene_location_id = section["scene_location_id"]
+                if scene_location_id not in known_location_ids:
+                    self._fail(
+                        f"chapter {chapter['chapter_no']} section "
+                        f"{section['section_no']} references unknown location "
+                        f"{scene_location_id}"
+                    )
                 if previous_scene_start is None:
                     if scene_time["elapsed_since_previous_minutes"] != 0:
                         self._fail("the first scene must have zero elapsed time from previous")
@@ -425,7 +446,7 @@ class PipelineConsistencyChecker:
                             "does not allow the required minimum elapsed time"
                         )
                     if relation == "continuous" and (
-                        gap != 0 or section["scene_location"] != previous_scene_location
+                        gap != 0 or scene_location_id != previous_scene_location_id
                     ):
                         self._fail(
                             f"chapter {chapter['chapter_no']} section {section['section_no']} "
@@ -529,39 +550,37 @@ class PipelineConsistencyChecker:
                             f"character {character_id} cannot return to not_introduced status"
                         )
                     if item["location_status_before"] == "known":
-                        if not item["location_before"] or not item["location_before"].strip():
+                        if item["location_before_id"] is None:
                             self._fail(
                                 f"character {character_id} with a known prior location must "
-                                "define location_before"
+                                "define location_before_id"
                             )
                         expected_location = last_in_person_locations.get(character_id)
                         if (
                             expected_location is not None
-                            and item["location_before"] != expected_location
+                            and item["location_before_id"] != expected_location
                         ):
                             self._fail(
-                                f"character {character_id} prior location "
-                                f"{item['location_before']!r} does not match last in-person "
-                                f"location {expected_location!r}"
+                                f"character {character_id} prior location ID "
+                                f"{item['location_before_id']!r} does not match last "
+                                f"in-person location ID {expected_location!r}"
                             )
                         if (
                             item["presence_mode"] == "in_person"
-                            and item["location_before"] != section["scene_location"]
+                            and item["location_before_id"] != scene_location_id
                             and item["required_transition_minutes"] == 0
                         ):
                             self._fail(
                                 f"character {character_id} changes location without transition time"
                             )
-                    elif item["location_before"] is not None:
+                    elif item["location_before_id"] is not None:
                         self._fail(
-                            f"character {character_id} may define location_before only when "
+                            f"character {character_id} may define location_before_id only when "
                             "location_status_before is known"
                         )
                     introduced_characters.add(character_id)
                     if item["presence_mode"] == "in_person":
-                        last_in_person_locations[character_id] = section[
-                            "scene_location"
-                        ]
+                        last_in_person_locations[character_id] = scene_location_id
                     if relation not in {"flashback", "flashforward"}:
                         character_intervals.setdefault(character_id, []).append(
                             (scene_start, scene_end)
@@ -615,7 +634,7 @@ class PipelineConsistencyChecker:
                             )
                 previous_scene_start = scene_start
                 previous_scene_end = scene_end
-                previous_scene_location = section["scene_location"]
+                previous_scene_location_id = scene_location_id
         if (
             len(valid_characters) >= 5
             and first_section_participants == valid_characters

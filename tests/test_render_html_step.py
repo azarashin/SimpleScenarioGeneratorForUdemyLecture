@@ -49,6 +49,14 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                 "title": "物語",
                 "logline": "二人の物語",
                 "story_plan": _story_plan(),
+                "location_catalog": [
+                    {
+                        "location_id": "loc-office",
+                        "name": "office",
+                        "description": "office",
+                        "parent_location_id": None,
+                    }
+                ],
                 "chapters": [
                     {
                         "chapter_no": 1,
@@ -59,6 +67,7 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                                 "section_no": 1,
                                 "section_title": "雨",
                                 "section_purpose": "出会う",
+                                "scene_location_id": "loc-office",
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
@@ -101,6 +110,7 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                                         "presence_mode": "in_person",
                                         "first_appearance": True,
                                         "location_status_before": "not_introduced",
+                                        "location_before_id": None,
                                         "location_before": None,
                                         "entry_explanation": "The character begins here.",
                                         "scene_role": "speaker",
@@ -184,6 +194,14 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                 "title": "物語",
                 "logline": "二人の物語",
                 "story_plan": _story_plan(),
+                "location_catalog": [
+                    {
+                        "location_id": "loc-office",
+                        "name": "office",
+                        "description": "office",
+                        "parent_location_id": None,
+                    }
+                ],
                 "chapters": [
                     {
                         "chapter_no": 1,
@@ -194,6 +212,7 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                                 "section_no": 1,
                                 "section_title": "雨",
                                 "section_purpose": "出会う",
+                                "scene_location_id": "loc-office",
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
@@ -236,6 +255,7 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                                         "presence_mode": "in_person",
                                         "first_appearance": True,
                                         "location_status_before": "not_introduced",
+                                        "location_before_id": None,
                                         "location_before": None,
                                         "entry_explanation": "The character begins here.",
                                         "scene_role": "speaker",
