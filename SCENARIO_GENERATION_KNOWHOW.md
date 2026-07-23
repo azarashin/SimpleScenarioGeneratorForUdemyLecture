@@ -362,6 +362,165 @@ Step 04から再開すると、本文と章節設計が食い違う可能性が�
 変更せず、画像チェックポイントを再利用できる状態にします。ただし参加人物や設定が変化した
 場合は、古い画像を無理に流用せずStep 03も再生成する方が安全です。
 
+## アウトライン生成・レビューの整合性エラーへの対処
+
+### `--input`と`--from-step`の役割を分けて考える
+
+`--input`で指定したファイルが、今回の実行で読み込む企画入力です。別の実行で使った
+`examples/rough-idea.txt`が、OpenAI APIのアカウントやAPIキーを通じて自動的に混入することは
+通常ありません。API呼び出しは、パイプラインがそのリクエストへ明示的に含めたプロンプト、
+入力データ、再開時に読み込んだ成果物をもとに生成されます。
+
+別作品の雰囲気が混ざったように見える場合は、モデルの「記憶」より先に次を確認します。
+
+- コマンドの`--input`が意図したファイルを指しているか
+- 同じ`--run-id`の`output/<run-id>/`に以前の成果物が残っていないか
+- `--from-step`より前のステップから、古い成果物が依存データとして読み込まれていないか
+- 入力、キャラクター設定、アウトライン、プロンプトに過去作品固有の語句が残っていないか
+- `run-state.json`と`trace.jsonl`で、どの成果物やチェックポイントが再利用されたか
+
+たとえば次のコマンドでは、入力ファイルは`output/seven_meeting/idea.txt`です。
+`examples/rough-idea.txt`が直接使われるわけではありません。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.openai.config.json `
+  --input output/seven_meeting/idea.txt `
+  --run-id seven_meeting `
+  --from-step step-01-generate-character-profiles
+```
+
+ただし、同じrun IDのStep 00成果物を再利用する設計になっている場合、`--from-step`より前の成果物は
+引き継がれます。入力を変更したときは、再開位置と既存成果物の組み合わせを必ず確認します。
+
+### 空文字エラーは入力フィールドまで遡って確認する
+
+次のエラーは、`rough_idea`が存在していても内容が空文字であることを示します。
+
+```text
+Schema validation failed (..., input, rough_idea): '' should be non-empty
+```
+
+リトライを増やしても、入力自体が空なら改善しません。`--input`先のファイル内容、文字コード、
+入力変換後のStep 00成果物を確認します。モデル出力の問題と入力検証の問題を混同しないことが
+重要です。
+
+### 補助ルールは`story_rules`として企画本体から分離する
+
+後続工程で設定をぶらさないための制約は、物語の概要へ混ぜず、`scenario_idea.story_rules`へ
+格納します。`story_rules`はOpenAI固有の標準項目ではなく、このパイプラインの正式な補助項目です。
+
+代表例は次のとおりです。
+
+- 知的財産権や契約状態の変化順序
+- 似た役割を持つ人物の区別
+- 解散、破産、事業終了などの年表順序
+- 通常場面、モンタージュ、年表処理の使い分け
+
+スキーマで`additionalProperties: false`を使用している場合、新しいフィールドを入力へ足すだけでは
+検証エラーになります。入力スキーマ、生成プロンプト、出力への引き継ぎ、テストを一緒に更新します。
+
+### 因果関係の人物IDは、その場面の参加人物に限定する
+
+`causal_links.actor_character_ids`と`target_character_ids`へ人物IDを入れる場合、その人物は原則として
+同じ節の`participating_characters`および`participant_presence`に含まれている必要があります。
+
+```text
+causal link ... has actors who are not scene participants
+```
+
+このエラーを名前の補正だけで回避してはいけません。実際にその人物が行動しているなら参加人物へ追加し、
+過去の行為や場外の影響を説明しているだけなら、人物IDを直接の行為者として設定せず
+`actor_description`、`causal_origin`、`cause_event_ids`などで表現します。
+
+レビュー結果はキャッシュへ保存する前にも検証します。不整合な章をキャッシュすると、再実行のたびに
+同じ不正データを読み込むことになるためです。
+
+### 経過時間は直前場面の「終了時刻」から正規化する
+
+`elapsed_since_previous_minutes`は、直前場面の開始時刻ではなく終了時刻から現在場面の開始時刻までの
+経過分数です。
+
+```text
+previous_end = previous_start + previous_duration_minutes
+elapsed_since_previous_minutes = current_start - previous_end
+```
+
+日をまたぐ場合は日数を分へ換算して計算します。たとえば前場面終了から21日後の同時刻なら
+`21 × 24 × 60 = 30240`分ですが、前場面の終了が開始より120分後なら差分は`30120`分です。
+
+モデルへこの算術を何度も修正させるより、章レビュー後にコード側でタイムラインから決定的に
+正規化し、その後で次を検証する方が安定します。
+
+- 場面開始時刻と経過時間が一致する
+- `minimum_elapsed_since_previous_minutes`を満たす
+- `requires_overnight_gap`を満たす
+- `continuous`な場面に不自然な空白や場所移動がない
+
+章単位レビューのキャッシュを読み込む場合も、正規化と検証をキャッシュ採用前に実施します。
+
+人物の`required_transition_minutes`が実際の場面間隔を超える場合は、必要時間をコード側で
+切り詰めません。章のチェックポイントを確定する前に移動時間を検証し、不足していれば
+「利用可能な時系列に合わせて必要時間を再評価する」または「場面開始時刻を遅らせる」修正を、
+正確なエラー理由とともに同じ章のレビューへ差し戻します。これにより、全章の生成後にStep 02全体を
+失敗させるのではなく、該当章だけを設定された回数までリトライできます。
+
+### 場所の表示文ではなく安定した位置IDで人物移動を管理する
+
+場所を自然言語だけで比較すると、同じ場所でも表記の詳しさによって不一致になります。
+
+```text
+ビルドの貸事務所
+地方交通会社の元社員寮に近い小さな貸事務所。窓際に……
+```
+
+この問題を避けるため、アウトラインに`location_catalog`を設け、場所を次のIDで管理します。
+
+```json
+{
+  "location_id": "loc-build-office",
+  "name": "ビルドの貸事務所",
+  "description": "地方交通会社の元社員寮に近い小さな貸事務所",
+  "parent_location_id": null
+}
+```
+
+各節は`scene_location_id`、参加人物の直前位置は`location_before_id`、本文生成後の人物位置更新は
+`state_updates.character_locations[].location_id`を使用します。表示用の`scene_location`や
+`location`は残しますが、連続性判定の正本はIDです。
+
+運用ルールは次のとおりです。
+
+- 同じ物理的な場所には、表記が変わっても同じIDを使う
+- 別の場所には同じIDを流用しない
+- カタログに存在しないIDを節から参照しない
+- 親子関係が必要な場合だけ`parent_location_id`を使う
+- `continuous`な場面や人物の直前位置はIDで比較する
+- 古い章レビューキャッシュには決定的なIDを補完してから検証する
+
+位置ID導入後はアウトラインと本文状態のスキーマが変わります。古いアウトラインのままStep 03以降から
+再開せず、Step 02から再開します。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.openai.config.json `
+  --input examples/compile-idea.txt `
+  --run-id compile `
+  --from-step step-02-generate-outline
+```
+
+### エラー修正後の確認手順
+
+アウトライン整合性を修正したときは、少なくとも次を確認します。
+
+1. 更新したJSON Schemaが構文上正しい
+2. mock生成を含む全テストが成功する
+3. 章レビューの新規応答と既存キャッシュの両方を検証できる
+4. `run-state.json`で意図したステップから再開している
+5. `trace.jsonl`でキャッシュ採用、正規化、リトライ理由を確認できる
+
+今回の位置ID対応時点では、全154テストが成功しています。
+
 ---
 
 ## キャラクター画像生成のノウハウ

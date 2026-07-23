@@ -343,8 +343,44 @@ class ReviewOutlineStep(Step):
         previous_chapter = prior_chapters[-1] if prior_chapters else None
         cls._normalize_chapter_elapsed_times(chapter, previous_chapter)
         cls._validate_chapter_timeline(chapter, previous_chapter)
+        cls._validate_chapter_character_transitions(chapter, prior_chapters)
         data["chapter"] = deepcopy(chapter)
         return chapter
+
+    @classmethod
+    def _validate_chapter_character_transitions(
+        cls,
+        chapter: dict[str, Any],
+        prior_chapters: tuple[dict[str, Any], ...] = (),
+    ) -> None:
+        """Reject impossible participant movement before caching a reviewed chapter."""
+        character_last_end: dict[str, int] = {}
+        for historical_chapter in (*prior_chapters, chapter):
+            for section in historical_chapter["sections"]:
+                relation = section["scene_time"].get(
+                    "temporal_relation", "after_previous"
+                )
+                if relation in {"flashback", "flashforward"}:
+                    continue
+                scene_start = cls._scene_start_minutes(section["scene_time"])
+                scene_end = (
+                    scene_start + section["scene_time"]["duration_minutes"]
+                )
+                for entry in section["participant_presence"]:
+                    character_id = entry["character_id"]
+                    prior_end = character_last_end.get(character_id)
+                    if (
+                        historical_chapter is chapter
+                        and prior_end is not None
+                        and scene_start - prior_end
+                        < entry["required_transition_minutes"]
+                    ):
+                        raise ConsistencyCheckError(
+                            f"Consistency check failed: character {character_id} "
+                            "lacks required transition time at chapter "
+                            f"{chapter['chapter_no']} section {section['section_no']}"
+                        )
+                    character_last_end[character_id] = scene_end
 
     @classmethod
     def _normalize_chapter_presence_history(
@@ -651,6 +687,7 @@ class ReviewOutlineStep(Step):
         ).hexdigest()
         checkpoint_dir = Path(context.artifacts_dir) / "outline-review-units"
         checkpoint_path = checkpoint_dir / f"{unit_key}.json"
+        checkpoint_failure_reason = ""
         if checkpoint_path.exists() and not context.force:
             try:
                 checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
@@ -674,6 +711,7 @@ class ReviewOutlineStep(Step):
                         "model": context.config.text_generation.model,
                     }
             except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                checkpoint_failure_reason = str(exc)
                 context.trace_logger.log(
                     {
                         "run_id": context.run_id,
@@ -692,7 +730,7 @@ class ReviewOutlineStep(Step):
         )
         if strategy.fallback_enabled:
             phases.append("fallback")
-        failure_reason = ""
+        failure_reason = checkpoint_failure_reason
         input_tokens = 0
         output_tokens = 0
         for attempt, phase in enumerate(phases, start=1):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -568,6 +569,60 @@ def test_outline_review_normalizes_exact_prior_location_and_presence_order() -> 
     assert presence[1]["location_before"] is None
 
 
+def test_outline_review_retries_chapter_for_insufficient_character_transition() -> None:
+    prior_chapter = {
+        "chapter_no": 5,
+        "sections": [
+            {
+                "section_no": 3,
+                "scene_time": {
+                    "day": 524,
+                    "start_time": "15:00",
+                    "duration_minutes": 150,
+                    "temporal_relation": "after_previous",
+                },
+                "participant_presence": [
+                    {
+                        "character_id": "c001",
+                        "required_transition_minutes": 30,
+                    }
+                ],
+            }
+        ],
+    }
+    chapter = {
+        "chapter_no": 6,
+        "sections": [
+            {
+                "section_no": 3,
+                "scene_time": {
+                    "day": 525,
+                    "start_time": "10:00",
+                    "duration_minutes": 210,
+                    "temporal_relation": "after_previous",
+                },
+                "participant_presence": [
+                    {
+                        "character_id": "c001",
+                        "required_transition_minutes": 1020,
+                    }
+                ],
+            }
+        ],
+    }
+
+    with pytest.raises(
+        ConsistencyCheckError,
+        match=(
+            "character c001 lacks required transition time "
+            "at chapter 6 section 3"
+        ),
+    ):
+        ReviewOutlineStep._validate_chapter_character_transitions(
+            chapter, (prior_chapter,)
+        )
+
+
 def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     event = {"event_id": "phase-1-beat-1", "description": "Draft event"}
     planned_updates = {
@@ -735,6 +790,82 @@ def test_outline_review_unit_retries_with_exact_validation_feedback(
         if event.get("event") == "outline_review_unit_failed"
     ]
     assert failed[0]["unit"] == "chapter-003"
+
+
+def test_outline_review_rejected_checkpoint_feedback_reaches_first_retry(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    prompt = "review chapter 6"
+    response_schema = {"type": "object"}
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "prompt": prompt,
+                "model": context.config.text_generation.model,
+                "schema": response_schema,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    checkpoint_dir = Path(context.artifacts_dir) / "outline-review-units"
+    checkpoint_dir.mkdir(parents=True)
+    (checkpoint_dir / "chapter-006.json").write_text(
+        json.dumps(
+            {
+                "fingerprint": fingerprint,
+                "response": {
+                    "review_report": {
+                        "passed": True,
+                        "score": 100,
+                        "repair_scope": "none",
+                        "findings": [],
+                    },
+                    "chapter": {"sections": [1]},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class RepairProvider:
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def generate_json(self, **kwargs) -> GenerationResponse:
+            self.prompts.append(kwargs["prompt"])
+            return GenerationResponse(
+                data={
+                    "review_report": {
+                        "passed": True,
+                        "score": 100,
+                        "repair_scope": "none",
+                        "findings": [],
+                    },
+                    "chapter": {"sections": [1, 2]},
+                },
+                model="test-model",
+            )
+
+    provider = RepairProvider()
+    context.text_generation_provider = provider
+
+    ReviewOutlineStep()._generate_review_unit(
+        context=context,
+        unit_key="chapter-006",
+        prompt=prompt,
+        response_schema=response_schema,
+        response_name="chapter_6",
+        transform=lambda data: (
+            data["chapter"]
+            if len(data["chapter"]["sections"]) == 2
+            else (_ for _ in ()).throw(ValueError("chapter 6 transition is invalid"))
+        ),
+    )
+
+    assert len(provider.prompts) == 1
+    assert "chapter 6 transition is invalid" in provider.prompts[0]
 
 
 def test_non_retryable_unit_failure_stops_outer_step_retry() -> None:
