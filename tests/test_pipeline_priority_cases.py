@@ -458,6 +458,50 @@ def test_outline_review_rejects_remote_actor_missing_from_participants() -> None
     ReviewOutlineStep._validate_chapter_participation(chapter)
 
 
+def test_outline_review_rejects_elapsed_time_measured_from_previous_start() -> None:
+    def section(
+        number: int,
+        *,
+        day: int,
+        start_time: str,
+        duration: int,
+        elapsed: int,
+    ) -> dict[str, object]:
+        return {
+            "section_no": number,
+            "scene_location": "office",
+            "scene_time": {
+                "day": day,
+                "start_time": start_time,
+                "duration_minutes": duration,
+                "elapsed_since_previous_minutes": elapsed,
+                "temporal_relation": "after_previous",
+                "minimum_elapsed_since_previous_minutes": 0,
+                "requires_overnight_gap": number > 1,
+                "constraint_reason": "The story advances to the next day."
+                if number > 1
+                else None,
+            },
+        }
+
+    chapter = {
+        "chapter_no": 1,
+        "sections": [
+            section(1, day=1, start_time="09:00", duration=120, elapsed=0),
+            section(2, day=2, start_time="09:00", duration=240, elapsed=1440),
+        ],
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="elapsed_since_previous_minutes must be 1320",
+    ):
+        ReviewOutlineStep._validate_chapter_timeline(chapter)
+
+    chapter["sections"][1]["scene_time"]["elapsed_since_previous_minutes"] = 1320
+    ReviewOutlineStep._validate_chapter_timeline(chapter)
+
+
 def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     event = {"event_id": "phase-1-beat-1", "description": "Draft event"}
     planned_updates = {

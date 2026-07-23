@@ -160,11 +160,14 @@ class ReviewOutlineStep(Step):
         }
         for draft_chapter in draft_outline["chapters"]:
             chapter_no = draft_chapter["chapter_no"]
+            previous_reviewed_chapter = (
+                reviewed_chapters[-1] if reviewed_chapters else None
+            )
             chapter_prompt = self._chapter_prompt(
                 shared_input=shared_input,
                 profiles=profiles,
                 story_plan=story_plan,
-                previous_chapter=(reviewed_chapters[-1] if reviewed_chapters else None),
+                previous_chapter=previous_reviewed_chapter,
                 draft_chapter=draft_chapter,
             )
             chapter_data, chapter_metrics = self._generate_review_unit(
@@ -173,8 +176,9 @@ class ReviewOutlineStep(Step):
                 prompt=chapter_prompt,
                 response_schema=chapter_response_schema,
                 response_name=f"scenario_outline_chapter_{chapter_no}_review",
-                transform=lambda data, draft=draft_chapter, number=chapter_no: (
-                    self._validated_chapter(data, draft, number)
+                transform=lambda data, draft=draft_chapter, number=chapter_no,
+                previous=previous_reviewed_chapter: (
+                    self._validated_chapter(data, draft, number, previous)
                 ),
             )
             reviewed_chapters.append(chapter_data["value"])
@@ -324,11 +328,16 @@ class ReviewOutlineStep(Step):
 
     @classmethod
     def _validated_chapter(
-        cls, data: dict[str, Any], draft: dict[str, Any], chapter_no: int
+        cls,
+        data: dict[str, Any],
+        draft: dict[str, Any],
+        chapter_no: int,
+        previous_chapter: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         cls._require_passed(data["review_report"], f"chapter {chapter_no}")
         chapter = cls._restore_chapter_identity(data["chapter"], draft)
         cls._validate_chapter_participation(chapter)
+        cls._validate_chapter_timeline(chapter, previous_chapter)
         return chapter
 
     @staticmethod
@@ -359,6 +368,99 @@ class ReviewOutlineStep(Step):
                         "Add each acting character to participating_characters and "
                         "participant_presence; use presence_mode=remote when appropriate."
                     )
+
+    @classmethod
+    def _validate_chapter_timeline(
+        cls,
+        chapter: dict[str, Any],
+        previous_chapter: dict[str, Any] | None = None,
+    ) -> None:
+        """Validate scene-time arithmetic before caching a reviewed chapter."""
+        previous_section = None
+        if previous_chapter is not None:
+            previous_section = previous_chapter["sections"][-1]
+
+        for section in chapter["sections"]:
+            scene_time = section["scene_time"]
+            scene_start = cls._scene_start_minutes(scene_time)
+            relation = scene_time["temporal_relation"]
+
+            if previous_section is None:
+                if scene_time["elapsed_since_previous_minutes"] != 0:
+                    raise ValueError(
+                        "Reviewed chapter 1 section 1 must have zero "
+                        "elapsed_since_previous_minutes"
+                    )
+            else:
+                previous_time = previous_section["scene_time"]
+                previous_start = cls._scene_start_minutes(previous_time)
+                previous_end = previous_start + previous_time["duration_minutes"]
+                if relation in {"after_previous", "continuous", "flashforward"}:
+                    gap = scene_start - previous_end
+                    if gap < 0:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} starts before the previous scene ends"
+                        )
+                    if scene_time["elapsed_since_previous_minutes"] != gap:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} elapsed_since_previous_minutes "
+                            f"must be {gap}, measured from the previous scene end"
+                        )
+                    if gap < scene_time["minimum_elapsed_since_previous_minutes"]:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} does not allow its required "
+                            "minimum elapsed time"
+                        )
+                    if relation == "continuous" and (
+                        gap != 0
+                        or section["scene_location"]
+                        != previous_section["scene_location"]
+                    ):
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} continuous scene must begin "
+                            "immediately at the same location"
+                        )
+                elif relation == "parallel":
+                    offset = scene_start - previous_start
+                    if (
+                        offset < 0
+                        or scene_time["elapsed_since_previous_minutes"] != offset
+                    ):
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} parallel elapsed time must be "
+                            f"{offset}, measured from the previous scene start"
+                        )
+
+                if scene_time["requires_overnight_gap"]:
+                    previous_end_day = previous_end // (24 * 60) + 1
+                    if scene_time["day"] <= previous_end_day:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} requires an overnight gap but "
+                            "remains on the same day"
+                        )
+
+            if (
+                scene_time["minimum_elapsed_since_previous_minutes"] > 0
+                or scene_time["requires_overnight_gap"]
+            ) and not (scene_time["constraint_reason"] or "").strip():
+                raise ValueError(
+                    f"Reviewed chapter {chapter['chapter_no']} section "
+                    f"{section['section_no']} must explain its time constraint"
+                )
+            previous_section = section
+
+    @staticmethod
+    def _scene_start_minutes(scene_time: dict[str, Any]) -> int:
+        hour, minute = (
+            int(part) for part in scene_time["start_time"].split(":")
+        )
+        return (scene_time["day"] - 1) * 24 * 60 + hour * 60 + minute
 
     def _generate_review_unit(
         self,
