@@ -30,6 +30,38 @@ from .html_validation import HtmlOutputValidator
 from .types import Step, StepContext, StepResult
 
 
+def _normalize_story_rules(scenario_idea: dict[str, Any]) -> None:
+    """Upgrade reviewed legacy rule objects to the generic story-rules contract."""
+    target_length = scenario_idea.get("target_length")
+    if isinstance(target_length, dict):
+        target_length.pop("total_sections", None)
+    rules = scenario_idea.get("story_rules")
+    if rules is None or isinstance(rules, list):
+        return
+    if not isinstance(rules, dict):
+        return
+
+    category_by_key = {
+        "intellectual_property_handling": "continuity",
+        "employee_candidate_separation": "character_identity",
+        "closure_timeline": "chronology",
+    }
+    normalized = []
+    for key, details in rules.items():
+        if key == "section_treatment_types":
+            continue
+        rule_id = re.sub(r"[^a-z0-9]+", "-", key.casefold()).strip("-")
+        normalized.append(
+            {
+                "rule_id": rule_id or "legacy-rule",
+                "category": category_by_key.get(key, "other"),
+                "description": json.dumps(details, ensure_ascii=False, sort_keys=True),
+                "applies_to": ["outline", "scenario_body"],
+            }
+        )
+    scenario_idea["story_rules"] = normalized
+
+
 class GeneratePlanningInputStep(Step):
     name = "step-00-generate-planning-input"
     schema_name = "step-00-generate-planning-input.schema.json"
@@ -59,6 +91,9 @@ class GeneratePlanningInputStep(Step):
             "relationships, visual identity, and expression rules. Relationships may reference "
             "only IDs generated in this response. emotion_range must contain neutral, and every "
             "expression rule must use an expression in emotion_range. Return only JSON matching "
+            "Create story_rules as generic cross-step constraints only when needed to preserve "
+            "continuity, character identity, chronology, or presentation; otherwise return an "
+            "empty array. Do not put per-section treatment assignments in story_rules. "
             "the schema.\n\n"
             "FREE-FORM IDEA\n"
             f"{rough_idea}\n\n"
@@ -311,6 +346,9 @@ class GenerateOutlineStep(Step):
     schema_name = "step-02-generate-outline.schema.json"
     input_keys = ("scenario_idea", "character_profiles")
 
+    def prepare_context(self, context: StepContext) -> None:
+        _normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+
     def run(self, context: StepContext) -> StepResult:
         prompt = resolve_step_prompt(context, self.name)
         input_data = context.shared_data["input"]
@@ -524,6 +562,7 @@ class GenerateOutlineStep(Step):
                             "Establish the concrete action currently unfolding during review"
                         ),
                         "scene_phase": "Establish the scene's narrative phase during review",
+                        "treatment_type": "scene",
                         "scene_time": {
                             "day": scene_day,
                             "start_time": (

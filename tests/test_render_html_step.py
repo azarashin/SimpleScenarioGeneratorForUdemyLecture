@@ -62,6 +62,7 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
+                                "treatment_type": "scene",
                                 "scene_time": {
                                     "day": 1,
                                     "start_time": "09:00",
@@ -196,6 +197,7 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
+                                "treatment_type": "scene",
                                 "scene_time": {
                                     "day": 1,
                                     "start_time": "09:00",

@@ -78,6 +78,7 @@
                                 "scene_location",
                                 "scene_activity",
                                 "scene_phase",
+                                "treatment_type",
                                 "scene_time",
                                 "key_events",
                                 "causal_links",
@@ -103,6 +104,9 @@
                                 },
                                 "scene_phase": {
                                     "$ref": "common.schema.json#/$defs/nonEmptyString"
+                                },
+                                "treatment_type": {
+                                    "enum": ["scene", "scene_and_montage", "chronology"]
                                 },
                                 "scene_time": {
                                     "$ref": "#/$defs/sceneTime"

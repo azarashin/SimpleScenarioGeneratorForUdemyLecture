@@ -327,7 +327,38 @@ class ReviewOutlineStep(Step):
         cls, data: dict[str, Any], draft: dict[str, Any], chapter_no: int
     ) -> dict[str, Any]:
         cls._require_passed(data["review_report"], f"chapter {chapter_no}")
-        return cls._restore_chapter_identity(data["chapter"], draft)
+        chapter = cls._restore_chapter_identity(data["chapter"], draft)
+        cls._validate_chapter_participation(chapter)
+        return chapter
+
+    @staticmethod
+    def _validate_chapter_participation(chapter: dict[str, Any]) -> None:
+        """Reject invalid review units before they are cached."""
+        for section in chapter["sections"]:
+            participants = set(section["participating_characters"])
+            presence_ids = {
+                entry["character_id"] for entry in section["participant_presence"]
+            }
+            if presence_ids != participants:
+                missing = sorted(participants - presence_ids)
+                extra = sorted(presence_ids - participants)
+                raise ValueError(
+                    f"Reviewed chapter {chapter['chapter_no']} section "
+                    f"{section['section_no']} participant_presence mismatch; "
+                    f"missing={missing}, extra={extra}"
+                )
+            for link in section["causal_links"]:
+                absent_actors = sorted(
+                    set(link["actor_character_ids"]) - participants
+                )
+                if absent_actors:
+                    raise ValueError(
+                        f"Reviewed chapter {chapter['chapter_no']} section "
+                        f"{section['section_no']} causal link {link['event_id']} has "
+                        f"actors who are not scene participants: {absent_actors}. "
+                        "Add each acting character to participating_characters and "
+                        "participant_presence; use presence_mode=remote when appropriate."
+                    )
 
     def _generate_review_unit(
         self,
@@ -522,6 +553,11 @@ class ReviewOutlineStep(Step):
             "this chapter appears at its declared event ID. Ensure the first state follows "
             "PREVIOUS REVIEWED CHAPTER and later states never replay completed scenes. Do "
             "not invent an extra central case when PLANNING INPUT assigns cases to chapters. "
+            "Obey every scenario_idea.story_rules item that applies to outline generation. "
+            "Assign each section exactly one treatment_type: scene for a continuous dramatic "
+            "scene, scene_and_montage for a central scene plus compressed surrounding events, "
+            "or chronology for concise timeline treatment. Do not copy treatment definitions "
+            "back into story_rules. "
             "Character timing does not need to follow an original work or the order of the "
             "input source, but introductions must feel narratively earned. Introduce major "
             "characters gradually as the story needs them instead of assembling them all at "

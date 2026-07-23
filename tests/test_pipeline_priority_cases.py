@@ -398,6 +398,66 @@ def test_outline_review_prompt_requires_narratively_earned_introductions() -> No
     assert "location_status_before" in prompt
 
 
+def test_outline_generation_upgrades_legacy_story_rules(make_context) -> None:
+    context, _ = make_context()
+    context.shared_data["input"]["scenario_idea"]["target_length"]["total_sections"] = 1
+    context.shared_data["input"]["scenario_idea"]["story_rules"] = {
+        "intellectual_property_handling": {"stage_1": "owned", "stage_2": "licensed"},
+        "employee_candidate_separation": {"c004": "employee", "c006": "candidate"},
+        "closure_timeline": [{"year": 2002}, {"year": 2003}],
+        "section_treatment_types": {
+            "scene": "continuous scene",
+            "chronology": "timeline summary",
+        },
+    }
+
+    StepExecutionEngine(
+        [GenerateCharacterProfilesStep(), GenerateOutlineStep()]
+    ).run(context)
+
+    rules = context.shared_data["input"]["scenario_idea"]["story_rules"]
+    assert [rule["rule_id"] for rule in rules] == [
+        "intellectual-property-handling",
+        "employee-candidate-separation",
+        "closure-timeline",
+    ]
+    assert all(rule["applies_to"] == ["outline", "scenario_body"] for rule in rules)
+    assert "total_sections" not in context.shared_data["input"]["scenario_idea"]["target_length"]
+    section = context.shared_data["scenario_outline"]["chapters"][0]["sections"][0]
+    assert section["treatment_type"] == "scene"
+
+
+def test_outline_review_rejects_remote_actor_missing_from_participants() -> None:
+    chapter = {
+        "chapter_no": 8,
+        "sections": [
+            {
+                "section_no": 2,
+                "participating_characters": ["c001"],
+                "participant_presence": [{"character_id": "c001"}],
+                "causal_links": [
+                    {
+                        "event_id": "phase-23-beat-1",
+                        "actor_character_ids": ["c005", "c001"],
+                    }
+                ],
+            }
+        ],
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="actors who are not scene participants.*c005",
+    ):
+        ReviewOutlineStep._validate_chapter_participation(chapter)
+
+    chapter["sections"][0]["participating_characters"].append("c005")
+    chapter["sections"][0]["participant_presence"].append(
+        {"character_id": "c005", "presence_mode": "remote"}
+    )
+    ReviewOutlineStep._validate_chapter_participation(chapter)
+
+
 def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     event = {"event_id": "phase-1-beat-1", "description": "Draft event"}
     planned_updates = {
@@ -1180,6 +1240,7 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
             "must_avoid": ["graphic violence"],
             "audience": "young adults",
             "target_length": {"chapter_count": 1, "sections_per_chapter": 1},
+            "story_rules": [],
         },
         "character_overviews": [
             {

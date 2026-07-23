@@ -105,6 +105,11 @@ class ScenarioSectionPromptBuilder:
             "empty arrays or objects when there are no updates.",
         )
         template_text += (
+            "\n- Obey every SCENARIO IDEA.story_rules item whose applies_to includes "
+            "scenario_body. TARGET SECTION.treatment_type is binding: scene must be dramatized "
+            "as a continuous scene; scene_and_montage must anchor the output in a concrete scene "
+            "and compress surrounding developments as montage; chronology must present the "
+            "planned time progression concisely without inventing an unplanned central scene."
             "\n- Treat PREVIOUS SECTION STATE OR SUMMARY as completed history. Start "
             "after recent_context, never recreate its opening, preparation, discovery, "
             "conversation, or decision.\n"
