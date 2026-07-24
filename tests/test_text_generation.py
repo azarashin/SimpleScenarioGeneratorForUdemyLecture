@@ -220,6 +220,34 @@ class UnderLengthOnceProvider(TextGenerationProvider):
         return response
 
 
+class TooFewDialogueBlocksOnceProvider(TextGenerationProvider):
+    def __init__(self) -> None:
+        self.delegate = ScenarioBodyMockTextGenerationProvider()
+        self.calls = 0
+        self.prompts: list[str] = []
+
+    def generate_json(self, *, prompt: str, model: str, temperature: float):
+        self.calls += 1
+        self.prompts.append(prompt)
+        response = self.delegate.generate_json(
+            prompt=prompt,
+            model=model,
+            temperature=temperature,
+        )
+        if self.calls == 1:
+            section = response.data["scenario_sections"][0]
+            dialogue_seen = 0
+            retained = []
+            for block in section["narrative_blocks"]:
+                if block["type"] == "dialogue":
+                    dialogue_seen += 1
+                    if dialogue_seen > 5:
+                        continue
+                retained.append(block)
+            section["narrative_blocks"] = retained
+        return response
+
+
 def test_mock_provider_returns_queued_json_and_records_request() -> None:
     source = {"scenario_sections": [{"chapter_no": 1}]}
     provider = MockTextGenerationProvider([source])
@@ -593,6 +621,26 @@ def test_under_length_section_is_supplemented_before_checkpoint_is_saved(
     payload = json.loads(checkpoint.read_text(encoding="utf-8"))
     combined = "".join(block["text"] for block in payload["section"]["narrative_blocks"])
     assert sum(not character.isspace() for character in combined) >= body_config.min_characters
+
+
+def test_dialogue_count_is_repaired_before_outer_step_retry(make_context) -> None:
+    context, trace = make_context()
+    provider = TooFewDialogueBlocksOnceProvider()
+    context.text_generation_provider = provider
+
+    output = StepExecutionEngine(build_minimal_steps()).run(context)
+
+    assert len(output["scenario_sections"]) == 1
+    assert provider.calls == 2
+    assert "dialogue block count must be" in provider.prompts[1]
+    assert "Current dialogue blocks: 5" in provider.prompts[1]
+    assert sum(
+        event.get("event") == "subsection_supplement_succeeded"
+        for event in trace.events
+    ) == 1
+    assert not any(
+        event.get("event") == "step_retry_scheduled" for event in trace.events
+    )
 
 
 def test_invalid_existing_checkpoint_is_regenerated(make_context) -> None:

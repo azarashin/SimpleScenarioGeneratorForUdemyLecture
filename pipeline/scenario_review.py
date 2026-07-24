@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .errors import ConsistencyCheckError, is_non_retryable_provider_error
+from .input_normalization import normalize_story_rules
 from .scenario_quality import ScenarioBodyQualityChecker
 from .text_generation import _scenario_section_response_schema
 from .types import Step, StepContext, StepResult
@@ -451,6 +452,31 @@ class ReviewOutlineStep(Step):
                     entry["location_status_before"] = "not_introduced"
                     entry["location_before"] = None
                     entry["location_before_id"] = None
+                elif entry["location_status_before"] == "not_introduced":
+                    previous_location_data = last_in_person_locations.get(character_id)
+                    if previous_location_data is None:
+                        entry["location_status_before"] = "unknown"
+                        entry["location_before"] = None
+                        entry["location_before_id"] = None
+                    else:
+                        previous_location_id, previous_location = (
+                            previous_location_data
+                        )
+                        entry["location_status_before"] = "known"
+                        entry["location_before"] = previous_location
+                        entry["location_before_id"] = previous_location_id
+                        if (
+                            entry["presence_mode"] == "in_person"
+                            and previous_location_id != scene_location_id
+                            and entry["required_transition_minutes"] == 0
+                        ):
+                            available = scene_start - last_in_person_end.get(
+                                character_id, scene_start
+                            )
+                            if available > 0:
+                                entry["required_transition_minutes"] = min(
+                                    30, available
+                                )
                 elif entry["location_status_before"] == "known":
                     previous_location_data = last_in_person_locations.get(character_id)
                     if previous_location_data is not None:
@@ -1029,6 +1055,9 @@ class ReviewSectionsStep(Step):
     schema_name = "step-04-review-sections.schema.json"
     input_keys = ("scenario_idea", "character_profiles", "scenario_outline", "scenario_sections")
 
+    def prepare_context(self, context: StepContext) -> None:
+        normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+
     def retry_phase_for_error(self, error: Exception) -> str | None:
         # A post-review consistency failure will reproduce the same full reviewed
         # output; repeating every section is expensive and provides no new feedback.
@@ -1169,6 +1198,75 @@ class ReviewSectionsStep(Step):
                     }
                 )
 
+        audit_schema = {
+            "type": "object",
+            "required": ["review_report"],
+            "additionalProperties": False,
+            "properties": {"review_report": _review_report_schema()},
+        }
+        audit_prompt = (
+            "Audit one completed scenario section without rewriting it. Return only "
+            "review_report. Set passed=true and repair_scope=none when no critical "
+            "defect requires changing the prose. Warnings may remain in findings. "
+            "Set passed=false only when a concrete defect requires a prose or state "
+            "repair, and identify its exact block_ids. Do not treat style preference "
+            "or optional improvement as a critical defect.\n\n"
+            f"SCENARIO IDEA\n{json.dumps(context.shared_data['input']['scenario_idea'], ensure_ascii=False, indent=2)}\n\n"
+            f"CHARACTER PROFILES\n{json.dumps(context.shared_data['character_profiles'], ensure_ascii=False, indent=2)}\n\n"
+            f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
+            f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
+            f"SECTION TO AUDIT\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
+        )
+        audit_response = context.text_generation_provider.generate_json(
+            prompt=audit_prompt,
+            model=context.config.text_generation.model,
+            temperature=context.config.temperature_for(self.name),
+            response_schema=audit_schema,
+            response_name=f"scenario_section_audit_{location[0]}_{location[1]}",
+        )
+        audit_report = audit_response.data["review_report"]
+        if audit_report["passed"]:
+            reviewed, report = self._validate_reviewed_section(
+                {
+                    "review_report": audit_report,
+                    "scenario_sections": [original_section],
+                },
+                context=context,
+                location=location,
+                original_section=original_section,
+                outline_section=outline_section,
+                previous_reviewed_section=previous_reviewed_section,
+            )
+            checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            temporary_path = checkpoint_path.with_suffix(".tmp")
+            temporary_path.write_text(
+                json.dumps(
+                    {
+                        "fingerprint": fingerprint,
+                        "response": {
+                            "review_report": report,
+                            "scenario_sections": [reviewed],
+                        },
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            temporary_path.replace(checkpoint_path)
+            context.trace_logger.log(
+                {
+                    "run_id": context.run_id,
+                    "step": self.name,
+                    "event": "section_review_unit_audit_succeeded",
+                    "unit": unit_key,
+                }
+            )
+            return reviewed, report, {
+                "input_tokens": audit_response.input_tokens or 0,
+                "output_tokens": audit_response.output_tokens or 0,
+            }
+
         strategy = context.config.retry_strategy
         phases = ["initial"]
         phases.extend("short_retry" for _ in range(strategy.short_retries))
@@ -1177,16 +1275,21 @@ class ReviewSectionsStep(Step):
         )
         if strategy.fallback_enabled:
             phases.append("fallback")
-        failure_reason = ""
-        input_tokens = 0
-        output_tokens = 0
+        failure_reason = "; ".join(
+            finding["problem"] for finding in audit_report["findings"]
+        )
+        input_tokens = audit_response.input_tokens or 0
+        output_tokens = audit_response.output_tokens or 0
         for attempt, phase in enumerate(phases, start=1):
-            attempt_prompt = prompt
+            attempt_prompt = prompt + self._section_size_contract(
+                context, original_section
+            )
             if failure_reason:
                 attempt_prompt += (
                     "\n\nPREVIOUS ATTEMPT VALIDATION FAILURE\n"
                     f"{failure_reason}\n\nCorrect this exact failure without shortening "
-                    "the section below its accepted range. Return the complete section."
+                    "the section below its accepted range or violating the dialogue "
+                    "range. Return the complete section."
                 )
             context.trace_logger.log(
                 {
@@ -1216,6 +1319,7 @@ class ReviewSectionsStep(Step):
                     original_section=original_section,
                     outline_section=outline_section,
                     previous_reviewed_section=previous_reviewed_section,
+                    enforce_minimal_repair=True,
                 )
             except Exception as exc:  # noqa: BLE001
                 if is_non_retryable_provider_error(exc):
@@ -1271,6 +1375,44 @@ class ReviewSectionsStep(Step):
             f"Last error: {failure_reason}"
         )
 
+    @staticmethod
+    def _section_size_contract(
+        context: StepContext,
+        original_section: dict[str, Any],
+    ) -> str:
+        body = context.config.scenario_body_generation
+        subsection_count = body.subsections_per_section
+        blocks = original_section["narrative_blocks"]
+        original_characters = sum(
+            not character.isspace()
+            for block in blocks
+            for character in str(block.get("text", ""))
+        )
+        original_dialogue = sum(
+            block.get("type") == "dialogue" for block in blocks
+        )
+        min_characters = body.min_characters * subsection_count
+        max_characters = body.max_characters * subsection_count
+        min_dialogue = body.min_dialogue_blocks * subsection_count
+        max_dialogue = body.max_dialogue_blocks * subsection_count
+        return (
+            "\n\nSECTION SIZE CONTRACT\n"
+            f"The original accepted section has {original_characters} "
+            f"non-whitespace characters and {original_dialogue} dialogue blocks.\n"
+            f"The reviewed section MUST contain {min_characters}-{max_characters} "
+            f"non-whitespace characters AND {min_dialogue}-{max_dialogue} independent "
+            "dialogue blocks at the same time.\n"
+            "Do not summarize, condense, merge dialogue turns, or replace the section "
+            "with a shorter retelling. Preserve the original narrative blocks unless "
+            "a specific defect requires changing them, and make the smallest repair "
+            "that resolves that defect. If no critical defect exists, return the "
+            "GENERATED SECTION verbatim with a passing report.\n"
+            "For repair_scope=local, list every existing block you change or remove in "
+            "findings[].block_ids. Every existing block not cited there must be copied "
+            "byte-for-byte, including block_id, type, text, and speaker_id. Give every "
+            "new block a new globally unique block_id."
+        )
+
     def _validate_reviewed_section(
         self,
         data: dict[str, Any],
@@ -1280,6 +1422,7 @@ class ReviewSectionsStep(Step):
         original_section: dict[str, Any],
         outline_section: dict[str, Any],
         previous_reviewed_section: dict[str, Any] | None,
+        enforce_minimal_repair: bool = False,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         report = data["review_report"]
         if report["repair_scope"] == "outline" or not report["passed"]:
@@ -1296,6 +1439,12 @@ class ReviewSectionsStep(Step):
             original_section=original_section,
             outline_section=outline_section,
         )
+        if enforce_minimal_repair:
+            reviewed = self._enforce_minimal_section_repair(
+                original_section=original_section,
+                reviewed_section=reviewed,
+                report=report,
+            )
         previous_block_ids = {
             block["block_id"]
             for block in (previous_reviewed_section or {}).get("narrative_blocks", [])
@@ -1323,6 +1472,42 @@ class ReviewSectionsStep(Step):
             require_event_mentions=body.require_event_mentions,
         )
         return reviewed, report
+
+    @staticmethod
+    def _enforce_minimal_section_repair(
+        *,
+        original_section: dict[str, Any],
+        reviewed_section: dict[str, Any],
+        report: dict[str, Any],
+    ) -> dict[str, Any]:
+        findings = report["findings"]
+        if not findings:
+            return deepcopy(original_section)
+        if report["repair_scope"] != "local":
+            return reviewed_section
+
+        cited_block_ids = {
+            block_id
+            for finding in findings
+            for block_id in finding["block_ids"]
+        }
+        reviewed_by_id = {
+            block["block_id"]: block
+            for block in reviewed_section["narrative_blocks"]
+        }
+        changed_without_finding = []
+        for original_block in original_section["narrative_blocks"]:
+            block_id = original_block["block_id"]
+            if block_id in cited_block_ids:
+                continue
+            if reviewed_by_id.get(block_id) != original_block:
+                changed_without_finding.append(block_id)
+        if changed_without_finding:
+            raise ConsistencyCheckError(
+                "Local section review changed or removed blocks not cited in "
+                f"findings.block_ids: {sorted(changed_without_finding)}"
+            )
+        return reviewed_section
 
     @staticmethod
     def _restore_section_contract(

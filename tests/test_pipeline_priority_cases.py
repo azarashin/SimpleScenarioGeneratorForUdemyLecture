@@ -428,6 +428,41 @@ def test_outline_generation_upgrades_legacy_story_rules(make_context) -> None:
     assert section["treatment_type"] == "scene"
 
 
+def test_step04_restart_upgrades_legacy_story_rules_before_validation(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    legacy_rules = {
+        "intellectual_property_handling": {"stage_1": "Owned"},
+        "employee_candidate_separation": {"c004": "employee", "c006": "candidate"},
+        "closure_timeline": [{"year": 2002, "event": "closed"}],
+        "section_treatment_types": {"scene": "dramatize"},
+    }
+
+    context.shared_data["input"]["scenario_idea"]["story_rules"] = deepcopy(
+        legacy_rules
+    )
+    GenerateSectionsStep().prepare_context(context)
+    generated_rules = context.shared_data["input"]["scenario_idea"]["story_rules"]
+    assert isinstance(generated_rules, list)
+    assert {rule["rule_id"] for rule in generated_rules} == {
+        "intellectual-property-handling",
+        "employee-candidate-separation",
+        "closure-timeline",
+    }
+
+    context.shared_data["input"]["scenario_idea"]["story_rules"] = deepcopy(
+        legacy_rules
+    )
+    ReviewSectionsStep().prepare_context(context)
+    reviewed_rules = context.shared_data["input"]["scenario_idea"]["story_rules"]
+    assert isinstance(reviewed_rules, list)
+    assert all(
+        rule["applies_to"] == ["outline", "scenario_body"]
+        for rule in reviewed_rules
+    )
+
+
 def test_outline_review_rejects_remote_actor_missing_from_participants() -> None:
     chapter = {
         "chapter_no": 8,
@@ -546,8 +581,8 @@ def test_outline_review_normalizes_exact_prior_location_and_presence_order() -> 
                         "character_id": "c001",
                         "presence_mode": "in_person",
                         "first_appearance": False,
-                        "location_status_before": "known",
-                        "location_before": "shortened location",
+                        "location_status_before": "not_introduced",
+                        "location_before": None,
                         "required_transition_minutes": 0,
                     },
                 ],
@@ -562,6 +597,7 @@ def test_outline_review_normalizes_exact_prior_location_and_presence_order() -> 
     presence = chapter["sections"][0]["participant_presence"]
     assert [entry["character_id"] for entry in presence] == ["c001", "c002"]
     assert presence[0]["location_before"] == previous_location
+    assert presence[0]["location_status_before"] == "known"
     assert presence[0]["required_transition_minutes"] == 30
     assert presence[0]["first_appearance"] is False
     assert presence[1]["first_appearance"] is True
@@ -879,6 +915,111 @@ def test_non_retryable_unit_failure_stops_outer_step_retry() -> None:
     assert ReviewSectionsStep().retry_phase_for_error(
         ConsistencyCheckError("reviewed section is too short")
     ) == "none"
+
+
+def test_section_review_size_contract_includes_both_quality_ranges(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    context.config.scenario_body_generation.subsections_per_section = 3
+    original = {
+        "narrative_blocks": [
+            {"type": "narration", "text": "a" * 3000},
+            *[
+                {"type": "dialogue", "text": "line"}
+                for _ in range(24)
+            ],
+        ]
+    }
+
+    contract = ReviewSectionsStep._section_size_contract(context, original)
+
+    assert "3096 non-whitespace characters and 24 dialogue blocks" in contract
+    assert "2550-4800 non-whitespace characters" in contract
+    assert "18-42 independent dialogue blocks" in contract
+    assert "return the GENERATED SECTION verbatim" in contract
+
+
+def test_section_review_without_findings_preserves_original_verbatim() -> None:
+    original = {
+        "chapter_no": 1,
+        "section_no": 1,
+        "section_title": "Original",
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "narration",
+                "text": "Original text",
+                "speaker_id": None,
+            }
+        ],
+        "state_updates": {"continuity_summary": "Original state"},
+    }
+    rewritten = deepcopy(original)
+    rewritten["narrative_blocks"][0]["text"] = "Unnecessary rewrite"
+
+    result = ReviewSectionsStep._enforce_minimal_section_repair(
+        original_section=original,
+        reviewed_section=rewritten,
+        report={"repair_scope": "none", "findings": []},
+    )
+
+    assert result == original
+    assert result is not original
+
+
+def test_local_section_review_may_change_only_cited_blocks() -> None:
+    original = {
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "narration",
+                "text": "Keep this",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "b-2",
+                "type": "dialogue",
+                "text": "Repair this",
+                "speaker_id": "c001",
+            },
+        ]
+    }
+    report = {
+        "repair_scope": "local",
+        "findings": [{"block_ids": ["b-2"]}],
+    }
+    allowed = deepcopy(original)
+    allowed["narrative_blocks"][1]["text"] = "Repaired"
+    allowed["narrative_blocks"].append(
+        {
+            "block_id": "b-new",
+            "type": "dialogue",
+            "text": "Added response",
+            "speaker_id": "c001",
+        }
+    )
+
+    assert (
+        ReviewSectionsStep._enforce_minimal_section_repair(
+            original_section=original,
+            reviewed_section=allowed,
+            report=report,
+        )
+        == allowed
+    )
+
+    forbidden = deepcopy(allowed)
+    forbidden["narrative_blocks"][0]["text"] = "Rewrote an unrelated block"
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="blocks not cited in findings.block_ids",
+    ):
+        ReviewSectionsStep._enforce_minimal_section_repair(
+            original_section=original,
+            reviewed_section=forbidden,
+            report=report,
+        )
 
 
 def test_insufficient_quota_is_non_retryable_but_rate_limit_is_retryable() -> None:

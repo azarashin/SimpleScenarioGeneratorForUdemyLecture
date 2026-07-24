@@ -27,39 +27,8 @@ from .section_prompt import ScenarioSectionPromptBuilder
 from .html_templates import render_chapter_page, render_index_page, render_section_page
 from .html_output import HtmlOutputWriter
 from .html_validation import HtmlOutputValidator
+from .input_normalization import normalize_story_rules
 from .types import Step, StepContext, StepResult
-
-
-def _normalize_story_rules(scenario_idea: dict[str, Any]) -> None:
-    """Upgrade reviewed legacy rule objects to the generic story-rules contract."""
-    target_length = scenario_idea.get("target_length")
-    if isinstance(target_length, dict):
-        target_length.pop("total_sections", None)
-    rules = scenario_idea.get("story_rules")
-    if rules is None or isinstance(rules, list):
-        return
-    if not isinstance(rules, dict):
-        return
-
-    category_by_key = {
-        "intellectual_property_handling": "continuity",
-        "employee_candidate_separation": "character_identity",
-        "closure_timeline": "chronology",
-    }
-    normalized = []
-    for key, details in rules.items():
-        if key == "section_treatment_types":
-            continue
-        rule_id = re.sub(r"[^a-z0-9]+", "-", key.casefold()).strip("-")
-        normalized.append(
-            {
-                "rule_id": rule_id or "legacy-rule",
-                "category": category_by_key.get(key, "other"),
-                "description": json.dumps(details, ensure_ascii=False, sort_keys=True),
-                "applies_to": ["outline", "scenario_body"],
-            }
-        )
-    scenario_idea["story_rules"] = normalized
 
 
 class GeneratePlanningInputStep(Step):
@@ -347,7 +316,7 @@ class GenerateOutlineStep(Step):
     input_keys = ("scenario_idea", "character_profiles")
 
     def prepare_context(self, context: StepContext) -> None:
-        _normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+        normalize_story_rules(context.shared_data["input"]["scenario_idea"])
 
     def run(self, context: StepContext) -> StepResult:
         prompt = resolve_step_prompt(context, self.name)
@@ -1385,6 +1354,9 @@ class GenerateSectionsStep(Step):
     schema_name = "step-04-generate-sections.schema.json"
     input_keys = ("character_profiles", "scenario_outline")
 
+    def prepare_context(self, context: StepContext) -> None:
+        normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+
     def run(self, context: StepContext) -> StepResult:
         return self._run(context, retry_feedback=None)
 
@@ -1601,11 +1573,7 @@ class GenerateSectionsStep(Step):
                             )
                         except ValueError as exc:
                             metrics = self._section_metrics(generated_section)
-                            if self._is_under_length_error(
-                                exc,
-                                metrics["non_whitespace_characters"],
-                                quality_config.min_characters,
-                            ):
+                            if self._is_locally_repairable_quality_error(exc):
                                 context.trace_logger.log(
                                     {
                                         "run_id": context.run_id,
@@ -1626,12 +1594,22 @@ class GenerateSectionsStep(Step):
                                             prompt=self._supplement_prompt(
                                                 generation_prompt,
                                                 generated_section,
+                                                failure_reason=str(exc),
                                                 current_characters=metrics[
                                                     "non_whitespace_characters"
                                                 ],
                                                 min_characters=quality_config.min_characters,
                                                 target_characters=quality_config.target_characters,
                                                 max_characters=quality_config.max_characters,
+                                                current_dialogue_blocks=metrics[
+                                                    "dialogue_blocks"
+                                                ],
+                                                min_dialogue_blocks=(
+                                                    quality_config.min_dialogue_blocks
+                                                ),
+                                                max_dialogue_blocks=(
+                                                    quality_config.max_dialogue_blocks
+                                                ),
                                             ),
                                             model=context.config.text_generation.model,
                                             temperature=context.config.temperature_for(
@@ -2116,42 +2094,48 @@ class GenerateSectionsStep(Step):
         }
 
     @staticmethod
-    def _is_under_length_error(
-        error: Exception, current_characters: int, min_characters: int
-    ) -> bool:
-        return (
-            current_characters < min_characters
-            and "body length must be" in str(error)
-        )
+    def _is_locally_repairable_quality_error(error: Exception) -> bool:
+        return isinstance(error, ValueError)
 
     @staticmethod
     def _supplement_prompt(
         original_prompt: str,
         generated_section: dict[str, Any],
         *,
+        failure_reason: str,
         current_characters: int,
         min_characters: int,
         target_characters: int,
         max_characters: int,
+        current_dialogue_blocks: int,
+        min_dialogue_blocks: int,
+        max_dialogue_blocks: int,
     ) -> str:
         desired_characters = min(
             max_characters,
             max(target_characters, min_characters + 150),
         )
-        minimum_addition = min_characters - current_characters
+        minimum_addition = max(0, min_characters - current_characters)
         return (
             f"{original_prompt}\n\n"
             "SUPPLEMENTAL EXPANSION PHASE\n"
-            "The previous JSON is structurally valid but its body is too short. "
+            "The previous JSON is structurally valid but failed a local quality check. "
             "Revise that existing section instead of replacing its story with a "
             "different scene. Preserve established facts, event order, speakers, "
             "and the intent of existing dialogue. Add useful reactions, actions, "
             "causal consequences, and transition details; do not pad with repetition "
             "or one long monologue.\n"
+            f"Validation failure: {failure_reason}\n"
             f"Current length: {current_characters} non-whitespace characters.\n"
             f"At least {minimum_addition} additional characters are required.\n"
             f"Aim for {desired_characters} total characters and remain within "
             f"{min_characters}-{max_characters}.\n"
+            f"Current dialogue blocks: {current_dialogue_blocks}. Revise to "
+            f"{min_dialogue_blocks}-{max_dialogue_blocks} independent dialogue "
+            "turns. When dialogue is short, add meaningful exchanges between planned "
+            "participants rather than splitting one utterance mechanically.\n"
+            "Correct the stated validation failure while preserving every other "
+            "schema, continuity, event-completion, and state-update requirement.\n"
             "Return only the complete revised JSON object using the original output "
             "schema.\n\n"
             "PREVIOUS GENERATED JSON\n"

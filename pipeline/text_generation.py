@@ -146,6 +146,22 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         response_name: str = "generated_response",
     ) -> GenerationResponse:
         self.requests.append(GenerationRequest(prompt, model, temperature))
+        if response_name.startswith("scenario_section_audit_"):
+            payload = {
+                "review_report": {
+                    "passed": True,
+                    "score": 100,
+                    "repair_scope": "none",
+                    "findings": [],
+                }
+            }
+            return GenerationResponse(
+                data=payload,
+                model=model,
+                input_tokens=max(1, len(prompt) // 4),
+                output_tokens=max(1, len(json.dumps(payload)) // 4),
+                provider_metadata={"provider": "scenario-body-mock"},
+            )
         marker_index = prompt.find(self.target_marker)
         if marker_index < 0:
             raise ValueError("Scenario mock prompt does not contain TARGET SECTION")
