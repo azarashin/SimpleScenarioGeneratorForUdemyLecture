@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
 from pipeline.config import load_config
-from pipeline.engine import ExecutionOptions, StepExecutionEngine
+from pipeline.engine import ExecutionOptions, PipelineStepError, StepExecutionEngine
 from pipeline.image_generation import create_image_generation_provider
 from pipeline.state import RunStateStore
 from pipeline.steps import build_minimal_steps
@@ -23,6 +24,32 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--from-step", type=str, default=None)
     parser.add_argument("--force", action="store_true")
     return parser.parse_args()
+
+
+def build_resume_command(
+    args: argparse.Namespace,
+    failed_step: str,
+    *,
+    run_id: str | None = None,
+) -> str:
+    effective_run_id = run_id or args.run_id
+    if not effective_run_id:
+        raise ValueError("A resolved run ID is required to build a resume command")
+    command = [
+        "python",
+        "run_pipeline.py",
+        "--config",
+        args.config,
+        "--input",
+        args.input,
+        "--run-id",
+        effective_run_id,
+        "--from-step",
+        failed_step,
+    ]
+    if args.force:
+        command.append("--force")
+    return subprocess.list2cmdline(command)
 
 
 def main() -> None:
@@ -82,10 +109,18 @@ def main() -> None:
             include_scenario_review=config.scenario_review.enabled,
         )
     )
-    output = engine.run(
-        context,
-        options=ExecutionOptions(from_step=args.from_step, force=args.force),
-    )
+    try:
+        output = engine.run(
+            context,
+            options=ExecutionOptions(from_step=args.from_step, force=args.force),
+        )
+    except PipelineStepError as exc:
+        print(
+            "\n次に実行するコマンド:\n"
+            f"{build_resume_command(args, exc.failed_step, run_id=run_id)}",
+            flush=True,
+        )
+        raise
 
     summary_path = run_root / "summary.json"
     summary_path.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")

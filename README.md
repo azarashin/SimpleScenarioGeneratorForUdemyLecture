@@ -292,6 +292,16 @@ Step 03も強制実行となり、すべてのキャラクター画像が再生�
 更新したい場合は付けないでください。新しいrun IDには既存runの画像チェックポイントがないため、
 そのままでは画像を再利用できません。
 
+ステップがすべてのリトライを使い切って失敗した場合、エラー情報に続いて、失敗したステップから
+再開するコマンドを標準出力へ表示します。表示されたコマンドは元の`--config`、`--input`、
+`--run-id`を維持し、`--from-step`だけを実際の失敗ステップへ設定します。成功済みの章、節、
+サブセクション、画像などは各チェックポイントから再利用されます。
+
+```text
+次に実行するコマンド:
+python run_pipeline.py --config examples/pipeline.openai.config.json --input examples/input.json --run-id openai-scenario-001 --from-step step-04-review-sections
+```
+
 アウトラインのイベントは、本文へ表示する内容を表す`description`と、進行管理専用の`event_id`に
 分離されています。`phase-1-beat-2`のような`event_id`はセリフやナレーションへ出力せず、
 達成状況だけを`state_updates.completed_event_ids`へ記録します。内部IDが本文へ混入した場合は
