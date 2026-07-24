@@ -1280,16 +1280,22 @@ class ReviewSectionsStep(Step):
         )
         input_tokens = audit_response.input_tokens or 0
         output_tokens = audit_response.output_tokens or 0
+        patch_schema = self._section_patch_response_schema()
+        patch_prompt = self._section_patch_prompt(
+            context=context,
+            original_section=original_section,
+            outline_section=outline_section,
+            previous_reviewed_section=previous_reviewed_section,
+            audit_report=audit_report,
+        )
         for attempt, phase in enumerate(phases, start=1):
-            attempt_prompt = prompt + self._section_size_contract(
-                context, original_section
-            )
+            attempt_prompt = patch_prompt
             if failure_reason:
                 attempt_prompt += (
                     "\n\nPREVIOUS ATTEMPT VALIDATION FAILURE\n"
-                    f"{failure_reason}\n\nCorrect this exact failure without shortening "
-                    "the section below its accepted range or violating the dialogue "
-                    "range. Return the complete section."
+                    f"{failure_reason}\n\nCorrect this exact failure by returning a "
+                    "new patch against the unchanged ORIGINAL SECTION. Do not return "
+                    "the complete section."
                 )
             context.trace_logger.log(
                 {
@@ -1307,19 +1313,26 @@ class ReviewSectionsStep(Step):
                     prompt=attempt_prompt,
                     model=context.config.text_generation.model,
                     temperature=context.config.temperature_for(self.name),
-                    response_schema=response_schema,
-                    response_name=f"scenario_section_review_{location[0]}_{location[1]}",
+                    response_schema=patch_schema,
+                    response_name=f"scenario_section_patch_{location[0]}_{location[1]}",
                 )
                 input_tokens += response.input_tokens or 0
                 output_tokens += response.output_tokens or 0
+                patched_section = self._apply_section_patch(
+                    original_section=original_section,
+                    patch_data=response.data,
+                    audit_report=audit_report,
+                )
                 reviewed, report = self._validate_reviewed_section(
-                    response.data,
+                    {
+                        "review_report": response.data["review_report"],
+                        "scenario_sections": [patched_section],
+                    },
                     context=context,
                     location=location,
                     original_section=original_section,
                     outline_section=outline_section,
                     previous_reviewed_section=previous_reviewed_section,
-                    enforce_minimal_repair=True,
                 )
             except Exception as exc:  # noqa: BLE001
                 if is_non_retryable_provider_error(exc):
@@ -1374,6 +1387,140 @@ class ReviewSectionsStep(Step):
             f"Section review unit {unit_key} exhausted {len(phases)} attempts. "
             f"Last error: {failure_reason}"
         )
+
+    @staticmethod
+    def _section_patch_response_schema() -> dict[str, Any]:
+        section_schema = _scenario_section_response_schema()["properties"][
+            "scenario_sections"
+        ]["items"]
+        block_schema = deepcopy(
+            section_schema["properties"]["narrative_blocks"]["items"]
+        )
+        state_updates_schema = deepcopy(
+            section_schema["properties"]["state_updates"]
+        )
+        return {
+            "type": "object",
+            "required": [
+                "review_report",
+                "block_replacements",
+                "state_updates",
+            ],
+            "additionalProperties": False,
+            "properties": {
+                "review_report": _review_report_schema(),
+                "block_replacements": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["block_id", "replacement_blocks"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "block_id": {"type": "string", "minLength": 1},
+                            "replacement_blocks": {
+                                "type": "array",
+                                "items": block_schema,
+                            },
+                        },
+                    },
+                },
+                "state_updates": {
+                    "anyOf": [state_updates_schema, {"type": "null"}]
+                },
+            },
+        }
+
+    @classmethod
+    def _section_patch_prompt(
+        cls,
+        *,
+        context: StepContext,
+        original_section: dict[str, Any],
+        outline_section: dict[str, Any],
+        previous_reviewed_section: dict[str, Any] | None,
+        audit_report: dict[str, Any],
+    ) -> str:
+        return (
+            "Repair a completed scenario section by returning a block-level patch. "
+            "Never return or rewrite the complete section. The application preserves "
+            "every original block that is not explicitly targeted.\n\n"
+            f"AUDIT FINDINGS\n{json.dumps(audit_report, ensure_ascii=False, indent=2)}\n\n"
+            f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
+            f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
+            f"ORIGINAL SECTION\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
+            f"{cls._section_size_contract(context, original_section)}\n\n"
+            "PATCH RULES\n"
+            "- block_replacements[].block_id must identify an existing ORIGINAL "
+            "SECTION block cited by AUDIT FINDINGS.\n"
+            "- replacement_blocks replaces only that block at the same position. "
+            "Use an empty array only when the cited block must be deleted.\n"
+            "- Preserve the target block_id when returning one corrected block. When "
+            "splitting or adding turns, use globally unique IDs derived from it.\n"
+            "- Do not include unchanged blocks in block_replacements.\n"
+            "- Set state_updates to null when no durable state repair is required; "
+            "otherwise return the complete corrected state_updates object.\n"
+            "- The patched result must satisfy both size ranges and every outline, "
+            "continuity, speaker, event, and state requirement.\n"
+            "- review_report must assess the patched result and passed=true only when "
+            "the audit findings are resolved."
+        )
+
+    @staticmethod
+    def _apply_section_patch(
+        *,
+        original_section: dict[str, Any],
+        patch_data: dict[str, Any],
+        audit_report: dict[str, Any],
+    ) -> dict[str, Any]:
+        replacements = patch_data["block_replacements"]
+        replacement_ids = [item["block_id"] for item in replacements]
+        if len(replacement_ids) != len(set(replacement_ids)):
+            raise ConsistencyCheckError(
+                "Section patch contains duplicate replacement block IDs"
+            )
+
+        original_ids = {
+            block["block_id"] for block in original_section["narrative_blocks"]
+        }
+        unknown_ids = set(replacement_ids) - original_ids
+        if unknown_ids:
+            raise ConsistencyCheckError(
+                f"Section patch targets unknown block IDs: {sorted(unknown_ids)}"
+            )
+        cited_ids = {
+            block_id
+            for finding in audit_report["findings"]
+            for block_id in finding["block_ids"]
+            if block_id in original_ids
+        }
+        uncited_ids = set(replacement_ids) - cited_ids
+        if uncited_ids:
+            raise ConsistencyCheckError(
+                "Section patch targets blocks not cited by the audit: "
+                f"{sorted(uncited_ids)}"
+            )
+        if not replacements and patch_data["state_updates"] is None:
+            raise ConsistencyCheckError("Section patch does not contain any repair")
+
+        replacements_by_id = {
+            item["block_id"]: deepcopy(item["replacement_blocks"])
+            for item in replacements
+        }
+        patched = deepcopy(original_section)
+        patched_blocks: list[dict[str, Any]] = []
+        for block in original_section["narrative_blocks"]:
+            patched_blocks.extend(
+                replacements_by_id.get(block["block_id"], [deepcopy(block)])
+            )
+        final_ids = [block["block_id"] for block in patched_blocks]
+        if len(final_ids) != len(set(final_ids)):
+            raise ConsistencyCheckError(
+                "Section patch produces duplicate narrative block IDs"
+            )
+        patched["narrative_blocks"] = patched_blocks
+        if patch_data["state_updates"] is not None:
+            patched["state_updates"] = deepcopy(patch_data["state_updates"])
+        return patched
 
     @staticmethod
     def _section_size_contract(

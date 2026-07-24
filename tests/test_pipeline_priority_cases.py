@@ -1022,6 +1022,122 @@ def test_local_section_review_may_change_only_cited_blocks() -> None:
         )
 
 
+def test_section_patch_changes_only_audit_cited_blocks() -> None:
+    original = {
+        "chapter_no": 5,
+        "section_no": 2,
+        "section_title": "Section",
+        "narrative_blocks": [
+            {
+                "block_id": "b-5-2-1-001",
+                "type": "narration",
+                "text": "This block must remain byte-for-byte.",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "b-5-2-1-002",
+                "type": "dialogue",
+                "text": "Original dialogue.",
+                "speaker_id": "c001",
+            },
+        ],
+        "state_updates": {"continuity_summary": "Original state"},
+    }
+    audit_report = {
+        "findings": [{"block_ids": ["b-5-2-1-002"]}],
+    }
+    patch = {
+        "block_replacements": [
+            {
+                "block_id": "b-5-2-1-002",
+                "replacement_blocks": [
+                    {
+                        "block_id": "b-5-2-1-002",
+                        "type": "dialogue",
+                        "text": "Corrected dialogue.",
+                        "speaker_id": "c001",
+                    },
+                    {
+                        "block_id": "b-5-2-1-002a",
+                        "type": "dialogue",
+                        "text": "An added meaningful response.",
+                        "speaker_id": "c002",
+                    },
+                ],
+            }
+        ],
+        "state_updates": None,
+    }
+
+    result = ReviewSectionsStep._apply_section_patch(
+        original_section=original,
+        patch_data=patch,
+        audit_report=audit_report,
+    )
+
+    assert result["narrative_blocks"][0] == original["narrative_blocks"][0]
+    assert [block["block_id"] for block in result["narrative_blocks"]] == [
+        "b-5-2-1-001",
+        "b-5-2-1-002",
+        "b-5-2-1-002a",
+    ]
+    assert result["state_updates"] == original["state_updates"]
+
+
+def test_section_patch_rejects_uncited_and_duplicate_block_ids() -> None:
+    original = {
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "narration",
+                "text": "Keep",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "b-2",
+                "type": "dialogue",
+                "text": "Repair",
+                "speaker_id": "c001",
+            },
+        ],
+        "state_updates": {},
+    }
+    audit_report = {"findings": [{"block_ids": ["b-2"]}]}
+    uncited_patch = {
+        "block_replacements": [
+            {"block_id": "b-1", "replacement_blocks": []}
+        ],
+        "state_updates": None,
+    }
+    with pytest.raises(ConsistencyCheckError, match="not cited by the audit"):
+        ReviewSectionsStep._apply_section_patch(
+            original_section=original,
+            patch_data=uncited_patch,
+            audit_report=audit_report,
+        )
+
+    duplicate_result_patch = {
+        "block_replacements": [
+            {
+                "block_id": "b-2",
+                "replacement_blocks": [
+                    deepcopy(original["narrative_blocks"][0])
+                ],
+            }
+        ],
+        "state_updates": None,
+    }
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="duplicate narrative block IDs",
+    ):
+        ReviewSectionsStep._apply_section_patch(
+            original_section=original,
+            patch_data=duplicate_result_patch,
+            audit_report=audit_report,
+        )
+
+
 def test_insufficient_quota_is_non_retryable_but_rate_limit_is_retryable() -> None:
     class ProviderError(RuntimeError):
         def __init__(self, code: str) -> None:
