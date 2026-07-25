@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-plot.schema.json",
+  "title": "Story Plot",
+  "type": "object",
+  "required": [
+    "plot_id",
+    "central_question",
+    "initial_state",
+    "final_state",
+    "main_beat_ids",
+    "causal_links",
+    "plot_threads",
+    "climax_beat_id",
+    "requirement_coverage",
+    "intentionally_unresolved_thread_ids"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "plot_id": {
+      "$ref": "#/$defs/plotId"
+    },
+    "central_question": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "initial_state": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "final_state": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "main_beat_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "story-beats.schema.json#/$defs/beatId"
+      }
+    },
+    "causal_links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/causalLink"
+      }
+    },
+    "plot_threads": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/plotThread"
+      }
+    },
+    "climax_beat_id": {
+      "$ref": "story-beats.schema.json#/$defs/beatId"
+    },
+    "requirement_coverage": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/requirementCoverage"
+      }
+    },
+    "intentionally_unresolved_thread_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "story-beats.schema.json#/$defs/plotThreadId"
+      }
+    }
+  },
+  "$defs": {
+    "plotId": {
+      "type": "string",
+      "pattern": "^plot-[a-z0-9][a-z0-9-]*$"
+    },
+    "causalLink": {
+      "type": "object",
+      "required": [
+        "cause_beat_id",
+        "effect_beat_id",
+        "relation",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cause_beat_id": {
+          "$ref": "story-beats.schema.json#/$defs/beatId"
+        },
+        "effect_beat_id": {
+          "$ref": "story-beats.schema.json#/$defs/beatId"
+        },
+        "relation": {
+          "enum": [
+            "therefore",
+            "but"
+          ]
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "plotThread": {
+      "type": "object",
+      "required": [
+        "thread_id",
+        "question",
+        "beat_ids",
+        "status",
+        "resolution"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "thread_id": {
+          "$ref": "story-beats.schema.json#/$defs/plotThreadId"
+        },
+        "question": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "beat_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "story-beats.schema.json#/$defs/beatId"
+          }
+        },
+        "status": {
+          "enum": [
+            "resolved",
+            "intentionally_unresolved"
+          ]
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/nonEmptyString"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "resolved"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resolution": {
+                "$ref": "common.schema.json#/$defs/nonEmptyString"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "intentionally_unresolved"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "resolution": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "requirementCoverage": {
+      "type": "object",
+      "required": [
+        "requirement_id",
+        "satisfied_by_beat_ids",
+        "status",
+        "explanation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requirement_id": {
+          "$ref": "story-requirements.schema.json#/$defs/requirementId"
+        },
+        "satisfied_by_beat_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "story-beats.schema.json#/$defs/beatId"
+          }
+        },
+        "status": {
+          "enum": [
+            "satisfied",
+            "unsatisfied",
+            "not_applicable"
+          ]
+        },
+        "explanation": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    }
+  }
+}

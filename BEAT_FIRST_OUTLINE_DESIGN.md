@@ -269,11 +269,11 @@
   "turning_action": "銀行が知的財産の担保設定を必須条件として提示し、高瀬が承認する",
   "state_after": "融資の道は開かれたが、失敗時に作品の権利を失う契約上の危険が確定する",
   "next_cause": "得られる融資金の使途とリスク許容度を巡る社内対立が発生する",
-  "affected_plot_threads": [
+  "affected_plot_thread_ids": [
     "thread-company-survival",
     "thread-ip-ownership"
   ],
-  "participating_characters": [
+  "participating_character_ids": [
     "c-takase",
     "c-bank-manager"
   ],
@@ -819,11 +819,11 @@
 ```text
 artifacts/
   story-requirements.json
-  story-design.json
   story-beats.draft.json
   story-beats.reviewed.json
   story-plot.draft.json
   story-plot.reviewed.json
+  story-design.json
   story-scenes.draft.json
   story-scenes.reviewed.json
   chapter-assembly.json

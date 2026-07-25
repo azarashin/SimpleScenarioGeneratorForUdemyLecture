@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-design.schema.json",
+  "title": "Story Design",
+  "type": "object",
+  "required": [
+    "title",
+    "plot_id",
+    "central_question",
+    "initial_state",
+    "final_state",
+    "theme_progression",
+    "character_arcs",
+    "relationship_arcs",
+    "foreshadowing",
+    "information_reveals",
+    "continuity_constraints",
+    "scene_assembly_requirements"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "plot_id": {
+      "$ref": "story-plot.schema.json#/$defs/plotId"
+    },
+    "central_question": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "initial_state": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "final_state": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "theme_progression": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/themeStage"
+      }
+    },
+    "character_arcs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/characterArc"
+      }
+    },
+    "relationship_arcs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relationshipArc"
+      }
+    },
+    "foreshadowing": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/foreshadow"
+      }
+    },
+    "information_reveals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/informationReveal"
+      }
+    },
+    "continuity_constraints": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/continuityConstraint"
+      }
+    },
+    "scene_assembly_requirements": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/sceneAssemblyRequirement"
+      }
+    }
+  },
+  "$defs": {
+    "arcId": {
+      "type": "string",
+      "pattern": "^arc-[a-z0-9][a-z0-9-]*$"
+    },
+    "relationshipArcId": {
+      "type": "string",
+      "pattern": "^relationship-arc-[a-z0-9][a-z0-9-]*$"
+    },
+    "foreshadowId": {
+      "type": "string",
+      "pattern": "^foreshadow-[a-z0-9][a-z0-9-]*$"
+    },
+    "revealId": {
+      "type": "string",
+      "pattern": "^reveal-[a-z0-9][a-z0-9-]*$"
+    },
+    "constraintId": {
+      "type": "string",
+      "pattern": "^constraint-[a-z0-9][a-z0-9-]*$"
+    },
+    "assemblyRequirementId": {
+      "type": "string",
+      "pattern": "^assembly-[a-z0-9][a-z0-9-]*$"
+    },
+    "themeStage": {
+      "type": "object",
+      "required": [
+        "stage_id",
+        "statement",
+        "beat_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "stage_id": {
+          "type": "string",
+          "pattern": "^theme-stage-[a-z0-9][a-z0-9-]*$"
+        },
+        "statement": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "beat_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "story-beats.schema.json#/$defs/beatId"
+          }
+        }
+      }
+    },
+    "characterArc": {
+      "type": "object",
+      "required": [
+        "arc_id",
+        "character_id",
+        "initial_state",
+        "turning_beat_ids",
+        "final_state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "arc_id": {
+          "$ref": "#/$defs/arcId"
+        },
+        "character_id": {
+          "$ref": "common.schema.json#/$defs/characterId"
+        },
+        "initial_state": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "turning_beat_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "story-beats.schema.json#/$defs/beatId"
+          }
+        },
+        "final_state": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "relationshipArc": {
+      "type": "object",
+      "required": [
+        "relationship_arc_id",
+        "character_ids",
+        "initial_state",
+        "turning_beat_ids",
+        "final_state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "relationship_arc_id": {
+          "$ref": "#/$defs/relationshipArcId"
+        },
+        "character_ids": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/characterId"
+          }
+        },
+        "initial_state": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "turning_beat_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "story-beats.schema.json#/$defs/beatId"
+          }
+        },
+        "final_state": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "foreshadow": {
+      "type": "object",
+      "required": [
+        "foreshadow_id",
+        "plant_beat_id",
+        "payoff_beat_id",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "foreshadow_id": {
+          "$ref": "#/$defs/foreshadowId"
+        },
+        "plant_beat_id": {
+          "$ref": "story-beats.schema.json#/$defs/beatId"
+        },
+        "payoff_beat_id": {
+          "$ref": "story-beats.schema.json#/$defs/beatId"
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "informationReveal": {
+      "type": "object",
+      "required": [
+        "reveal_id",
+        "information",
+        "revealed_in_beat_id",
+        "known_by_character_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reveal_id": {
+          "$ref": "#/$defs/revealId"
+        },
+        "information": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "revealed_in_beat_id": {
+          "$ref": "story-beats.schema.json#/$defs/beatId"
+        },
+        "known_by_character_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/characterId"
+          }
+        }
+      }
+    },
+    "continuityConstraint": {
+      "type": "object",
+      "required": [
+        "constraint_id",
+        "category",
+        "statement",
+        "established_by_beat_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "constraint_id": {
+          "$ref": "#/$defs/constraintId"
+        },
+        "category": {
+          "enum": [
+            "time",
+            "location",
+            "possession",
+            "knowledge",
+            "relationship",
+            "world_rule",
+            "other"
+          ]
+        },
+        "statement": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "established_by_beat_id": {
+          "anyOf": [
+            {
+              "$ref": "story-beats.schema.json#/$defs/beatId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "sceneAssemblyRequirement": {
+      "type": "object",
+      "required": [
+        "assembly_requirement_id",
+        "beat_ids",
+        "instruction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "assembly_requirement_id": {
+          "$ref": "#/$defs/assemblyRequirementId"
+        },
+        "beat_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "story-beats.schema.json#/$defs/beatId"
+          }
+        },
+        "instruction": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    }
+  }
+}

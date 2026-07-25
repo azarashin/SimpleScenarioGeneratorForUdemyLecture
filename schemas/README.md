@@ -9,6 +9,10 @@
 - `ai-character-profiles.schema.json`: Step 01がStructured Outputsで生成する詳細人物設定
 - `character-profiles.schema.json`: 登場人物プロフィール
 - `scenario-outline.schema.json`: シナリオアウトライン
+- `story-requirements.schema.json`: 入力から抽出した、変更してはならない物語要件
+- `story-beats.schema.json`: 章・節へ編成する前の状態変化の列
+- `story-plot.schema.json`: 監査済みビートの因果構造とプロットスレッド
+- `story-design.schema.json`: プロット監査後に確定する物語全体設計
 - `scenario-sections.schema.json`: 章・節ごとのシナリオ本文
 - `dialogue-expression-tags.schema.json`: セリフ単位の話者・表情タグ
 - `character-image-assets.schema.json`: キャラクター画像アセット
@@ -36,3 +40,21 @@
 
 JSON Schemaへの適合だけでは、登場人物や時系列などの意味的な整合性までは保証できません。
 そのため、パイプラインではスキーマ検証後に整合性・品質検証も実施します。
+
+## ビート先行アウトラインの中間成果物
+
+ビート先行方式では、次の順に中間成果物を生成します。
+
+```text
+story-requirements
+  → story-beats
+  → story-plot
+  → story-design
+```
+
+- `story-requirements` は入力由来の必須・禁止事項と希望条件を保持します。AIが創作した展開を要件として追加しません。
+- `story-beats` は一つの意味ある状態変化を一ビートとして保持し、章・節・シーン番号を持ちません。
+- `story-plot` はビート間の因果、プロットスレッド、クライマックス、要件充足状況を保持します。
+- `story-design` は監査済みプロットを基に、テーマ、人物アーク、伏線、情報開示、連続性、シーン編成条件を確定します。章・シーンそのものは後続工程で生成します。
+
+スキーマだけでは、別成果物に記載されたIDが実在するか、因果関係が循環していないか、必須要件がすべて網羅されているかまでは検証できません。これらは中間成果物間の意味検証で扱います。

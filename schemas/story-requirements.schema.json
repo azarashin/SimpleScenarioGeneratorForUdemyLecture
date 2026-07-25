@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-requirements.schema.json",
+  "title": "Story Requirements",
+  "type": "object",
+  "required": [
+    "title",
+    "premise",
+    "genre",
+    "themes",
+    "requirements",
+    "preferences",
+    "open_issues"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "premise": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "genre": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "themes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "common.schema.json#/$defs/nonEmptyString"
+      }
+    },
+    "tone": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "audience": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/requirement"
+      }
+    },
+    "preferences": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/preference"
+      }
+    },
+    "open_issues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/openIssue"
+      }
+    }
+  },
+  "$defs": {
+    "requirementId": {
+      "type": "string",
+      "pattern": "^req-[a-z0-9][a-z0-9-]*$"
+    },
+    "preferenceId": {
+      "type": "string",
+      "pattern": "^pref-[a-z0-9][a-z0-9-]*$"
+    },
+    "issueId": {
+      "type": "string",
+      "pattern": "^issue-[a-z0-9][a-z0-9-]*$"
+    },
+    "category": {
+      "enum": [
+        "premise",
+        "theme",
+        "required_event",
+        "forbidden_element",
+        "character",
+        "relationship",
+        "world_rule",
+        "ending_condition",
+        "plot_element",
+        "tone",
+        "audience",
+        "length",
+        "structure",
+        "other"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "kind",
+        "reference"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "input",
+            "user_clarification",
+            "system_default"
+          ]
+        },
+        "reference": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "required": [
+        "requirement_id",
+        "category",
+        "obligation",
+        "statement",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requirement_id": {
+          "$ref": "#/$defs/requirementId"
+        },
+        "category": {
+          "$ref": "#/$defs/category"
+        },
+        "obligation": {
+          "enum": [
+            "must",
+            "must_not"
+          ]
+        },
+        "statement": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      }
+    },
+    "preference": {
+      "type": "object",
+      "required": [
+        "preference_id",
+        "category",
+        "statement",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "preference_id": {
+          "$ref": "#/$defs/preferenceId"
+        },
+        "category": {
+          "$ref": "#/$defs/category"
+        },
+        "statement": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      }
+    },
+    "openIssue": {
+      "type": "object",
+      "required": [
+        "issue_id",
+        "kind",
+        "description",
+        "related_requirement_ids",
+        "blocking"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "issue_id": {
+          "$ref": "#/$defs/issueId"
+        },
+        "kind": {
+          "enum": [
+            "missing",
+            "ambiguous",
+            "conflicting"
+          ]
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "related_requirement_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/requirementId"
+          }
+        },
+        "blocking": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
