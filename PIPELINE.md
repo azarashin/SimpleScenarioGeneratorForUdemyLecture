@@ -20,15 +20,21 @@
 `beat_first_outline.enabled=true`の場合は、固定章節方式のStep 02以降へ進まず、人物プロフィール生成後に次の工程を実行します。
 
 - `step-02a-organize-story-requirements`: 入力由来の物語要件を整理
-- `step-02b-generate-story-beats`: 章節番号のない監査済みビート列を生成
-- `step-02c-build-story-plot`: ビートの因果構造とプロットスレッドを構築
-- `step-02d-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
+- `step-02b-generate-story-beats`: 章節番号のないビート候補を生成
+- `step-02c-review-story-beats`: ビート候補を意味監査し、統合・削除・追加・修正
+- `step-02d-build-story-plot`: 監査済みビートから因果構造とプロットスレッドを構築
+- `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
+- `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
 
 このモードはシーン集約、章編成、本文生成へまだ接続しません。次の4成果物を生成した時点で正常終了します。
 
 ```text
 output/<run-id>/artifacts/story-requirements.json
+output/<run-id>/artifacts/story-beats.draft.json
+output/<run-id>/artifacts/story-beat-review.json
 output/<run-id>/artifacts/story-beats.reviewed.json
+output/<run-id>/artifacts/story-plot.draft.json
+output/<run-id>/artifacts/story-plot-review.json
 output/<run-id>/artifacts/story-plot.reviewed.json
 output/<run-id>/artifacts/story-design.json
 ```
@@ -49,7 +55,7 @@ python run_pipeline.py `
   --config examples/pipeline.beat-first.config.json `
   --input examples/input.json `
   --run-id beat-first-sample `
-  --from-step step-02c-build-story-plot
+  --from-step step-02d-build-story-plot
 ```
 
 `require_human_review=true`の場合は、`story-design.json`の生成と全成果物間検証が成功した後に停止します。

@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from pipeline.beat_first_steps import (
+    ReviewStoryBeatsStep,
     _load_dereferenced_schema,
     _strict_api_schema,
     _strip_optional_nulls,
@@ -36,7 +39,9 @@ def test_beat_first_pipeline_saves_four_canonical_artifacts(
     artifacts_dir = Path(context.artifacts_dir)
     expected_files = {
         "story-requirements.json": "story_requirements",
+        "story-beats.draft.json": "story_beats_draft",
         "story-beats.reviewed.json": "story_beats",
+        "story-plot.draft.json": "story_plot_draft",
         "story-plot.reviewed.json": "story_plot",
         "story-design.json": "story_design",
     }
@@ -44,6 +49,8 @@ def test_beat_first_pipeline_saves_four_canonical_artifacts(
         path = artifacts_dir / filename
         assert path.is_file()
         assert json.loads(path.read_text(encoding="utf-8")) == output[output_key]
+    assert (artifacts_dir / "story-beat-review.json").is_file()
+    assert (artifacts_dir / "story-plot-review.json").is_file()
 
     assert "scenario_outline" not in output
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
@@ -61,7 +68,7 @@ def test_beat_first_pipeline_can_resume_from_plot_step(
     resumed_context, resumed_trace = make_context("beat-first-resume")
     output = StepExecutionEngine(steps).run(
         resumed_context,
-        ExecutionOptions(from_step="step-02c-build-story-plot"),
+        ExecutionOptions(from_step="step-02d-build-story-plot"),
     )
 
     assert output["story_design"]["plot_id"] == "plot-collateral-main"
@@ -74,6 +81,7 @@ def test_beat_first_pipeline_can_resume_from_plot_step(
         "step-01-generate-character-profiles",
         "step-02a-organize-story-requirements",
         "step-02b-generate-story-beats",
+        "step-02c-review-story-beats",
     } <= preloaded
 
 
@@ -88,7 +96,23 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
         [
             _load_example("story-requirements.json"),
             _load_example("story-beats.reviewed.json"),
+            {
+                "story_beat_review": {
+                    "passed": True,
+                    "summary": "reviewed",
+                    "findings": [],
+                },
+                "story_beats": _load_example("story-beats.reviewed.json"),
+            },
             _load_example("story-plot.reviewed.json"),
+            {
+                "story_plot_review": {
+                    "passed": True,
+                    "summary": "reviewed",
+                    "findings": [],
+                },
+                "story_plot": _load_example("story-plot.reviewed.json"),
+            },
             _load_example("story-design.json"),
         ]
     )
@@ -96,7 +120,7 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
 
     output = StepExecutionEngine(build_beat_first_steps()).run(context)
 
-    assert len(provider.requests) == 4
+    assert len(provider.requests) == 6
     assert output["story_design"]["plot_id"] == "plot-collateral-main"
 
 
@@ -120,3 +144,30 @@ def test_nullable_api_fields_are_removed_from_artifact() -> None:
 
     assert "tone" not in normalized
     assert "audience" not in normalized
+
+
+def test_beat_review_rejects_unresolved_findings(make_context) -> None:
+    context, _trace = make_context("beat-review-failed")
+    profile_result = build_minimal_steps()[0].run(context)
+    context.shared_data.update(profile_result.output)
+    context.shared_data["story_requirements"] = _load_example(
+        "story-requirements.json"
+    )
+    context.shared_data["story_beats_draft"] = _load_example(
+        "story-beats.reviewed.json"
+    )
+    context.text_generation_provider = MockTextGenerationProvider(
+        [
+            {
+                "story_beat_review": {
+                    "passed": False,
+                    "summary": "unresolved",
+                    "findings": [],
+                },
+                "story_beats": _load_example("story-beats.reviewed.json"),
+            }
+        ]
+    )
+
+    with pytest.raises(ValueError, match="unresolved semantic findings"):
+        ReviewStoryBeatsStep().run(context)

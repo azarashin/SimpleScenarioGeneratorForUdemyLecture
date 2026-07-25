@@ -310,6 +310,16 @@ class StepExecutionEngine:
                     encoding="utf-8",
                 )
                 temp_artifact_path.replace(artifact_path)
+                for filename, payload in step.supplementary_artifacts(
+                    result.output
+                ).items():
+                    supplementary_path = Path(context.artifacts_dir) / filename
+                    supplementary_temp = supplementary_path.with_suffix(".tmp")
+                    supplementary_temp.write_text(
+                        json.dumps(payload, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    supplementary_temp.replace(supplementary_path)
 
                 context.shared_data.update(result.output)
                 context.state_store.upsert_step(

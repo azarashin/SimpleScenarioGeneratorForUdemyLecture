@@ -47,6 +47,9 @@ class Step:
             raise ValueError(f"Artifact for {self.name} must be a JSON object")
         return payload
 
+    def supplementary_artifacts(self, output: dict[str, Any]) -> dict[str, Any]:
+        return {}
+
     def prepare_context(self, context: StepContext) -> None:
         """Restore or prepare inputs before schema validation when needed."""
 

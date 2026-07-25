@@ -13,6 +13,8 @@
 - `story-beats.schema.json`: 章・節へ編成する前の状態変化の列
 - `story-plot.schema.json`: 監査済みビートの因果構造とプロットスレッド
 - `story-design.schema.json`: プロット監査後に確定する物語全体設計
+- `story-beat-review.schema.json`: ビート候補の意味監査報告
+- `story-plot-review.schema.json`: プロットの意味監査報告
 - `scenario-sections.schema.json`: 章・節ごとのシナリオ本文
 - `dialogue-expression-tags.schema.json`: セリフ単位の話者・表情タグ
 - `character-image-assets.schema.json`: キャラクター画像アセット
@@ -27,8 +29,10 @@
 - `step-02-generate-outline.schema.json`
 - `step-02a-organize-story-requirements.schema.json`
 - `step-02b-generate-story-beats.schema.json`
-- `step-02c-build-story-plot.schema.json`
-- `step-02d-finalize-story-design.schema.json`
+- `step-02c-review-story-beats.schema.json`
+- `step-02d-build-story-plot.schema.json`
+- `step-02e-review-story-plot.schema.json`
+- `step-02f-finalize-story-design.schema.json`
 - `step-03-generate-character-images.schema.json`
 - `step-04-generate-sections.schema.json`
 - `step-05-generate-dialogue-tags.schema.json`

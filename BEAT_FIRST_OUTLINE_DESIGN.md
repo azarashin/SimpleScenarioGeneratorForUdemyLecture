@@ -820,8 +820,10 @@
 artifacts/
   story-requirements.json
   story-beats.draft.json
+  story-beat-review.json
   story-beats.reviewed.json
   story-plot.draft.json
+  story-plot-review.json
   story-plot.reviewed.json
   story-design.json
   story-scenes.draft.json
