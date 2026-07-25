@@ -80,6 +80,20 @@ class RunArtifacts:
         return cls(root, outline, sections, scenes)
 
 
+def missing_comparison_artifacts(root: Path) -> list[str]:
+    """Return artifacts that must exist before a run can be compared."""
+    artifacts = root / "artifacts"
+    missing: list[str] = []
+    if not (
+        (artifacts / "scenario-outline.json").exists()
+        or (artifacts / "step-02-generate-outline.json").exists()
+    ):
+        missing.append("outline")
+    if not (artifacts / "step-04-generate-sections.json").exists():
+        missing.append("scenario body")
+    return missing
+
+
 class PipelineComparisonReporter:
     def compare(self, fixed_run: Path, beat_first_run: Path) -> dict[str, Any]:
         fixed = self.summarize(RunArtifacts.load(fixed_run))

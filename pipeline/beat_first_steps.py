@@ -189,6 +189,9 @@ class BuildStoryPlotStep(_BeatFirstGenerationStep):
             "- Make the climax a result of prior choices and consequences.\n"
             "- Track every plot thread from opening through resolution or an explicit "
             "intentional non-resolution.\n"
+            "- Plot-thread membership must exactly match each beat's "
+            "affected_plot_thread_ids: include a beat in a thread if and only if "
+            "that beat declares the thread. Do not infer additional memberships.\n"
             "- Give every hard requirement one coverage decision.\n"
             "- Do not create chapters or scenes.\n"
             "- Return only one JSON object matching story-plot.schema.json."
@@ -362,9 +365,54 @@ class ReviewStoryPlotStep(_BeatFirstReviewStep):
             f"{json.dumps(context.shared_data['story_plot_draft'], ensure_ascii=False, indent=2)}"
             "\n\nDetect causal gaps, passive protagonist structure, weak consequences, "
             "stalled or unrelated threads, an unearned climax, resolution mismatch, "
-            "and coincidental rescue. Apply every correction in story_plot without "
-            "creating chapters or scenes."
+            "and coincidental rescue. Ensure plot_threads[].beat_ids exactly match "
+            "the reviewed beats' affected_plot_thread_ids in both directions; remove "
+            "any inferred membership that the beat does not declare. Apply every "
+            "correction in story_plot without creating chapters or scenes."
         )
+
+    def _validate_review(
+        self,
+        context: StepContext,
+        primary: dict[str, Any],
+        report: dict[str, Any],
+    ) -> None:
+        del report
+        beat_memberships = {
+            (beat["beat_id"], thread_id)
+            for beat in context.shared_data["story_beats"]["beats"]
+            for thread_id in beat["affected_plot_thread_ids"]
+        }
+        thread_memberships = {
+            (beat_id, thread["thread_id"])
+            for thread in primary["plot_threads"]
+            for beat_id in thread["beat_ids"]
+        }
+        missing_from_plot = sorted(beat_memberships - thread_memberships)
+        undeclared_by_beats = sorted(thread_memberships - beat_memberships)
+        if missing_from_plot or undeclared_by_beats:
+            details: list[str] = []
+            if missing_from_plot:
+                details.append(
+                    "missing from plot threads: "
+                    + ", ".join(
+                        f"{beat_id}/{thread_id}"
+                        for beat_id, thread_id in missing_from_plot[:8]
+                    )
+                )
+            if undeclared_by_beats:
+                details.append(
+                    "not declared by beats: "
+                    + ", ".join(
+                        f"{beat_id}/{thread_id}"
+                        for beat_id, thread_id in undeclared_by_beats[:8]
+                    )
+                )
+            raise ValueError(
+                "Reviewed plot thread membership does not match reviewed beats ("
+                + "; ".join(details)
+                + ")."
+            )
 
 
 class FinalizeStoryDesignStep(_BeatFirstGenerationStep):

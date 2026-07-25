@@ -7,6 +7,7 @@ import pytest
 
 from pipeline.beat_first_steps import (
     ReviewStoryBeatsStep,
+    ReviewStoryPlotStep,
     _dereference_schema,
     _load_dereferenced_schema,
     _strict_api_schema,
@@ -295,6 +296,24 @@ def test_planning_input_api_schema_removes_unsupported_keywords() -> None:
         "target_length"
     ]
     assert set(target_length["required"]) == set(target_length["properties"])
+
+
+def test_plot_review_rejects_thread_membership_not_declared_by_beat(
+    make_context,
+) -> None:
+    context, _trace = make_context("plot-thread-membership")
+    context.shared_data["story_beats"] = _load_example("story-beats.reviewed.json")
+    plot = _load_example("story-plot.reviewed.json")
+    thread, undeclared_beat_id = next(
+        (thread, beat["beat_id"])
+        for thread in plot["plot_threads"]
+        for beat in context.shared_data["story_beats"]["beats"]
+        if thread["thread_id"] not in beat["affected_plot_thread_ids"]
+    )
+    thread["beat_ids"].append(undeclared_beat_id)
+
+    with pytest.raises(ValueError, match="does not match reviewed beats"):
+        ReviewStoryPlotStep()._validate_review(context, plot, {})
 
 
 def test_nullable_api_fields_are_removed_from_artifact() -> None:

@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline.pipeline_comparison import PipelineComparisonReporter, render_markdown
+from pipeline.pipeline_comparison import (
+    PipelineComparisonReporter,
+    missing_comparison_artifacts,
+    render_markdown,
+)
 
 
 def _write_run(root: Path, *, duplicate: bool = False, retry: bool = False) -> None:
@@ -108,3 +112,14 @@ def test_comparison_requires_outline_and_body_artifacts(tmp_path: Path) -> None:
         assert "Outline artifact" in str(exc)
     else:
         raise AssertionError("missing artifacts must fail")
+
+
+def test_incomplete_run_reports_missing_comparison_artifacts(tmp_path: Path) -> None:
+    run = tmp_path / "paused"
+    artifacts = run / "artifacts"
+    artifacts.mkdir(parents=True)
+    (artifacts / "step-00-generate-planning-input.json").write_text(
+        "{}", encoding="utf-8"
+    )
+
+    assert missing_comparison_artifacts(run) == ["outline", "scenario body"]

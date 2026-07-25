@@ -8,6 +8,7 @@ from pathlib import Path
 from pipeline.config import load_config
 from pipeline.pipeline_comparison import (
     PipelineComparisonReporter,
+    missing_comparison_artifacts,
     render_markdown,
     run_pipeline,
 )
@@ -60,6 +61,27 @@ def main() -> None:
         run_pipeline(args.beat_first_config, args.input, beat_id)
         fixed_run = Path(fixed_cfg.output_root) / fixed_id
         beat_run = Path(beat_cfg.output_root) / beat_id
+
+    incomplete = {
+        "fixed": missing_comparison_artifacts(fixed_run),
+        "beat-first": missing_comparison_artifacts(beat_run),
+    }
+    incomplete = {key: value for key, value in incomplete.items() if value}
+    if incomplete:
+        print("\nComparison deferred: one or more runs are not complete.")
+        for mode, missing in incomplete.items():
+            print(f"- {mode}: missing {', '.join(missing)}")
+        if configured:
+            print(
+                "Review the artifact(s) shown above, then run the same "
+                "compare_pipeline_modes.py command again."
+            )
+        else:
+            print(
+                "Complete the specified run(s) with run_pipeline.py, then rerun "
+                "this comparison command."
+            )
+        return
 
     report = PipelineComparisonReporter().compare(fixed_run, beat_run)
     destination = args.output_root / comparison_id
