@@ -29,7 +29,11 @@ def _section() -> dict[str, object]:
         ],
         "state_updates": {
             "character_locations": [
-                {"character_id": "c001", "location": "library"}
+                {
+                    "character_id": "c001",
+                    "location_id": "loc-library",
+                    "location": "library",
+                }
             ],
             "possessions": [
                 {"character_id": "c001", "items": ["key", "archive map"]}
@@ -54,7 +58,7 @@ def _section() -> dict[str, object]:
 
 def test_scenario_state_merges_durable_updates_into_compact_state() -> None:
     initial = create_initial_scenario_state({"c002", "c001"})
-    initial["character_locations"]["c001"] = "station"
+    initial["character_locations"]["c001"] = "loc-station"
     initial["possessions"]["c001"] = ["key"]
     initial["known_information"].append("the archive is locked")
     initial["relationship_changes"].append("c001 now trusts c002")
@@ -78,7 +82,7 @@ def test_scenario_state_merges_durable_updates_into_compact_state() -> None:
     )
 
     validate_scenario_state(state)
-    assert state["character_locations"]["c001"] == "library"
+    assert state["character_locations"]["c001"] == "loc-library"
     assert state["possessions"]["c001"] == ["key", "archive map"]
     assert state["known_information"] == [
         "the archive is locked",
@@ -104,7 +108,11 @@ def test_scenario_state_merges_durable_updates_into_compact_state() -> None:
 def test_scenario_state_rejects_updates_for_unknown_characters() -> None:
     section = _section()
     section["state_updates"]["character_locations"] = [
-        {"character_id": "c999", "location": "elsewhere"}
+        {
+            "character_id": "c999",
+            "location_id": "loc-elsewhere",
+            "location": "elsewhere",
+        }
     ]
 
     with pytest.raises(ValueError, match="unknown character 'c999'"):
@@ -150,6 +158,9 @@ def test_section_checkpoint_state_is_restored_and_passed_to_next_prompt(
     ]
     assert state["current_subsection"] == 1
     assert len(state["occurred_events"]) == 1
+    assert state["occurred_events"][0]["causal_link"]["event_id"] == (
+        "phase-1-beat-1"
+    )
     assert state["plan_progress"]["completed_event_ids"] == [
         "phase-1-beat-1"
     ]

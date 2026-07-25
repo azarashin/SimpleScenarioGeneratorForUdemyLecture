@@ -49,6 +49,14 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                 "title": "物語",
                 "logline": "二人の物語",
                 "story_plan": _story_plan(),
+                "location_catalog": [
+                    {
+                        "location_id": "loc-office",
+                        "name": "office",
+                        "description": "office",
+                        "parent_location_id": None,
+                    }
+                ],
                 "chapters": [
                     {
                         "chapter_no": 1,
@@ -59,13 +67,40 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                                 "section_no": 1,
                                 "section_title": "雨",
                                 "section_purpose": "出会う",
+                                "scene_location_id": "loc-office",
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
+                                "treatment_type": "scene",
+                                "scene_time": {
+                                    "day": 1,
+                                    "start_time": "09:00",
+                                    "duration_minutes": 60,
+                                    "elapsed_since_previous_minutes": 0,
+                                    "temporal_relation": "after_previous",
+                                    "minimum_elapsed_since_previous_minutes": 0,
+                                    "requires_overnight_gap": False,
+                                    "duration_basis": "A short discussion.",
+                                    "constraint_reason": None,
+                                },
                                 "key_events": [
                                     {
                                         "event_id": "phase-1-beat-1",
                                         "description": "二人が出会う。",
+                                    }
+                                ],
+                                "causal_links": [
+                                    {
+                                        "event_id": "phase-1-beat-1",
+                                        "actor_character_ids": ["c001"],
+                                        "actor_description": "The character",
+                                        "action": "Starts the discussion.",
+                                        "target_character_ids": [],
+                                        "target_description": "The case",
+                                        "affected_object": "The discussion",
+                                        "causal_origin": "character_decision",
+                                        "cause_event_ids": [],
+                                        "outcome": "The discussion begins.",
                                     }
                                 ],
                                 "participating_characters": ["c001"],
@@ -75,11 +110,13 @@ def test_render_html_step_writes_pages_and_manifest(make_context):
                                         "presence_mode": "in_person",
                                         "first_appearance": True,
                                         "location_status_before": "not_introduced",
+                                        "location_before_id": None,
                                         "location_before": None,
                                         "entry_explanation": "The character begins here.",
                                         "scene_role": "speaker",
                                         "current_activity": "Discussing the case.",
                                         "participation_status": "active",
+                                        "required_transition_minutes": 0,
                                     }
                                 ],
                             }
@@ -157,6 +194,14 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                 "title": "物語",
                 "logline": "二人の物語",
                 "story_plan": _story_plan(),
+                "location_catalog": [
+                    {
+                        "location_id": "loc-office",
+                        "name": "office",
+                        "description": "office",
+                        "parent_location_id": None,
+                    }
+                ],
                 "chapters": [
                     {
                         "chapter_no": 1,
@@ -167,13 +212,40 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                                 "section_no": 1,
                                 "section_title": "雨",
                                 "section_purpose": "出会う",
+                                "scene_location_id": "loc-office",
                                 "scene_location": "office",
                                 "scene_activity": "Discussing the case.",
                                 "scene_phase": "setup",
+                                "treatment_type": "scene",
+                                "scene_time": {
+                                    "day": 1,
+                                    "start_time": "09:00",
+                                    "duration_minutes": 60,
+                                    "elapsed_since_previous_minutes": 0,
+                                    "temporal_relation": "after_previous",
+                                    "minimum_elapsed_since_previous_minutes": 0,
+                                    "requires_overnight_gap": False,
+                                    "duration_basis": "A short discussion.",
+                                    "constraint_reason": None,
+                                },
                                 "key_events": [
                                     {
                                         "event_id": "phase-1-beat-1",
                                         "description": "二人が出会う。",
+                                    }
+                                ],
+                                "causal_links": [
+                                    {
+                                        "event_id": "phase-1-beat-1",
+                                        "actor_character_ids": ["c001"],
+                                        "actor_description": "The character",
+                                        "action": "Starts the discussion.",
+                                        "target_character_ids": [],
+                                        "target_description": "The case",
+                                        "affected_object": "The discussion",
+                                        "causal_origin": "character_decision",
+                                        "cause_event_ids": [],
+                                        "outcome": "The discussion begins.",
                                     }
                                 ],
                                 "participating_characters": ["c001"],
@@ -183,11 +255,13 @@ def test_render_html_step_auto_loads_generated_json_and_image_assets(make_contex
                                         "presence_mode": "in_person",
                                         "first_appearance": True,
                                         "location_status_before": "not_introduced",
+                                        "location_before_id": None,
                                         "location_before": None,
                                         "entry_explanation": "The character begins here.",
                                         "scene_role": "speaker",
                                         "current_activity": "Discussing the case.",
                                         "participation_status": "active",
+                                        "required_transition_minutes": 0,
                                     }
                                 ],
                             }

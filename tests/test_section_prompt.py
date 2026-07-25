@@ -19,6 +19,14 @@ def _prepared_context(make_context):
 
 def test_section_prompt_contains_all_generation_inputs(make_context) -> None:
     context, chapter, section = _prepared_context(make_context)
+    context.shared_data["input"]["scenario_idea"]["story_rules"] = [
+        {
+            "rule_id": "keep-timeline",
+            "category": "chronology",
+            "description": "Keep the closing events in chronological order.",
+            "applies_to": ["outline", "scenario_body"],
+        }
+    ]
     previous_state = {
         "location": "library",
         "known_facts": ["the key is missing"],
@@ -40,6 +48,8 @@ def test_section_prompt_contains_all_generation_inputs(make_context) -> None:
     assert context.shared_data["input"]["scenario_idea"]["title"] in prompt.text
     assert context.shared_data["input"]["scenario_idea"]["theme"] in prompt.text
     assert context.shared_data["input"]["scenario_idea"]["premise"] in prompt.text
+    assert "keep-timeline" in prompt.text
+    assert "TARGET SECTION.treatment_type is binding" in prompt.text
     assert section["section_purpose"] in prompt.text
     assert all(
         event["description"] in prompt.text for event in section["key_events"]
@@ -47,7 +57,9 @@ def test_section_prompt_contains_all_generation_inputs(make_context) -> None:
     assert section["participating_characters"][0] in prompt.text
     assert section["scene_location"] in prompt.text
     assert section["scene_activity"] in prompt.text
+    assert section["scene_time"]["start_time"] in prompt.text
     assert "participant_presence are binding" in prompt.text
+    assert "causal_links is binding" in prompt.text
     assert "the key is missing" in prompt.text
     assert "scenario-sections.schema.json" in prompt.text
     assert "narration requires speaker_id=null" in prompt.text

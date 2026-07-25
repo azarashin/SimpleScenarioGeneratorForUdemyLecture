@@ -146,6 +146,22 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         response_name: str = "generated_response",
     ) -> GenerationResponse:
         self.requests.append(GenerationRequest(prompt, model, temperature))
+        if response_name.startswith("scenario_section_audit_"):
+            payload = {
+                "review_report": {
+                    "passed": True,
+                    "score": 100,
+                    "repair_scope": "none",
+                    "findings": [],
+                }
+            }
+            return GenerationResponse(
+                data=payload,
+                model=model,
+                input_tokens=max(1, len(prompt) // 4),
+                output_tokens=max(1, len(json.dumps(payload)) // 4),
+                provider_metadata={"provider": "scenario-body-mock"},
+            )
         marker_index = prompt.find(self.target_marker)
         if marker_index < 0:
             raise ValueError("Scenario mock prompt does not contain TARGET SECTION")
@@ -223,6 +239,7 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
             {
                 "character_id": item["character_id"],
                 "location": section["scene_location"],
+                "location_id": section["scene_location_id"],
             }
             for item in section["participant_presence"]
             if item["presence_mode"] == "in_person"
@@ -348,12 +365,21 @@ def _scenario_section_response_schema() -> dict[str, Any]:
     }
     character_location_schema = {
         "type": "object",
-        "required": ["character_id", "location"],
+        "required": ["character_id", "location", "location_id"],
         "additionalProperties": False,
         "properties": {
             "character_id": non_empty_string,
             "location": {
                 "anyOf": [non_empty_string, {"type": "null"}],
+            },
+            "location_id": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "pattern": "^loc-[a-z0-9][a-z0-9-]*$",
+                    },
+                    {"type": "null"},
+                ],
             },
         },
     }

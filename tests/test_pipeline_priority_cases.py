@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -398,6 +399,266 @@ def test_outline_review_prompt_requires_narratively_earned_introductions() -> No
     assert "location_status_before" in prompt
 
 
+def test_outline_generation_upgrades_legacy_story_rules(make_context) -> None:
+    context, _ = make_context()
+    context.shared_data["input"]["scenario_idea"]["target_length"]["total_sections"] = 1
+    context.shared_data["input"]["scenario_idea"]["story_rules"] = {
+        "intellectual_property_handling": {"stage_1": "owned", "stage_2": "licensed"},
+        "employee_candidate_separation": {"c004": "employee", "c006": "candidate"},
+        "closure_timeline": [{"year": 2002}, {"year": 2003}],
+        "section_treatment_types": {
+            "scene": "continuous scene",
+            "chronology": "timeline summary",
+        },
+    }
+
+    StepExecutionEngine(
+        [GenerateCharacterProfilesStep(), GenerateOutlineStep()]
+    ).run(context)
+
+    rules = context.shared_data["input"]["scenario_idea"]["story_rules"]
+    assert [rule["rule_id"] for rule in rules] == [
+        "intellectual-property-handling",
+        "employee-candidate-separation",
+        "closure-timeline",
+    ]
+    assert all(rule["applies_to"] == ["outline", "scenario_body"] for rule in rules)
+    assert "total_sections" not in context.shared_data["input"]["scenario_idea"]["target_length"]
+    section = context.shared_data["scenario_outline"]["chapters"][0]["sections"][0]
+    assert section["treatment_type"] == "scene"
+
+
+def test_step04_restart_upgrades_legacy_story_rules_before_validation(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    legacy_rules = {
+        "intellectual_property_handling": {"stage_1": "Owned"},
+        "employee_candidate_separation": {"c004": "employee", "c006": "candidate"},
+        "closure_timeline": [{"year": 2002, "event": "closed"}],
+        "section_treatment_types": {"scene": "dramatize"},
+    }
+
+    context.shared_data["input"]["scenario_idea"]["story_rules"] = deepcopy(
+        legacy_rules
+    )
+    GenerateSectionsStep().prepare_context(context)
+    generated_rules = context.shared_data["input"]["scenario_idea"]["story_rules"]
+    assert isinstance(generated_rules, list)
+    assert {rule["rule_id"] for rule in generated_rules} == {
+        "intellectual-property-handling",
+        "employee-candidate-separation",
+        "closure-timeline",
+    }
+
+    context.shared_data["input"]["scenario_idea"]["story_rules"] = deepcopy(
+        legacy_rules
+    )
+    ReviewSectionsStep().prepare_context(context)
+    reviewed_rules = context.shared_data["input"]["scenario_idea"]["story_rules"]
+    assert isinstance(reviewed_rules, list)
+    assert all(
+        rule["applies_to"] == ["outline", "scenario_body"]
+        for rule in reviewed_rules
+    )
+
+
+def test_outline_review_rejects_remote_actor_missing_from_participants() -> None:
+    chapter = {
+        "chapter_no": 8,
+        "sections": [
+            {
+                "section_no": 2,
+                "participating_characters": ["c001"],
+                "participant_presence": [{"character_id": "c001"}],
+                "causal_links": [
+                    {
+                        "event_id": "phase-23-beat-1",
+                        "actor_character_ids": ["c005", "c001"],
+                    }
+                ],
+            }
+        ],
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="actors who are not scene participants.*c005",
+    ):
+        ReviewOutlineStep._validate_chapter_participation(chapter)
+
+    chapter["sections"][0]["participating_characters"].append("c005")
+    chapter["sections"][0]["participant_presence"].append(
+        {"character_id": "c005", "presence_mode": "remote"}
+    )
+    ReviewOutlineStep._validate_chapter_participation(chapter)
+
+
+def test_outline_review_rejects_elapsed_time_measured_from_previous_start() -> None:
+    def section(
+        number: int,
+        *,
+        day: int,
+        start_time: str,
+        duration: int,
+        elapsed: int,
+    ) -> dict[str, object]:
+        return {
+            "section_no": number,
+            "scene_location": "office",
+            "scene_time": {
+                "day": day,
+                "start_time": start_time,
+                "duration_minutes": duration,
+                "elapsed_since_previous_minutes": elapsed,
+                "temporal_relation": "after_previous",
+                "minimum_elapsed_since_previous_minutes": 0,
+                "requires_overnight_gap": number > 1,
+                "constraint_reason": "The story advances to the next day."
+                if number > 1
+                else None,
+            },
+        }
+
+    chapter = {
+        "chapter_no": 1,
+        "sections": [
+            section(1, day=1, start_time="09:00", duration=120, elapsed=0),
+            section(2, day=2, start_time="09:00", duration=240, elapsed=1440),
+        ],
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="elapsed_since_previous_minutes must be 1320",
+    ):
+        ReviewOutlineStep._validate_chapter_timeline(chapter)
+
+    ReviewOutlineStep._normalize_chapter_elapsed_times(chapter)
+    assert (
+        chapter["sections"][1]["scene_time"]["elapsed_since_previous_minutes"]
+        == 1320
+    )
+    ReviewOutlineStep._validate_chapter_timeline(chapter)
+
+
+def test_outline_review_normalizes_exact_prior_location_and_presence_order() -> None:
+    previous_location = "A long canonical location description."
+    prior_chapter = {
+        "sections": [
+            {
+                "scene_location": previous_location,
+                "scene_time": {
+                    "day": 1,
+                    "start_time": "09:00",
+                    "duration_minutes": 60,
+                },
+                "participant_presence": [
+                    {"character_id": "c001", "presence_mode": "in_person"}
+                ],
+            }
+        ]
+    }
+    chapter = {
+        "sections": [
+            {
+                "scene_location": "A new location.",
+                "scene_time": {
+                    "day": 1,
+                    "start_time": "11:00",
+                    "duration_minutes": 60,
+                },
+                "participating_characters": ["c001", "c002"],
+                "participant_presence": [
+                    {
+                        "character_id": "c002",
+                        "presence_mode": "in_person",
+                        "first_appearance": False,
+                        "location_status_before": "unknown",
+                        "location_before": "incorrect",
+                    },
+                    {
+                        "character_id": "c001",
+                        "presence_mode": "in_person",
+                        "first_appearance": False,
+                        "location_status_before": "not_introduced",
+                        "location_before": None,
+                        "required_transition_minutes": 0,
+                    },
+                ],
+            }
+        ]
+    }
+
+    ReviewOutlineStep._normalize_chapter_presence_history(
+        chapter, (prior_chapter,)
+    )
+
+    presence = chapter["sections"][0]["participant_presence"]
+    assert [entry["character_id"] for entry in presence] == ["c001", "c002"]
+    assert presence[0]["location_before"] == previous_location
+    assert presence[0]["location_status_before"] == "known"
+    assert presence[0]["required_transition_minutes"] == 30
+    assert presence[0]["first_appearance"] is False
+    assert presence[1]["first_appearance"] is True
+    assert presence[1]["location_status_before"] == "not_introduced"
+    assert presence[1]["location_before"] is None
+
+
+def test_outline_review_retries_chapter_for_insufficient_character_transition() -> None:
+    prior_chapter = {
+        "chapter_no": 5,
+        "sections": [
+            {
+                "section_no": 3,
+                "scene_time": {
+                    "day": 524,
+                    "start_time": "15:00",
+                    "duration_minutes": 150,
+                    "temporal_relation": "after_previous",
+                },
+                "participant_presence": [
+                    {
+                        "character_id": "c001",
+                        "required_transition_minutes": 30,
+                    }
+                ],
+            }
+        ],
+    }
+    chapter = {
+        "chapter_no": 6,
+        "sections": [
+            {
+                "section_no": 3,
+                "scene_time": {
+                    "day": 525,
+                    "start_time": "10:00",
+                    "duration_minutes": 210,
+                    "temporal_relation": "after_previous",
+                },
+                "participant_presence": [
+                    {
+                        "character_id": "c001",
+                        "required_transition_minutes": 1020,
+                    }
+                ],
+            }
+        ],
+    }
+
+    with pytest.raises(
+        ConsistencyCheckError,
+        match=(
+            "character c001 lacks required transition time "
+            "at chapter 6 section 3"
+        ),
+    ):
+        ReviewOutlineStep._validate_chapter_character_transitions(
+            chapter, (prior_chapter,)
+        )
+
+
 def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     event = {"event_id": "phase-1-beat-1", "description": "Draft event"}
     planned_updates = {
@@ -436,7 +697,32 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
                 "scene_location": "office",
                 "scene_activity": "The protagonist reviews the case.",
                 "scene_phase": "setup",
+                "scene_time": {
+                    "day": 1,
+                    "start_time": "09:00",
+                    "duration_minutes": 60,
+                    "elapsed_since_previous_minutes": 0,
+                    "temporal_relation": "after_previous",
+                    "minimum_elapsed_since_previous_minutes": 0,
+                    "requires_overnight_gap": False,
+                    "duration_basis": "A short case review.",
+                    "constraint_reason": None,
+                },
                 "key_events": [deepcopy(event)],
+                "causal_links": [
+                    {
+                        "event_id": "phase-1-beat-1",
+                        "actor_character_ids": ["c001"],
+                        "actor_description": "The protagonist",
+                        "action": "Reviews the draft event.",
+                        "target_character_ids": [],
+                        "target_description": "The case",
+                        "affected_object": "The case file",
+                        "causal_origin": "character_decision",
+                        "cause_event_ids": [],
+                        "outcome": "The draft event is understood.",
+                    }
+                ],
                 "participating_characters": ["c001"],
                 "participant_presence": [
                     {
@@ -449,6 +735,7 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
                         "scene_role": "investigator",
                         "current_activity": "Reviewing the case file.",
                         "participation_status": "active",
+                        "required_transition_minutes": 0,
                     }
                 ],
                 "subsections": [deepcopy(subsection)],
@@ -459,6 +746,7 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     reviewed["chapter_no"] = 1
     reviewed["sections"][0]["section_no"] = 1
     reviewed["sections"][0]["key_events"][0]["event_id"] = "wrong"
+    reviewed["sections"][0]["causal_links"][0]["event_id"] = "wrong"
     reviewed["sections"][0]["subsections"][0]["subsection_no"] = 1
     reviewed["sections"][0]["subsections"][0]["key_events"][0][
         "event_id"
@@ -472,6 +760,9 @@ def test_outline_review_restores_chapter_section_and_event_identity() -> None:
     assert restored["chapter_no"] == 5
     assert restored["sections"][0]["section_no"] == 6
     assert restored["sections"][0]["key_events"][0]["event_id"] == event[
+        "event_id"
+    ]
+    assert restored["sections"][0]["causal_links"][0]["event_id"] == event[
         "event_id"
     ]
     assert restored["sections"][0]["subsections"][0]["state_change"] == (
@@ -537,6 +828,82 @@ def test_outline_review_unit_retries_with_exact_validation_feedback(
     assert failed[0]["unit"] == "chapter-003"
 
 
+def test_outline_review_rejected_checkpoint_feedback_reaches_first_retry(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    prompt = "review chapter 6"
+    response_schema = {"type": "object"}
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "prompt": prompt,
+                "model": context.config.text_generation.model,
+                "schema": response_schema,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    checkpoint_dir = Path(context.artifacts_dir) / "outline-review-units"
+    checkpoint_dir.mkdir(parents=True)
+    (checkpoint_dir / "chapter-006.json").write_text(
+        json.dumps(
+            {
+                "fingerprint": fingerprint,
+                "response": {
+                    "review_report": {
+                        "passed": True,
+                        "score": 100,
+                        "repair_scope": "none",
+                        "findings": [],
+                    },
+                    "chapter": {"sections": [1]},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class RepairProvider:
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def generate_json(self, **kwargs) -> GenerationResponse:
+            self.prompts.append(kwargs["prompt"])
+            return GenerationResponse(
+                data={
+                    "review_report": {
+                        "passed": True,
+                        "score": 100,
+                        "repair_scope": "none",
+                        "findings": [],
+                    },
+                    "chapter": {"sections": [1, 2]},
+                },
+                model="test-model",
+            )
+
+    provider = RepairProvider()
+    context.text_generation_provider = provider
+
+    ReviewOutlineStep()._generate_review_unit(
+        context=context,
+        unit_key="chapter-006",
+        prompt=prompt,
+        response_schema=response_schema,
+        response_name="chapter_6",
+        transform=lambda data: (
+            data["chapter"]
+            if len(data["chapter"]["sections"]) == 2
+            else (_ for _ in ()).throw(ValueError("chapter 6 transition is invalid"))
+        ),
+    )
+
+    assert len(provider.prompts) == 1
+    assert "chapter 6 transition is invalid" in provider.prompts[0]
+
+
 def test_non_retryable_unit_failure_stops_outer_step_retry() -> None:
     plans = [AttemptPlan("initial", 1), AttemptPlan("fallback", 1)]
 
@@ -548,6 +915,227 @@ def test_non_retryable_unit_failure_stops_outer_step_retry() -> None:
     assert ReviewSectionsStep().retry_phase_for_error(
         ConsistencyCheckError("reviewed section is too short")
     ) == "none"
+
+
+def test_section_review_size_contract_includes_both_quality_ranges(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    context.config.scenario_body_generation.subsections_per_section = 3
+    original = {
+        "narrative_blocks": [
+            {"type": "narration", "text": "a" * 3000},
+            *[
+                {"type": "dialogue", "text": "line"}
+                for _ in range(24)
+            ],
+        ]
+    }
+
+    contract = ReviewSectionsStep._section_size_contract(context, original)
+
+    assert "3096 non-whitespace characters and 24 dialogue blocks" in contract
+    assert "2550-4800 non-whitespace characters" in contract
+    assert "18-42 independent dialogue blocks" in contract
+    assert "return the GENERATED SECTION verbatim" in contract
+
+
+def test_section_review_without_findings_preserves_original_verbatim() -> None:
+    original = {
+        "chapter_no": 1,
+        "section_no": 1,
+        "section_title": "Original",
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "narration",
+                "text": "Original text",
+                "speaker_id": None,
+            }
+        ],
+        "state_updates": {"continuity_summary": "Original state"},
+    }
+    rewritten = deepcopy(original)
+    rewritten["narrative_blocks"][0]["text"] = "Unnecessary rewrite"
+
+    result = ReviewSectionsStep._enforce_minimal_section_repair(
+        original_section=original,
+        reviewed_section=rewritten,
+        report={"repair_scope": "none", "findings": []},
+    )
+
+    assert result == original
+    assert result is not original
+
+
+def test_local_section_review_may_change_only_cited_blocks() -> None:
+    original = {
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "narration",
+                "text": "Keep this",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "b-2",
+                "type": "dialogue",
+                "text": "Repair this",
+                "speaker_id": "c001",
+            },
+        ]
+    }
+    report = {
+        "repair_scope": "local",
+        "findings": [{"block_ids": ["b-2"]}],
+    }
+    allowed = deepcopy(original)
+    allowed["narrative_blocks"][1]["text"] = "Repaired"
+    allowed["narrative_blocks"].append(
+        {
+            "block_id": "b-new",
+            "type": "dialogue",
+            "text": "Added response",
+            "speaker_id": "c001",
+        }
+    )
+
+    assert (
+        ReviewSectionsStep._enforce_minimal_section_repair(
+            original_section=original,
+            reviewed_section=allowed,
+            report=report,
+        )
+        == allowed
+    )
+
+    forbidden = deepcopy(allowed)
+    forbidden["narrative_blocks"][0]["text"] = "Rewrote an unrelated block"
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="blocks not cited in findings.block_ids",
+    ):
+        ReviewSectionsStep._enforce_minimal_section_repair(
+            original_section=original,
+            reviewed_section=forbidden,
+            report=report,
+        )
+
+
+def test_section_patch_changes_only_audit_cited_blocks() -> None:
+    original = {
+        "chapter_no": 5,
+        "section_no": 2,
+        "section_title": "Section",
+        "narrative_blocks": [
+            {
+                "block_id": "b-5-2-1-001",
+                "type": "narration",
+                "text": "This block must remain byte-for-byte.",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "b-5-2-1-002",
+                "type": "dialogue",
+                "text": "Original dialogue.",
+                "speaker_id": "c001",
+            },
+        ],
+        "state_updates": {"continuity_summary": "Original state"},
+    }
+    audit_report = {
+        "findings": [{"block_ids": ["b-5-2-1-002"]}],
+    }
+    patch = {
+        "block_replacements": [
+            {
+                "block_id": "b-5-2-1-002",
+                "replacement_blocks": [
+                    {
+                        "block_id": "b-5-2-1-002",
+                        "type": "dialogue",
+                        "text": "Corrected dialogue.",
+                        "speaker_id": "c001",
+                    },
+                    {
+                        "block_id": "b-5-2-1-002a",
+                        "type": "dialogue",
+                        "text": "An added meaningful response.",
+                        "speaker_id": "c002",
+                    },
+                ],
+            }
+        ],
+        "state_updates": None,
+    }
+
+    result = ReviewSectionsStep._apply_section_patch(
+        original_section=original,
+        patch_data=patch,
+        audit_report=audit_report,
+    )
+
+    assert result["narrative_blocks"][0] == original["narrative_blocks"][0]
+    assert [block["block_id"] for block in result["narrative_blocks"]] == [
+        "b-5-2-1-001",
+        "b-5-2-1-002",
+        "b-5-2-1-002a",
+    ]
+    assert result["state_updates"] == original["state_updates"]
+
+
+def test_section_patch_rejects_uncited_and_duplicate_block_ids() -> None:
+    original = {
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "narration",
+                "text": "Keep",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "b-2",
+                "type": "dialogue",
+                "text": "Repair",
+                "speaker_id": "c001",
+            },
+        ],
+        "state_updates": {},
+    }
+    audit_report = {"findings": [{"block_ids": ["b-2"]}]}
+    uncited_patch = {
+        "block_replacements": [
+            {"block_id": "b-1", "replacement_blocks": []}
+        ],
+        "state_updates": None,
+    }
+    with pytest.raises(ConsistencyCheckError, match="not cited by the audit"):
+        ReviewSectionsStep._apply_section_patch(
+            original_section=original,
+            patch_data=uncited_patch,
+            audit_report=audit_report,
+        )
+
+    duplicate_result_patch = {
+        "block_replacements": [
+            {
+                "block_id": "b-2",
+                "replacement_blocks": [
+                    deepcopy(original["narrative_blocks"][0])
+                ],
+            }
+        ],
+        "state_updates": None,
+    }
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="duplicate narrative block IDs",
+    ):
+        ReviewSectionsStep._apply_section_patch(
+            original_section=original,
+            patch_data=duplicate_result_patch,
+            audit_report=audit_report,
+        )
 
 
 def test_insufficient_quota_is_non_retryable_but_rate_limit_is_retryable() -> None:
@@ -795,6 +1383,12 @@ def test_minimal_steps_produce_schema_valid_outputs(make_context) -> None:
     assert all(section["scene_location"] for section in outline_sections)
     assert all(section["scene_activity"] for section in outline_sections)
     assert all(section["scene_phase"] for section in outline_sections)
+    assert all(section["scene_time"]["duration_minutes"] > 0 for section in outline_sections)
+    assert all(
+        [link["event_id"] for link in section["causal_links"]]
+        == [event["event_id"] for event in section["key_events"]]
+        for section in outline_sections
+    )
     assert all(
         [item["character_id"] for item in section["participant_presence"]]
         == section["participating_characters"]
@@ -827,6 +1421,7 @@ def test_outline_rejects_inconsistent_character_presence(make_context) -> None:
     ][0]
     recurring_presence["location_status_before"] = "known"
     recurring_presence["location_before"] = "an impossible prior location"
+    recurring_presence["location_before_id"] = "loc-impossible"
 
     with pytest.raises(ConsistencyCheckError, match="does not match last in-person"):
         PipelineConsistencyChecker().check(
@@ -844,6 +1439,67 @@ def test_outline_rejects_inconsistent_character_presence(make_context) -> None:
             {"scenario_outline": outline},
         )
 
+
+def test_outline_rejects_impossible_scene_timing(make_context) -> None:
+    context, _ = make_context()
+    context.shared_data["input"]["scenario_idea"]["target_length"] = {
+        "chapter_count": 1,
+        "sections_per_chapter": 2,
+    }
+    output = StepExecutionEngine(build_minimal_steps()).run(context)
+
+    outline = deepcopy(output["scenario_outline"])
+    second_time = outline["chapters"][0]["sections"][1]["scene_time"]
+    second_time["minimum_elapsed_since_previous_minutes"] = 120
+    second_time["constraint_reason"] = "Laboratory analysis needs two hours."
+    with pytest.raises(ConsistencyCheckError, match="required minimum elapsed time"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
+
+    outline = deepcopy(output["scenario_outline"])
+    second_time = outline["chapters"][0]["sections"][1]["scene_time"]
+    second_time.update(
+        {
+            "start_time": "09:30",
+            "elapsed_since_previous_minutes": 30,
+            "temporal_relation": "parallel",
+        }
+    )
+    with pytest.raises(ConsistencyCheckError, match="scheduled in overlapping scenes"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
+
+
+def test_outline_rejects_invalid_causal_links(make_context) -> None:
+    context, _ = make_context()
+    context.shared_data["input"]["scenario_idea"]["target_length"] = {
+        "chapter_count": 1,
+        "sections_per_chapter": 2,
+    }
+    output = StepExecutionEngine(build_minimal_steps()).run(context)
+
+    outline = deepcopy(output["scenario_outline"])
+    second_link = outline["chapters"][0]["sections"][1]["causal_links"][0]
+    second_link["cause_event_ids"] = [second_link["event_id"]]
+    with pytest.raises(ConsistencyCheckError, match="causes that do not precede"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
+
+    outline = deepcopy(output["scenario_outline"])
+    first_link = outline["chapters"][0]["sections"][0]["causal_links"][0]
+    first_link["causal_origin"] = "prior_event"
+    first_link["cause_event_ids"] = []
+    with pytest.raises(ConsistencyCheckError, match="must reference an earlier event"):
+        PipelineConsistencyChecker().check(
+            context.shared_data,
+            {"scenario_outline": outline},
+        )
 
 def test_scenario_body_quality_checks_length_and_required_events(make_context) -> None:
     context, _ = make_context()
@@ -1083,6 +1739,7 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
             "must_avoid": ["graphic violence"],
             "audience": "young adults",
             "target_length": {"chapter_count": 1, "sections_per_chapter": 1},
+            "story_rules": [],
         },
         "character_overviews": [
             {

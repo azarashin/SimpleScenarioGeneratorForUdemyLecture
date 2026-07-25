@@ -383,9 +383,28 @@ class PipelineConsistencyChecker:
         )
         valid_characters = self._character_ids(data)
         self._check_outline_story_plan(outline, valid_characters)
+        location_catalog = self._unique_items_by_key(
+            outline["location_catalog"],
+            "scenario_outline.location_catalog",
+            "location_id",
+        )
+        known_location_ids = set(location_catalog)
+        for location_id, definition in location_catalog.items():
+            parent_id = definition["parent_location_id"]
+            if parent_id is not None and parent_id not in known_location_ids:
+                self._fail(
+                    f"location {location_id} references unknown parent {parent_id}"
+                )
+            if parent_id == location_id:
+                self._fail(f"location {location_id} cannot be its own parent")
         first_section_participants: set[str] | None = None
         introduced_characters: set[str] = set()
         last_in_person_locations: dict[str, str] = {}
+        previous_scene_start: int | None = None
+        previous_scene_end: int | None = None
+        previous_scene_location_id: str | None = None
+        character_intervals: dict[str, list[tuple[int, int]]] = {}
+        character_last_end: dict[str, int] = {}
         for chapter in chapters:
             sections = chapter["sections"]
             self._require_sequence(
@@ -394,6 +413,67 @@ class PipelineConsistencyChecker:
                 f"chapter {chapter['chapter_no']} section timeline",
             )
             for section in sections:
+                scene_time = section["scene_time"]
+                hour, minute = (int(part) for part in scene_time["start_time"].split(":"))
+                scene_start = (scene_time["day"] - 1) * 24 * 60 + hour * 60 + minute
+                scene_end = scene_start + scene_time["duration_minutes"]
+                relation = scene_time["temporal_relation"]
+                scene_location_id = section["scene_location_id"]
+                if scene_location_id not in known_location_ids:
+                    self._fail(
+                        f"chapter {chapter['chapter_no']} section "
+                        f"{section['section_no']} references unknown location "
+                        f"{scene_location_id}"
+                    )
+                if previous_scene_start is None:
+                    if scene_time["elapsed_since_previous_minutes"] != 0:
+                        self._fail("the first scene must have zero elapsed time from previous")
+                elif relation in {"after_previous", "continuous", "flashforward"}:
+                    gap = scene_start - previous_scene_end
+                    if gap < 0:
+                        self._fail(
+                            f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                            "starts before the previous scene ends"
+                        )
+                    if scene_time["elapsed_since_previous_minutes"] != gap:
+                        self._fail(
+                            f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                            "elapsed_since_previous_minutes does not match the timeline"
+                        )
+                    if gap < scene_time["minimum_elapsed_since_previous_minutes"]:
+                        self._fail(
+                            f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                            "does not allow the required minimum elapsed time"
+                        )
+                    if relation == "continuous" and (
+                        gap != 0 or scene_location_id != previous_scene_location_id
+                    ):
+                        self._fail(
+                            f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                            "continuous scenes must start immediately at the same location"
+                        )
+                elif relation == "parallel":
+                    offset = scene_start - previous_scene_start
+                    if offset < 0 or scene_time["elapsed_since_previous_minutes"] != offset:
+                        self._fail(
+                            f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                            "parallel scene elapsed time must be measured from the previous start"
+                        )
+                if scene_time["requires_overnight_gap"] and previous_scene_end is not None:
+                    previous_end_day = previous_scene_end // (24 * 60) + 1
+                    if scene_time["day"] <= previous_end_day:
+                        self._fail(
+                            f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                            "requires an overnight gap but remains on the same day"
+                        )
+                if (
+                    scene_time["minimum_elapsed_since_previous_minutes"] > 0
+                    or scene_time["requires_overnight_gap"]
+                ) and not (scene_time["constraint_reason"] or "").strip():
+                    self._fail(
+                        f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                        "must explain its time constraint"
+                    )
                 participant_list = section["participating_characters"]
                 if len(participant_list) != len(set(participant_list)):
                     self._fail(
@@ -436,6 +516,23 @@ class PipelineConsistencyChecker:
                     )
                 for item in presence:
                     character_id = item["character_id"]
+                    if relation not in {"flashback", "flashforward"}:
+                        for interval_start, interval_end in character_intervals.get(
+                            character_id, []
+                        ):
+                            if scene_start < interval_end and scene_end > interval_start:
+                                self._fail(
+                                    f"character {character_id} is scheduled in overlapping scenes"
+                                )
+                        prior_end = character_last_end.get(character_id)
+                        if prior_end is not None:
+                            available_transition = scene_start - prior_end
+                            if available_transition < item["required_transition_minutes"]:
+                                self._fail(
+                                    f"character {character_id} lacks required transition time "
+                                    f"at chapter {chapter['chapter_no']} section "
+                                    f"{section['section_no']}"
+                                )
                     is_first = character_id not in introduced_characters
                     if item["first_appearance"] != is_first:
                         self._fail(
@@ -453,31 +550,44 @@ class PipelineConsistencyChecker:
                             f"character {character_id} cannot return to not_introduced status"
                         )
                     if item["location_status_before"] == "known":
-                        if not item["location_before"] or not item["location_before"].strip():
+                        if item["location_before_id"] is None:
                             self._fail(
                                 f"character {character_id} with a known prior location must "
-                                "define location_before"
+                                "define location_before_id"
                             )
                         expected_location = last_in_person_locations.get(character_id)
                         if (
                             expected_location is not None
-                            and item["location_before"] != expected_location
+                            and item["location_before_id"] != expected_location
                         ):
                             self._fail(
-                                f"character {character_id} prior location "
-                                f"{item['location_before']!r} does not match last in-person "
-                                f"location {expected_location!r}"
+                                f"character {character_id} prior location ID "
+                                f"{item['location_before_id']!r} does not match last "
+                                f"in-person location ID {expected_location!r}"
                             )
-                    elif item["location_before"] is not None:
+                        if (
+                            item["presence_mode"] == "in_person"
+                            and item["location_before_id"] != scene_location_id
+                            and item["required_transition_minutes"] == 0
+                        ):
+                            self._fail(
+                                f"character {character_id} changes location without transition time"
+                            )
+                    elif item["location_before_id"] is not None:
                         self._fail(
-                            f"character {character_id} may define location_before only when "
+                            f"character {character_id} may define location_before_id only when "
                             "location_status_before is known"
                         )
                     introduced_characters.add(character_id)
                     if item["presence_mode"] == "in_person":
-                        last_in_person_locations[character_id] = section[
-                            "scene_location"
-                        ]
+                        last_in_person_locations[character_id] = scene_location_id
+                    if relation not in {"flashback", "flashforward"}:
+                        character_intervals.setdefault(character_id, []).append(
+                            (scene_start, scene_end)
+                        )
+                        character_last_end[character_id] = max(
+                            scene_end, character_last_end.get(character_id, scene_end)
+                        )
                 section_event_ids = [
                     event["event_id"] for event in section["key_events"]
                 ]
@@ -522,6 +632,9 @@ class PipelineConsistencyChecker:
                                 f"{subsection['subsection_no']} state_change must be one "
                                 "of its key events"
                             )
+                previous_scene_start = scene_start
+                previous_scene_end = scene_end
+                previous_scene_location_id = scene_location_id
         if (
             len(valid_characters) >= 5
             and first_section_participants == valid_characters
@@ -544,6 +657,72 @@ class PipelineConsistencyChecker:
                 for event in section["key_events"]
             )
         }
+        for chapter in outline["chapters"]:
+            for section in chapter["sections"]:
+                event_ids = [event["event_id"] for event in section["key_events"]]
+                causal_links = section["causal_links"]
+                causal_event_ids = [link["event_id"] for link in causal_links]
+                if causal_event_ids != event_ids:
+                    self._fail(
+                        f"chapter {chapter['chapter_no']} section {section['section_no']} "
+                        "causal_links must match key_events in order"
+                    )
+                participants = set(section["participating_characters"])
+                for link in causal_links:
+                    actor_ids = link["actor_character_ids"]
+                    target_ids = link["target_character_ids"]
+                    if len(actor_ids) != len(set(actor_ids)) or len(target_ids) != len(
+                        set(target_ids)
+                    ):
+                        self._fail(
+                            f"causal link {link['event_id']} contains duplicate actors or targets"
+                        )
+                    unknown_characters = (set(actor_ids) | set(target_ids)) - valid_characters
+                    if unknown_characters:
+                        self._fail(
+                            f"causal link {link['event_id']} references unknown characters: "
+                            f"{sorted(unknown_characters)}"
+                        )
+                    absent_actors = set(actor_ids) - participants
+                    if absent_actors:
+                        self._fail(
+                            f"causal link {link['event_id']} has actors who are not scene "
+                            f"participants: {sorted(absent_actors)}"
+                        )
+                    causes = link["cause_event_ids"]
+                    if len(causes) != len(set(causes)):
+                        self._fail(
+                            f"causal link {link['event_id']} repeats a cause event"
+                        )
+                    unknown_causes = set(causes) - set(event_order)
+                    if unknown_causes:
+                        self._fail(
+                            f"causal link {link['event_id']} references unknown causes: "
+                            f"{sorted(unknown_causes)}"
+                        )
+                    non_prior_causes = {
+                        cause_id
+                        for cause_id in causes
+                        if event_order[cause_id] >= event_order[link["event_id"]]
+                    }
+                    if non_prior_causes:
+                        self._fail(
+                            f"causal link {link['event_id']} references causes that do not "
+                            f"precede it: {sorted(non_prior_causes)}"
+                        )
+                    if link["causal_origin"] == "prior_event" and not causes:
+                        self._fail(
+                            f"causal link {link['event_id']} with prior_event origin must "
+                            "reference an earlier event"
+                        )
+                    if (
+                        link["causal_origin"] == "character_decision"
+                        and not actor_ids
+                    ):
+                        self._fail(
+                            f"causal link {link['event_id']} with character_decision origin "
+                            "must identify an actor"
+                        )
         plan = outline["story_plan"]
         threads = self._unique_items_by_key(
             plan["plot_threads"], "story_plan.plot_threads", "thread_id"

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .errors import ConsistencyCheckError, is_non_retryable_provider_error
+from .input_normalization import normalize_story_rules
 from .scenario_quality import ScenarioBodyQualityChecker
 from .text_generation import _scenario_section_response_schema
 from .types import Step, StepContext, StepResult
@@ -160,11 +161,15 @@ class ReviewOutlineStep(Step):
         }
         for draft_chapter in draft_outline["chapters"]:
             chapter_no = draft_chapter["chapter_no"]
+            previous_reviewed_chapter = (
+                reviewed_chapters[-1] if reviewed_chapters else None
+            )
+            prior_reviewed_chapters = tuple(reviewed_chapters)
             chapter_prompt = self._chapter_prompt(
                 shared_input=shared_input,
                 profiles=profiles,
                 story_plan=story_plan,
-                previous_chapter=(reviewed_chapters[-1] if reviewed_chapters else None),
+                previous_chapter=previous_reviewed_chapter,
                 draft_chapter=draft_chapter,
             )
             chapter_data, chapter_metrics = self._generate_review_unit(
@@ -173,8 +178,9 @@ class ReviewOutlineStep(Step):
                 prompt=chapter_prompt,
                 response_schema=chapter_response_schema,
                 response_name=f"scenario_outline_chapter_{chapter_no}_review",
-                transform=lambda data, draft=draft_chapter, number=chapter_no: (
-                    self._validated_chapter(data, draft, number)
+                transform=lambda data, draft=draft_chapter, number=chapter_no,
+                prior=prior_reviewed_chapters: (
+                    self._validated_chapter(data, draft, number, prior)
                 ),
             )
             reviewed_chapters.append(chapter_data["value"])
@@ -188,6 +194,7 @@ class ReviewOutlineStep(Step):
             "title": shared_input["scenario_idea"]["title"],
             "logline": shared_input["scenario_idea"]["premise"],
             "story_plan": story_plan,
+            "location_catalog": self._build_location_catalog(reviewed_chapters),
             "chapters": reviewed_chapters,
         }
         reviewed_outline = self._align_plan_transitions(reviewed_outline)
@@ -324,10 +331,363 @@ class ReviewOutlineStep(Step):
 
     @classmethod
     def _validated_chapter(
-        cls, data: dict[str, Any], draft: dict[str, Any], chapter_no: int
+        cls,
+        data: dict[str, Any],
+        draft: dict[str, Any],
+        chapter_no: int,
+        prior_chapters: tuple[dict[str, Any], ...] = (),
     ) -> dict[str, Any]:
         cls._require_passed(data["review_report"], f"chapter {chapter_no}")
-        return cls._restore_chapter_identity(data["chapter"], draft)
+        chapter = cls._restore_chapter_identity(data["chapter"], draft)
+        cls._normalize_chapter_presence_history(chapter, prior_chapters)
+        cls._validate_chapter_participation(chapter)
+        previous_chapter = prior_chapters[-1] if prior_chapters else None
+        cls._normalize_chapter_elapsed_times(chapter, previous_chapter)
+        cls._validate_chapter_timeline(chapter, previous_chapter)
+        cls._validate_chapter_character_transitions(chapter, prior_chapters)
+        data["chapter"] = deepcopy(chapter)
+        return chapter
+
+    @classmethod
+    def _validate_chapter_character_transitions(
+        cls,
+        chapter: dict[str, Any],
+        prior_chapters: tuple[dict[str, Any], ...] = (),
+    ) -> None:
+        """Reject impossible participant movement before caching a reviewed chapter."""
+        character_last_end: dict[str, int] = {}
+        for historical_chapter in (*prior_chapters, chapter):
+            for section in historical_chapter["sections"]:
+                relation = section["scene_time"].get(
+                    "temporal_relation", "after_previous"
+                )
+                if relation in {"flashback", "flashforward"}:
+                    continue
+                scene_start = cls._scene_start_minutes(section["scene_time"])
+                scene_end = (
+                    scene_start + section["scene_time"]["duration_minutes"]
+                )
+                for entry in section["participant_presence"]:
+                    character_id = entry["character_id"]
+                    prior_end = character_last_end.get(character_id)
+                    if (
+                        historical_chapter is chapter
+                        and prior_end is not None
+                        and scene_start - prior_end
+                        < entry["required_transition_minutes"]
+                    ):
+                        raise ConsistencyCheckError(
+                            f"Consistency check failed: character {character_id} "
+                            "lacks required transition time at chapter "
+                            f"{chapter['chapter_no']} section {section['section_no']}"
+                        )
+                    character_last_end[character_id] = scene_end
+
+    @classmethod
+    def _normalize_chapter_presence_history(
+        cls,
+        chapter: dict[str, Any],
+        prior_chapters: tuple[dict[str, Any], ...] = (),
+    ) -> None:
+        """Normalize identity and exact prior locations from authoritative history."""
+        introduced: set[str] = set()
+        last_in_person_locations: dict[str, tuple[str, str]] = {}
+        last_in_person_end: dict[str, int] = {}
+        locations_by_description: dict[str, str] = {}
+
+        for prior_chapter in prior_chapters:
+            for section in prior_chapter["sections"]:
+                location_id = section.get("scene_location_id")
+                if location_id is None:
+                    location_id = cls._legacy_location_id(section["scene_location"])
+                    section["scene_location_id"] = location_id
+                locations_by_description.setdefault(
+                    section["scene_location"], location_id
+                )
+                scene_end = (
+                    cls._scene_start_minutes(section["scene_time"])
+                    + section["scene_time"]["duration_minutes"]
+                )
+                for entry in section["participant_presence"]:
+                    character_id = entry["character_id"]
+                    introduced.add(character_id)
+                    if entry["presence_mode"] == "in_person":
+                        last_in_person_locations[character_id] = (
+                            location_id,
+                            section["scene_location"],
+                        )
+                        last_in_person_end[character_id] = scene_end
+
+        for section in chapter["sections"]:
+            scene_location_id = section.get("scene_location_id")
+            if scene_location_id is None:
+                scene_location_id = locations_by_description.get(
+                    section["scene_location"]
+                ) or cls._legacy_location_id(section["scene_location"])
+                section["scene_location_id"] = scene_location_id
+            locations_by_description.setdefault(
+                section["scene_location"], scene_location_id
+            )
+            scene_start = cls._scene_start_minutes(section["scene_time"])
+            scene_end = scene_start + section["scene_time"]["duration_minutes"]
+            participant_ids = section["participating_characters"]
+            presence_by_id = {
+                entry["character_id"]: entry
+                for entry in section["participant_presence"]
+            }
+            if (
+                len(presence_by_id) == len(section["participant_presence"])
+                and set(presence_by_id) == set(participant_ids)
+            ):
+                section["participant_presence"] = [
+                    presence_by_id[character_id]
+                    for character_id in participant_ids
+                ]
+
+            for entry in section["participant_presence"]:
+                character_id = entry["character_id"]
+                is_first_appearance = character_id not in introduced
+                entry["first_appearance"] = is_first_appearance
+                if is_first_appearance:
+                    entry["location_status_before"] = "not_introduced"
+                    entry["location_before"] = None
+                    entry["location_before_id"] = None
+                elif entry["location_status_before"] == "not_introduced":
+                    previous_location_data = last_in_person_locations.get(character_id)
+                    if previous_location_data is None:
+                        entry["location_status_before"] = "unknown"
+                        entry["location_before"] = None
+                        entry["location_before_id"] = None
+                    else:
+                        previous_location_id, previous_location = (
+                            previous_location_data
+                        )
+                        entry["location_status_before"] = "known"
+                        entry["location_before"] = previous_location
+                        entry["location_before_id"] = previous_location_id
+                        if (
+                            entry["presence_mode"] == "in_person"
+                            and previous_location_id != scene_location_id
+                            and entry["required_transition_minutes"] == 0
+                        ):
+                            available = scene_start - last_in_person_end.get(
+                                character_id, scene_start
+                            )
+                            if available > 0:
+                                entry["required_transition_minutes"] = min(
+                                    30, available
+                                )
+                elif entry["location_status_before"] == "known":
+                    previous_location_data = last_in_person_locations.get(character_id)
+                    if previous_location_data is not None:
+                        previous_location_id, previous_location = previous_location_data
+                        entry["location_before"] = previous_location
+                        entry["location_before_id"] = previous_location_id
+                        if (
+                            entry["presence_mode"] == "in_person"
+                            and previous_location_id != scene_location_id
+                            and entry["required_transition_minutes"] == 0
+                        ):
+                            available = scene_start - last_in_person_end.get(
+                                character_id, scene_start
+                            )
+                            if available > 0:
+                                entry["required_transition_minutes"] = min(
+                                    30, available
+                                )
+                elif entry["location_before"] is not None:
+                    entry["location_before"] = None
+                    entry["location_before_id"] = None
+                else:
+                    entry["location_before_id"] = None
+
+                introduced.add(character_id)
+                if entry["presence_mode"] == "in_person":
+                    last_in_person_locations[character_id] = (
+                        scene_location_id,
+                        section["scene_location"],
+                    )
+                    last_in_person_end[character_id] = scene_end
+
+    @staticmethod
+    def _legacy_location_id(description: str) -> str:
+        digest = hashlib.sha256(description.strip().encode("utf-8")).hexdigest()[:12]
+        return f"loc-legacy-{digest}"
+
+    @classmethod
+    def _build_location_catalog(
+        cls, chapters: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        catalog: dict[str, dict[str, Any]] = {}
+        for chapter in chapters:
+            for section in chapter["sections"]:
+                location_id = section["scene_location_id"]
+                description = section["scene_location"]
+                catalog.setdefault(
+                    location_id,
+                    {
+                        "location_id": location_id,
+                        "name": description.split("。", 1)[0],
+                        "description": description,
+                        "parent_location_id": None,
+                    },
+                )
+        return list(catalog.values())
+
+    @staticmethod
+    def _validate_chapter_participation(chapter: dict[str, Any]) -> None:
+        """Reject invalid review units before they are cached."""
+        for section in chapter["sections"]:
+            participants = set(section["participating_characters"])
+            presence_ids = {
+                entry["character_id"] for entry in section["participant_presence"]
+            }
+            if presence_ids != participants:
+                missing = sorted(participants - presence_ids)
+                extra = sorted(presence_ids - participants)
+                raise ValueError(
+                    f"Reviewed chapter {chapter['chapter_no']} section "
+                    f"{section['section_no']} participant_presence mismatch; "
+                    f"missing={missing}, extra={extra}"
+                )
+            for link in section["causal_links"]:
+                absent_actors = sorted(
+                    set(link["actor_character_ids"]) - participants
+                )
+                if absent_actors:
+                    raise ValueError(
+                        f"Reviewed chapter {chapter['chapter_no']} section "
+                        f"{section['section_no']} causal link {link['event_id']} has "
+                        f"actors who are not scene participants: {absent_actors}. "
+                        "Add each acting character to participating_characters and "
+                        "participant_presence; use presence_mode=remote when appropriate."
+                    )
+
+    @classmethod
+    def _validate_chapter_timeline(
+        cls,
+        chapter: dict[str, Any],
+        previous_chapter: dict[str, Any] | None = None,
+    ) -> None:
+        """Validate scene-time arithmetic before caching a reviewed chapter."""
+        previous_section = None
+        if previous_chapter is not None:
+            previous_section = previous_chapter["sections"][-1]
+
+        for section in chapter["sections"]:
+            scene_time = section["scene_time"]
+            scene_start = cls._scene_start_minutes(scene_time)
+            relation = scene_time["temporal_relation"]
+
+            if previous_section is None:
+                if scene_time["elapsed_since_previous_minutes"] != 0:
+                    raise ValueError(
+                        "Reviewed chapter 1 section 1 must have zero "
+                        "elapsed_since_previous_minutes"
+                    )
+            else:
+                previous_time = previous_section["scene_time"]
+                previous_start = cls._scene_start_minutes(previous_time)
+                previous_end = previous_start + previous_time["duration_minutes"]
+                if relation in {"after_previous", "continuous", "flashforward"}:
+                    gap = scene_start - previous_end
+                    if gap < 0:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} starts before the previous scene ends"
+                        )
+                    if scene_time["elapsed_since_previous_minutes"] != gap:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} elapsed_since_previous_minutes "
+                            f"must be {gap}, measured from the previous scene end"
+                        )
+                    if gap < scene_time["minimum_elapsed_since_previous_minutes"]:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} does not allow its required "
+                            "minimum elapsed time"
+                        )
+                    if relation == "continuous" and (
+                        gap != 0
+                        or section["scene_location"]
+                        != previous_section["scene_location"]
+                    ):
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} continuous scene must begin "
+                            "immediately at the same location"
+                        )
+                elif relation == "parallel":
+                    offset = scene_start - previous_start
+                    if (
+                        offset < 0
+                        or scene_time["elapsed_since_previous_minutes"] != offset
+                    ):
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} parallel elapsed time must be "
+                            f"{offset}, measured from the previous scene start"
+                        )
+
+                if scene_time["requires_overnight_gap"]:
+                    previous_end_day = previous_end // (24 * 60) + 1
+                    if scene_time["day"] <= previous_end_day:
+                        raise ValueError(
+                            f"Reviewed chapter {chapter['chapter_no']} section "
+                            f"{section['section_no']} requires an overnight gap but "
+                            "remains on the same day"
+                        )
+
+            if (
+                scene_time["minimum_elapsed_since_previous_minutes"] > 0
+                or scene_time["requires_overnight_gap"]
+            ) and not (scene_time["constraint_reason"] or "").strip():
+                raise ValueError(
+                    f"Reviewed chapter {chapter['chapter_no']} section "
+                    f"{section['section_no']} must explain its time constraint"
+                )
+            previous_section = section
+
+    @classmethod
+    def _normalize_chapter_elapsed_times(
+        cls,
+        chapter: dict[str, Any],
+        previous_chapter: dict[str, Any] | None = None,
+    ) -> None:
+        """Recompute elapsed time, which is derived rather than creative data."""
+        previous_section = None
+        if previous_chapter is not None:
+            previous_section = previous_chapter["sections"][-1]
+
+        for section in chapter["sections"]:
+            scene_time = section["scene_time"]
+            if previous_section is None:
+                scene_time["elapsed_since_previous_minutes"] = 0
+            else:
+                previous_time = previous_section["scene_time"]
+                previous_start = cls._scene_start_minutes(previous_time)
+                scene_start = cls._scene_start_minutes(scene_time)
+                relation = scene_time["temporal_relation"]
+                if relation in {"after_previous", "continuous", "flashforward"}:
+                    previous_end = (
+                        previous_start + previous_time["duration_minutes"]
+                    )
+                    gap = scene_start - previous_end
+                    if gap >= 0:
+                        scene_time["elapsed_since_previous_minutes"] = gap
+                elif relation == "parallel":
+                    offset = scene_start - previous_start
+                    if offset >= 0:
+                        scene_time["elapsed_since_previous_minutes"] = offset
+            previous_section = section
+
+    @staticmethod
+    def _scene_start_minutes(scene_time: dict[str, Any]) -> int:
+        hour, minute = (
+            int(part) for part in scene_time["start_time"].split(":")
+        )
+        return (scene_time["day"] - 1) * 24 * 60 + hour * 60 + minute
 
     def _generate_review_unit(
         self,
@@ -353,6 +713,7 @@ class ReviewOutlineStep(Step):
         ).hexdigest()
         checkpoint_dir = Path(context.artifacts_dir) / "outline-review-units"
         checkpoint_path = checkpoint_dir / f"{unit_key}.json"
+        checkpoint_failure_reason = ""
         if checkpoint_path.exists() and not context.force:
             try:
                 checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
@@ -376,6 +737,7 @@ class ReviewOutlineStep(Step):
                         "model": context.config.text_generation.model,
                     }
             except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                checkpoint_failure_reason = str(exc)
                 context.trace_logger.log(
                     {
                         "run_id": context.run_id,
@@ -394,7 +756,7 @@ class ReviewOutlineStep(Step):
         )
         if strategy.fallback_enabled:
             phases.append("fallback")
-        failure_reason = ""
+        failure_reason = checkpoint_failure_reason
         input_tokens = 0
         output_tokens = 0
         for attempt, phase in enumerate(phases, start=1):
@@ -505,19 +867,49 @@ class ReviewOutlineStep(Step):
             f"DRAFT CHAPTER\n{json.dumps(draft_chapter, ensure_ascii=False, indent=2)}\n\n"
             "Return this chapter only. Preserve its chapter number, every section and "
             "subsection count, all ordering, and every event_id. Preserve valid character "
-            "IDs. Give every section a chapter-specific purpose and every subsection a "
+            "IDs. For every key event, populate exactly one causal_links entry that states "
+            "who acts (actor_character_ids and actor_description), what action they take, "
+            "who or what is affected (target_character_ids, target_description, and "
+            "affected_object), why it happens (causal_origin and earlier cause_event_ids), "
+            "and the observable outcome. Use prior_event only with one or more strictly earlier "
+            "event IDs. Use character_decision, external_trigger, or background_condition when "
+            "an event begins a new causal chain, and make that origin concrete rather than "
+            "leaving the event unmotivated. Actors who act directly in the scene must be scene "
+            "participants. Ensure each outcome becomes the next relevant start state or a "
+            "planned state update; do not merely restate the event description. Give every "
+            "section a chapter-specific purpose and every subsection a "
             "distinct start state, irreversible state change, resulting state, and handoff. "
             "Populate planned_state_updates so every GLOBAL STORY PLAN thread opening, "
             "resolution, clue plant, clue payoff, and character turning point assigned to "
             "this chapter appears at its declared event ID. Ensure the first state follows "
             "PREVIOUS REVIEWED CHAPTER and later states never replay completed scenes. Do "
             "not invent an extra central case when PLANNING INPUT assigns cases to chapters. "
+            "Obey every scenario_idea.story_rules item that applies to outline generation. "
+            "Assign each section exactly one treatment_type: scene for a continuous dramatic "
+            "scene, scene_and_montage for a central scene plus compressed surrounding events, "
+            "or chronology for concise timeline treatment. Do not copy treatment definitions "
+            "back into story_rules. "
             "Character timing does not need to follow an original work or the order of the "
             "input source, but introductions must feel narratively earned. Introduce major "
             "characters gradually as the story needs them instead of assembling them all at "
             "the opening for convenience. Give every section a concrete scene_location, "
+            "and a stable scene_location_id beginning with loc-. Reuse the same ID whenever "
+            "the physical place is the same even if the prose description changes. Use a new "
+            "ID only for a genuinely different place. Set each known location_before_id to "
+            "the exact ID of that character's last in-person location; names and descriptions "
+            "are display text, not identity. "
             "scene_activity describing what is currently happening, and scene_phase describing "
-            "the scene's narrative stage rather than merely its topic. Give every section "
+            "the scene's narrative stage rather than merely its topic. Give every section a "
+            "scene_time using story-relative day and 24-hour start_time. Estimate a realistic "
+            "duration_minutes and explain it in duration_basis. Make elapsed_since_previous_minutes "
+            "match the actual gap after the previous scene ends, and set a defensible "
+            "minimum_elapsed_since_previous_minutes for travel, investigation, treatment, sleep, "
+            "analysis, hearings, or other work that cannot happen instantly. Set "
+            "requires_overnight_gap when the story must cross into a later day, and explain every "
+            "nonzero minimum or overnight requirement in constraint_reason. Use continuous only "
+            "for an immediate continuation, parallel only for a genuinely simultaneous scene, "
+            "and flashback or flashforward only for an intentional chronology break. Do not "
+            "compress incompatible travel or long-running tasks into the same day. Give every section "
             "a participant_presence entry for every participating character. Use "
             "location_status_before=not_introduced only at a character's first appearance; "
             "otherwise distinguish a known prior location from an unknown current location. "
@@ -542,7 +934,9 @@ class ReviewOutlineStep(Step):
             "its introduction. A character may be foreshadowed by name or reputation before "
             "appearing, but that alone does not make the character a scene participant. When "
             "a known location differs from scene_location, include a plausible movement, "
-            "summons, or meeting transition before the character participates in person."
+            "summons, or meeting transition before the character participates in person. Record "
+            "the minimum plausible movement or preparation time in required_transition_minutes; "
+            "it must fit between that character's previous scene and this one."
         )
 
     @staticmethod
@@ -576,12 +970,25 @@ class ReviewOutlineStep(Step):
                     f"Reviewed chapter {draft['chapter_no']} section "
                     f"{draft_section['section_no']} changed the event count"
                 )
+            if len(reviewed_section["causal_links"]) != len(
+                draft_section["causal_links"]
+            ):
+                raise ValueError(
+                    f"Reviewed chapter {draft['chapter_no']} section "
+                    f"{draft_section['section_no']} changed the causal link count"
+                )
             for reviewed_event, draft_event in zip(
                 reviewed_section["key_events"],
                 draft_section["key_events"],
                 strict=True,
             ):
                 reviewed_event["event_id"] = draft_event["event_id"]
+            for reviewed_link, draft_link in zip(
+                reviewed_section["causal_links"],
+                draft_section["causal_links"],
+                strict=True,
+            ):
+                reviewed_link["event_id"] = draft_link["event_id"]
             for reviewed_subsection, draft_subsection in zip(
                 reviewed_subsections, draft_subsections, strict=True
             ):
@@ -647,6 +1054,9 @@ class ReviewSectionsStep(Step):
     name = "step-04-review-sections"
     schema_name = "step-04-review-sections.schema.json"
     input_keys = ("scenario_idea", "character_profiles", "scenario_outline", "scenario_sections")
+
+    def prepare_context(self, context: StepContext) -> None:
+        normalize_story_rules(context.shared_data["input"]["scenario_idea"])
 
     def retry_phase_for_error(self, error: Exception) -> str | None:
         # A post-review consistency failure will reproduce the same full reviewed
@@ -788,6 +1198,75 @@ class ReviewSectionsStep(Step):
                     }
                 )
 
+        audit_schema = {
+            "type": "object",
+            "required": ["review_report"],
+            "additionalProperties": False,
+            "properties": {"review_report": _review_report_schema()},
+        }
+        audit_prompt = (
+            "Audit one completed scenario section without rewriting it. Return only "
+            "review_report. Set passed=true and repair_scope=none when no critical "
+            "defect requires changing the prose. Warnings may remain in findings. "
+            "Set passed=false only when a concrete defect requires a prose or state "
+            "repair, and identify its exact block_ids. Do not treat style preference "
+            "or optional improvement as a critical defect.\n\n"
+            f"SCENARIO IDEA\n{json.dumps(context.shared_data['input']['scenario_idea'], ensure_ascii=False, indent=2)}\n\n"
+            f"CHARACTER PROFILES\n{json.dumps(context.shared_data['character_profiles'], ensure_ascii=False, indent=2)}\n\n"
+            f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
+            f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
+            f"SECTION TO AUDIT\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
+        )
+        audit_response = context.text_generation_provider.generate_json(
+            prompt=audit_prompt,
+            model=context.config.text_generation.model,
+            temperature=context.config.temperature_for(self.name),
+            response_schema=audit_schema,
+            response_name=f"scenario_section_audit_{location[0]}_{location[1]}",
+        )
+        audit_report = audit_response.data["review_report"]
+        if audit_report["passed"]:
+            reviewed, report = self._validate_reviewed_section(
+                {
+                    "review_report": audit_report,
+                    "scenario_sections": [original_section],
+                },
+                context=context,
+                location=location,
+                original_section=original_section,
+                outline_section=outline_section,
+                previous_reviewed_section=previous_reviewed_section,
+            )
+            checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            temporary_path = checkpoint_path.with_suffix(".tmp")
+            temporary_path.write_text(
+                json.dumps(
+                    {
+                        "fingerprint": fingerprint,
+                        "response": {
+                            "review_report": report,
+                            "scenario_sections": [reviewed],
+                        },
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            temporary_path.replace(checkpoint_path)
+            context.trace_logger.log(
+                {
+                    "run_id": context.run_id,
+                    "step": self.name,
+                    "event": "section_review_unit_audit_succeeded",
+                    "unit": unit_key,
+                }
+            )
+            return reviewed, report, {
+                "input_tokens": audit_response.input_tokens or 0,
+                "output_tokens": audit_response.output_tokens or 0,
+            }
+
         strategy = context.config.retry_strategy
         phases = ["initial"]
         phases.extend("short_retry" for _ in range(strategy.short_retries))
@@ -796,16 +1275,27 @@ class ReviewSectionsStep(Step):
         )
         if strategy.fallback_enabled:
             phases.append("fallback")
-        failure_reason = ""
-        input_tokens = 0
-        output_tokens = 0
+        failure_reason = "; ".join(
+            finding["problem"] for finding in audit_report["findings"]
+        )
+        input_tokens = audit_response.input_tokens or 0
+        output_tokens = audit_response.output_tokens or 0
+        patch_schema = self._section_patch_response_schema()
+        patch_prompt = self._section_patch_prompt(
+            context=context,
+            original_section=original_section,
+            outline_section=outline_section,
+            previous_reviewed_section=previous_reviewed_section,
+            audit_report=audit_report,
+        )
         for attempt, phase in enumerate(phases, start=1):
-            attempt_prompt = prompt
+            attempt_prompt = patch_prompt
             if failure_reason:
                 attempt_prompt += (
                     "\n\nPREVIOUS ATTEMPT VALIDATION FAILURE\n"
-                    f"{failure_reason}\n\nCorrect this exact failure without shortening "
-                    "the section below its accepted range. Return the complete section."
+                    f"{failure_reason}\n\nCorrect this exact failure by returning a "
+                    "new patch against the unchanged ORIGINAL SECTION. Do not return "
+                    "the complete section."
                 )
             context.trace_logger.log(
                 {
@@ -823,13 +1313,21 @@ class ReviewSectionsStep(Step):
                     prompt=attempt_prompt,
                     model=context.config.text_generation.model,
                     temperature=context.config.temperature_for(self.name),
-                    response_schema=response_schema,
-                    response_name=f"scenario_section_review_{location[0]}_{location[1]}",
+                    response_schema=patch_schema,
+                    response_name=f"scenario_section_patch_{location[0]}_{location[1]}",
                 )
                 input_tokens += response.input_tokens or 0
                 output_tokens += response.output_tokens or 0
+                patched_section = self._apply_section_patch(
+                    original_section=original_section,
+                    patch_data=response.data,
+                    audit_report=audit_report,
+                )
                 reviewed, report = self._validate_reviewed_section(
-                    response.data,
+                    {
+                        "review_report": response.data["review_report"],
+                        "scenario_sections": [patched_section],
+                    },
                     context=context,
                     location=location,
                     original_section=original_section,
@@ -890,6 +1388,178 @@ class ReviewSectionsStep(Step):
             f"Last error: {failure_reason}"
         )
 
+    @staticmethod
+    def _section_patch_response_schema() -> dict[str, Any]:
+        section_schema = _scenario_section_response_schema()["properties"][
+            "scenario_sections"
+        ]["items"]
+        block_schema = deepcopy(
+            section_schema["properties"]["narrative_blocks"]["items"]
+        )
+        state_updates_schema = deepcopy(
+            section_schema["properties"]["state_updates"]
+        )
+        return {
+            "type": "object",
+            "required": [
+                "review_report",
+                "block_replacements",
+                "state_updates",
+            ],
+            "additionalProperties": False,
+            "properties": {
+                "review_report": _review_report_schema(),
+                "block_replacements": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["block_id", "replacement_blocks"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "block_id": {"type": "string", "minLength": 1},
+                            "replacement_blocks": {
+                                "type": "array",
+                                "items": block_schema,
+                            },
+                        },
+                    },
+                },
+                "state_updates": {
+                    "anyOf": [state_updates_schema, {"type": "null"}]
+                },
+            },
+        }
+
+    @classmethod
+    def _section_patch_prompt(
+        cls,
+        *,
+        context: StepContext,
+        original_section: dict[str, Any],
+        outline_section: dict[str, Any],
+        previous_reviewed_section: dict[str, Any] | None,
+        audit_report: dict[str, Any],
+    ) -> str:
+        return (
+            "Repair a completed scenario section by returning a block-level patch. "
+            "Never return or rewrite the complete section. The application preserves "
+            "every original block that is not explicitly targeted.\n\n"
+            f"AUDIT FINDINGS\n{json.dumps(audit_report, ensure_ascii=False, indent=2)}\n\n"
+            f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
+            f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
+            f"ORIGINAL SECTION\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
+            f"{cls._section_size_contract(context, original_section)}\n\n"
+            "PATCH RULES\n"
+            "- block_replacements[].block_id must identify an existing ORIGINAL "
+            "SECTION block cited by AUDIT FINDINGS.\n"
+            "- replacement_blocks replaces only that block at the same position. "
+            "Use an empty array only when the cited block must be deleted.\n"
+            "- Preserve the target block_id when returning one corrected block. When "
+            "splitting or adding turns, use globally unique IDs derived from it.\n"
+            "- Do not include unchanged blocks in block_replacements.\n"
+            "- Set state_updates to null when no durable state repair is required; "
+            "otherwise return the complete corrected state_updates object.\n"
+            "- The patched result must satisfy both size ranges and every outline, "
+            "continuity, speaker, event, and state requirement.\n"
+            "- review_report must assess the patched result and passed=true only when "
+            "the audit findings are resolved."
+        )
+
+    @staticmethod
+    def _apply_section_patch(
+        *,
+        original_section: dict[str, Any],
+        patch_data: dict[str, Any],
+        audit_report: dict[str, Any],
+    ) -> dict[str, Any]:
+        replacements = patch_data["block_replacements"]
+        replacement_ids = [item["block_id"] for item in replacements]
+        if len(replacement_ids) != len(set(replacement_ids)):
+            raise ConsistencyCheckError(
+                "Section patch contains duplicate replacement block IDs"
+            )
+
+        original_ids = {
+            block["block_id"] for block in original_section["narrative_blocks"]
+        }
+        unknown_ids = set(replacement_ids) - original_ids
+        if unknown_ids:
+            raise ConsistencyCheckError(
+                f"Section patch targets unknown block IDs: {sorted(unknown_ids)}"
+            )
+        cited_ids = {
+            block_id
+            for finding in audit_report["findings"]
+            for block_id in finding["block_ids"]
+            if block_id in original_ids
+        }
+        uncited_ids = set(replacement_ids) - cited_ids
+        if uncited_ids:
+            raise ConsistencyCheckError(
+                "Section patch targets blocks not cited by the audit: "
+                f"{sorted(uncited_ids)}"
+            )
+        if not replacements and patch_data["state_updates"] is None:
+            raise ConsistencyCheckError("Section patch does not contain any repair")
+
+        replacements_by_id = {
+            item["block_id"]: deepcopy(item["replacement_blocks"])
+            for item in replacements
+        }
+        patched = deepcopy(original_section)
+        patched_blocks: list[dict[str, Any]] = []
+        for block in original_section["narrative_blocks"]:
+            patched_blocks.extend(
+                replacements_by_id.get(block["block_id"], [deepcopy(block)])
+            )
+        final_ids = [block["block_id"] for block in patched_blocks]
+        if len(final_ids) != len(set(final_ids)):
+            raise ConsistencyCheckError(
+                "Section patch produces duplicate narrative block IDs"
+            )
+        patched["narrative_blocks"] = patched_blocks
+        if patch_data["state_updates"] is not None:
+            patched["state_updates"] = deepcopy(patch_data["state_updates"])
+        return patched
+
+    @staticmethod
+    def _section_size_contract(
+        context: StepContext,
+        original_section: dict[str, Any],
+    ) -> str:
+        body = context.config.scenario_body_generation
+        subsection_count = body.subsections_per_section
+        blocks = original_section["narrative_blocks"]
+        original_characters = sum(
+            not character.isspace()
+            for block in blocks
+            for character in str(block.get("text", ""))
+        )
+        original_dialogue = sum(
+            block.get("type") == "dialogue" for block in blocks
+        )
+        min_characters = body.min_characters * subsection_count
+        max_characters = body.max_characters * subsection_count
+        min_dialogue = body.min_dialogue_blocks * subsection_count
+        max_dialogue = body.max_dialogue_blocks * subsection_count
+        return (
+            "\n\nSECTION SIZE CONTRACT\n"
+            f"The original accepted section has {original_characters} "
+            f"non-whitespace characters and {original_dialogue} dialogue blocks.\n"
+            f"The reviewed section MUST contain {min_characters}-{max_characters} "
+            f"non-whitespace characters AND {min_dialogue}-{max_dialogue} independent "
+            "dialogue blocks at the same time.\n"
+            "Do not summarize, condense, merge dialogue turns, or replace the section "
+            "with a shorter retelling. Preserve the original narrative blocks unless "
+            "a specific defect requires changing them, and make the smallest repair "
+            "that resolves that defect. If no critical defect exists, return the "
+            "GENERATED SECTION verbatim with a passing report.\n"
+            "For repair_scope=local, list every existing block you change or remove in "
+            "findings[].block_ids. Every existing block not cited there must be copied "
+            "byte-for-byte, including block_id, type, text, and speaker_id. Give every "
+            "new block a new globally unique block_id."
+        )
+
     def _validate_reviewed_section(
         self,
         data: dict[str, Any],
@@ -899,6 +1569,7 @@ class ReviewSectionsStep(Step):
         original_section: dict[str, Any],
         outline_section: dict[str, Any],
         previous_reviewed_section: dict[str, Any] | None,
+        enforce_minimal_repair: bool = False,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         report = data["review_report"]
         if report["repair_scope"] == "outline" or not report["passed"]:
@@ -915,6 +1586,12 @@ class ReviewSectionsStep(Step):
             original_section=original_section,
             outline_section=outline_section,
         )
+        if enforce_minimal_repair:
+            reviewed = self._enforce_minimal_section_repair(
+                original_section=original_section,
+                reviewed_section=reviewed,
+                report=report,
+            )
         previous_block_ids = {
             block["block_id"]
             for block in (previous_reviewed_section or {}).get("narrative_blocks", [])
@@ -942,6 +1619,42 @@ class ReviewSectionsStep(Step):
             require_event_mentions=body.require_event_mentions,
         )
         return reviewed, report
+
+    @staticmethod
+    def _enforce_minimal_section_repair(
+        *,
+        original_section: dict[str, Any],
+        reviewed_section: dict[str, Any],
+        report: dict[str, Any],
+    ) -> dict[str, Any]:
+        findings = report["findings"]
+        if not findings:
+            return deepcopy(original_section)
+        if report["repair_scope"] != "local":
+            return reviewed_section
+
+        cited_block_ids = {
+            block_id
+            for finding in findings
+            for block_id in finding["block_ids"]
+        }
+        reviewed_by_id = {
+            block["block_id"]: block
+            for block in reviewed_section["narrative_blocks"]
+        }
+        changed_without_finding = []
+        for original_block in original_section["narrative_blocks"]:
+            block_id = original_block["block_id"]
+            if block_id in cited_block_ids:
+                continue
+            if reviewed_by_id.get(block_id) != original_block:
+                changed_without_finding.append(block_id)
+        if changed_without_finding:
+            raise ConsistencyCheckError(
+                "Local section review changed or removed blocks not cited in "
+                f"findings.block_ids: {sorted(changed_without_finding)}"
+            )
+        return reviewed_section
 
     @staticmethod
     def _restore_section_contract(

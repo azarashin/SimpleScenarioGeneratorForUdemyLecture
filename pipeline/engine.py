@@ -29,6 +29,35 @@ class DeterminismPolicyError(ValueError):
     """Raised when a step attempts to bypass the configured temperature policy."""
 
 
+class PipelineStepError(RuntimeError):
+    """Describe a failed pipeline step while preserving the legacy message."""
+
+    def __init__(
+        self,
+        *,
+        failed_step: str,
+        reason: str,
+        attempts: int,
+        retry_phase: str,
+        state_path: str,
+        trace_path: str,
+    ) -> None:
+        self.failed_step = failed_step
+        self.reason = reason
+        self.attempts = attempts
+        self.retry_phase = retry_phase
+        self.state_path = state_path
+        self.trace_path = trace_path
+        super().__init__(
+            f"Step failed: {failed_step}\n"
+            f"Reason: {reason}\n"
+            f"Attempts: {attempts}\n"
+            f"Last retry phase: {retry_phase}\n"
+            f"Run state: {state_path}\n"
+            f"Trace log: {trace_path}"
+        )
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -121,13 +150,13 @@ class StepExecutionEngine:
                 attempts = failed_state.attempts if failed_state else 0
                 phase = failed_state.retry_phase if failed_state else "unknown"
                 trace_path = getattr(context.trace_logger, "trace_path", "unknown")
-                raise RuntimeError(
-                    f"Step failed: {step.name}\n"
-                    f"Reason: {reason}\n"
-                    f"Attempts: {attempts}\n"
-                    f"Last retry phase: {phase}\n"
-                    f"Run state: {context.state_store.state_path}\n"
-                    f"Trace log: {trace_path}"
+                raise PipelineStepError(
+                    failed_step=step.name,
+                    reason=reason,
+                    attempts=attempts,
+                    retry_phase=phase,
+                    state_path=str(context.state_store.state_path),
+                    trace_path=str(trace_path),
                 )
 
             if step.requires_review_after_success(context):

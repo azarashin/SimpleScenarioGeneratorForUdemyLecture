@@ -7,6 +7,7 @@
         "title",
         "logline",
         "story_plan",
+        "location_catalog",
         "chapters"
     ],
     "additionalProperties": false,
@@ -44,6 +45,10 @@
                 }
             }
         },
+        "location_catalog": {
+            "type": "array",
+            "items": {"$ref": "#/$defs/locationDefinition"}
+        },
         "chapters": {
             "type": "array",
             "minItems": 1,
@@ -76,9 +81,13 @@
                                 "section_title",
                                 "section_purpose",
                                 "scene_location",
+                                "scene_location_id",
                                 "scene_activity",
                                 "scene_phase",
+                                "treatment_type",
+                                "scene_time",
                                 "key_events",
+                                "causal_links",
                                 "participating_characters",
                                 "participant_presence"
                             ],
@@ -96,11 +105,20 @@
                                 "scene_location": {
                                     "$ref": "common.schema.json#/$defs/nonEmptyString"
                                 },
+                                "scene_location_id": {
+                                    "$ref": "#/$defs/locationId"
+                                },
                                 "scene_activity": {
                                     "$ref": "common.schema.json#/$defs/nonEmptyString"
                                 },
                                 "scene_phase": {
                                     "$ref": "common.schema.json#/$defs/nonEmptyString"
+                                },
+                                "treatment_type": {
+                                    "enum": ["scene", "scene_and_montage", "chronology"]
+                                },
+                                "scene_time": {
+                                    "$ref": "#/$defs/sceneTime"
                                 },
                                 "key_events": {
                                     "type": "array",
@@ -115,6 +133,11 @@
                                     "items": {
                                         "$ref": "common.schema.json#/$defs/characterId"
                                     }
+                                },
+                                "causal_links": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {"$ref": "#/$defs/causalLink"}
                                 },
                                 "participant_presence": {
                                     "type": "array",
@@ -187,6 +210,98 @@
         }
     },
     "$defs": {
+        "locationId": {
+            "type": "string",
+            "pattern": "^loc-[a-z0-9][a-z0-9-]*$"
+        },
+        "locationDefinition": {
+            "type": "object",
+            "required": [
+                "location_id",
+                "name",
+                "description",
+                "parent_location_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "location_id": {"$ref": "#/$defs/locationId"},
+                "name": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "description": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "parent_location_id": {
+                    "anyOf": [
+                        {"$ref": "#/$defs/locationId"},
+                        {"type": "null"}
+                    ]
+                }
+            }
+        },
+        "causalLink": {
+            "type": "object",
+            "required": [
+                "event_id",
+                "actor_character_ids",
+                "actor_description",
+                "action",
+                "target_character_ids",
+                "target_description",
+                "affected_object",
+                "causal_origin",
+                "cause_event_ids",
+                "outcome"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "event_id": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"},
+                "actor_character_ids": {
+                    "type": "array",
+                    "items": {"$ref": "common.schema.json#/$defs/characterId"}
+                },
+                "actor_description": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "action": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "target_character_ids": {
+                    "type": "array",
+                    "items": {"$ref": "common.schema.json#/$defs/characterId"}
+                },
+                "target_description": {"type": ["string", "null"]},
+                "affected_object": {"type": ["string", "null"]},
+                "causal_origin": {
+                    "enum": ["prior_event", "character_decision", "external_trigger", "background_condition"]
+                },
+                "cause_event_ids": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}
+                },
+                "outcome": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+            }
+        },
+        "sceneTime": {
+            "type": "object",
+            "required": [
+                "day",
+                "start_time",
+                "duration_minutes",
+                "elapsed_since_previous_minutes",
+                "temporal_relation",
+                "minimum_elapsed_since_previous_minutes",
+                "requires_overnight_gap",
+                "duration_basis",
+                "constraint_reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "day": {"type": "integer", "minimum": 1},
+                "start_time": {"type": "string", "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"},
+                "duration_minutes": {"type": "integer", "minimum": 1},
+                "elapsed_since_previous_minutes": {"type": "integer", "minimum": 0},
+                "temporal_relation": {
+                    "enum": ["after_previous", "continuous", "parallel", "flashback", "flashforward"]
+                },
+                "minimum_elapsed_since_previous_minutes": {"type": "integer", "minimum": 0},
+                "requires_overnight_gap": {"type": "boolean"},
+                "duration_basis": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "constraint_reason": {"type": ["string", "null"]}
+            }
+        },
         "participantPresence": {
             "type": "object",
             "required": [
@@ -195,10 +310,12 @@
                 "first_appearance",
                 "location_status_before",
                 "location_before",
+                "location_before_id",
                 "entry_explanation",
                 "scene_role",
                 "current_activity",
-                "participation_status"
+                "participation_status",
+                "required_transition_minutes"
             ],
             "additionalProperties": false,
             "properties": {
@@ -207,12 +324,19 @@
                 "first_appearance": {"type": "boolean"},
                 "location_status_before": {"enum": ["not_introduced", "known", "unknown"]},
                 "location_before": {"type": ["string", "null"]},
+                "location_before_id": {
+                    "anyOf": [
+                        {"$ref": "#/$defs/locationId"},
+                        {"type": "null"}
+                    ]
+                },
                 "entry_explanation": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
                 "scene_role": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
                 "current_activity": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
                 "participation_status": {
                     "enum": ["active", "observing", "waiting", "incapacitated"]
-                }
+                },
+                "required_transition_minutes": {"type": "integer", "minimum": 0}
             }
         },
         "plannedPlotThread": {

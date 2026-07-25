@@ -27,6 +27,7 @@ from .section_prompt import ScenarioSectionPromptBuilder
 from .html_templates import render_chapter_page, render_index_page, render_section_page
 from .html_output import HtmlOutputWriter
 from .html_validation import HtmlOutputValidator
+from .input_normalization import normalize_story_rules
 from .types import Step, StepContext, StepResult
 
 
@@ -59,6 +60,9 @@ class GeneratePlanningInputStep(Step):
             "relationships, visual identity, and expression rules. Relationships may reference "
             "only IDs generated in this response. emotion_range must contain neutral, and every "
             "expression rule must use an expression in emotion_range. Return only JSON matching "
+            "Create story_rules as generic cross-step constraints only when needed to preserve "
+            "continuity, character identity, chronology, or presentation; otherwise return an "
+            "empty array. Do not put per-section treatment assignments in story_rules. "
             "the schema.\n\n"
             "FREE-FORM IDEA\n"
             f"{rough_idea}\n\n"
@@ -311,6 +315,9 @@ class GenerateOutlineStep(Step):
     schema_name = "step-02-generate-outline.schema.json"
     input_keys = ("scenario_idea", "character_profiles")
 
+    def prepare_context(self, context: StepContext) -> None:
+        normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+
     def run(self, context: StepContext) -> StepResult:
         prompt = resolve_step_prompt(context, self.name)
         input_data = context.shared_data["input"]
@@ -348,11 +355,16 @@ class GenerateOutlineStep(Step):
 
         chapters = []
         appeared_character_ids: set[str] = set()
-        last_planned_locations: dict[str, str] = {}
+        last_planned_locations: dict[str, tuple[str, str]] = {}
+        previous_story_event_id: str | None = None
+        location_catalog = []
         for chapter_no in range(1, target["chapter_count"] + 1):
             sections = []
             for section_no in range(1, target["sections_per_chapter"] + 1):
                 phase = (chapter_no - 1) * target["sections_per_chapter"] + section_no
+                start_absolute_minutes = 9 * 60 + (phase - 1) * 120
+                scene_day = start_absolute_minutes // (24 * 60) + 1
+                scene_minute_of_day = start_absolute_minutes % (24 * 60)
                 purpose = (
                     f"Develop the theme '{input_data['scenario_idea']['theme']}' "
                     f"through story phase {phase}"
@@ -439,10 +451,26 @@ class GenerateOutlineStep(Step):
                 scene_location = (
                     "Establish a concrete story location during outline review"
                 )
+                scene_location_id = "loc-unresolved"
+                if not location_catalog:
+                    location_catalog.append(
+                        {
+                            "location_id": scene_location_id,
+                            "name": "Unresolved story location",
+                            "description": scene_location,
+                            "parent_location_id": None,
+                        }
+                    )
                 participant_presence = []
                 for character_id in participants:
                     first_appearance = character_id not in appeared_character_ids
-                    prior_location = last_planned_locations.get(character_id)
+                    prior_location_data = last_planned_locations.get(character_id)
+                    prior_location_id = (
+                        prior_location_data[0] if prior_location_data else None
+                    )
+                    prior_location = (
+                        prior_location_data[1] if prior_location_data else None
+                    )
                     participant_presence.append(
                         {
                             "character_id": character_id,
@@ -454,6 +482,7 @@ class GenerateOutlineStep(Step):
                                 else ("known" if prior_location else "unknown")
                             ),
                             "location_before": prior_location,
+                            "location_before_id": prior_location_id,
                             "entry_explanation": (
                                 "Establish this character's first appearance and reason "
                                 "for being present in the reviewed outline."
@@ -468,21 +497,81 @@ class GenerateOutlineStep(Step):
                                 "Establish what this character is doing during the scene"
                             ),
                             "participation_status": "active",
+                            "required_transition_minutes": 0,
                         }
                     )
                     appeared_character_ids.add(character_id)
-                    last_planned_locations[character_id] = scene_location
+                    last_planned_locations[character_id] = (
+                        scene_location_id,
+                        scene_location,
+                    )
+                causal_links = []
+                for event in key_events:
+                    cause_event_ids = (
+                        [previous_story_event_id]
+                        if previous_story_event_id is not None
+                        else []
+                    )
+                    causal_links.append(
+                        {
+                            "event_id": event["event_id"],
+                            "actor_character_ids": participants[:1],
+                            "actor_description": (
+                                "The primary scene participant"
+                                if participants
+                                else "An external story force"
+                            ),
+                            "action": event["description"],
+                            "target_character_ids": participants[1:2],
+                            "target_description": (
+                                "Another scene participant"
+                                if len(participants) > 1
+                                else "The current story situation"
+                            ),
+                            "affected_object": "The current story situation",
+                            "causal_origin": (
+                                "prior_event"
+                                if cause_event_ids
+                                else "background_condition"
+                            ),
+                            "cause_event_ids": cause_event_ids,
+                            "outcome": (
+                                f"The event produces the planned state change: "
+                                f"{event['description']}"
+                            ),
+                        }
+                    )
+                    previous_story_event_id = event["event_id"]
                 sections.append(
                     {
                         "section_no": section_no,
                         "section_title": f"Section {chapter_no}-{section_no}",
                         "section_purpose": purpose,
                         "scene_location": scene_location,
+                        "scene_location_id": scene_location_id,
                         "scene_activity": (
                             "Establish the concrete action currently unfolding during review"
                         ),
                         "scene_phase": "Establish the scene's narrative phase during review",
+                        "treatment_type": "scene",
+                        "scene_time": {
+                            "day": scene_day,
+                            "start_time": (
+                                f"{scene_minute_of_day // 60:02d}:"
+                                f"{scene_minute_of_day % 60:02d}"
+                            ),
+                            "duration_minutes": 60,
+                            "elapsed_since_previous_minutes": 0 if phase == 1 else 60,
+                            "temporal_relation": "after_previous",
+                            "minimum_elapsed_since_previous_minutes": 0,
+                            "requires_overnight_gap": False,
+                            "duration_basis": (
+                                "Replace with a realistic duration for the reviewed scene"
+                            ),
+                            "constraint_reason": None,
+                        },
                         "key_events": key_events,
+                        "causal_links": causal_links,
                         "participating_characters": participants,
                         "participant_presence": participant_presence,
                         "subsections": subsections,
@@ -510,6 +599,7 @@ class GenerateOutlineStep(Step):
                 "foreshadowing": [],
                 "character_arcs": [],
             },
+            "location_catalog": location_catalog,
             "chapters": chapters,
         }
 
@@ -1264,6 +1354,9 @@ class GenerateSectionsStep(Step):
     schema_name = "step-04-generate-sections.schema.json"
     input_keys = ("character_profiles", "scenario_outline")
 
+    def prepare_context(self, context: StepContext) -> None:
+        normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+
     def run(self, context: StepContext) -> StepResult:
         return self._run(context, retry_feedback=None)
 
@@ -1329,9 +1422,17 @@ class GenerateSectionsStep(Step):
                         "section_title": section["section_title"],
                         "section_purpose": subsection["subsection_purpose"],
                         "scene_location": section["scene_location"],
+                        "scene_location_id": section["scene_location_id"],
                         "scene_activity": section["scene_activity"],
                         "scene_phase": section["scene_phase"],
+                        "scene_time": section["scene_time"],
                         "key_events": subsection["key_events"],
+                        "causal_links": [
+                            link
+                            for link in section["causal_links"]
+                            if link["event_id"]
+                            in {event["event_id"] for event in subsection["key_events"]}
+                        ],
                         "participating_characters": section[
                             "participating_characters"
                         ],
@@ -1472,11 +1573,7 @@ class GenerateSectionsStep(Step):
                             )
                         except ValueError as exc:
                             metrics = self._section_metrics(generated_section)
-                            if self._is_under_length_error(
-                                exc,
-                                metrics["non_whitespace_characters"],
-                                quality_config.min_characters,
-                            ):
+                            if self._is_locally_repairable_quality_error(exc):
                                 context.trace_logger.log(
                                     {
                                         "run_id": context.run_id,
@@ -1497,12 +1594,22 @@ class GenerateSectionsStep(Step):
                                             prompt=self._supplement_prompt(
                                                 generation_prompt,
                                                 generated_section,
+                                                failure_reason=str(exc),
                                                 current_characters=metrics[
                                                     "non_whitespace_characters"
                                                 ],
                                                 min_characters=quality_config.min_characters,
                                                 target_characters=quality_config.target_characters,
                                                 max_characters=quality_config.max_characters,
+                                                current_dialogue_blocks=metrics[
+                                                    "dialogue_blocks"
+                                                ],
+                                                min_dialogue_blocks=(
+                                                    quality_config.min_dialogue_blocks
+                                                ),
+                                                max_dialogue_blocks=(
+                                                    quality_config.max_dialogue_blocks
+                                                ),
                                             ),
                                             model=context.config.text_generation.model,
                                             temperature=context.config.temperature_for(
@@ -1987,42 +2094,48 @@ class GenerateSectionsStep(Step):
         }
 
     @staticmethod
-    def _is_under_length_error(
-        error: Exception, current_characters: int, min_characters: int
-    ) -> bool:
-        return (
-            current_characters < min_characters
-            and "body length must be" in str(error)
-        )
+    def _is_locally_repairable_quality_error(error: Exception) -> bool:
+        return isinstance(error, ValueError)
 
     @staticmethod
     def _supplement_prompt(
         original_prompt: str,
         generated_section: dict[str, Any],
         *,
+        failure_reason: str,
         current_characters: int,
         min_characters: int,
         target_characters: int,
         max_characters: int,
+        current_dialogue_blocks: int,
+        min_dialogue_blocks: int,
+        max_dialogue_blocks: int,
     ) -> str:
         desired_characters = min(
             max_characters,
             max(target_characters, min_characters + 150),
         )
-        minimum_addition = min_characters - current_characters
+        minimum_addition = max(0, min_characters - current_characters)
         return (
             f"{original_prompt}\n\n"
             "SUPPLEMENTAL EXPANSION PHASE\n"
-            "The previous JSON is structurally valid but its body is too short. "
+            "The previous JSON is structurally valid but failed a local quality check. "
             "Revise that existing section instead of replacing its story with a "
             "different scene. Preserve established facts, event order, speakers, "
             "and the intent of existing dialogue. Add useful reactions, actions, "
             "causal consequences, and transition details; do not pad with repetition "
             "or one long monologue.\n"
+            f"Validation failure: {failure_reason}\n"
             f"Current length: {current_characters} non-whitespace characters.\n"
             f"At least {minimum_addition} additional characters are required.\n"
             f"Aim for {desired_characters} total characters and remain within "
             f"{min_characters}-{max_characters}.\n"
+            f"Current dialogue blocks: {current_dialogue_blocks}. Revise to "
+            f"{min_dialogue_blocks}-{max_dialogue_blocks} independent dialogue "
+            "turns. When dialogue is short, add meaningful exchanges between planned "
+            "participants rather than splitting one utterance mechanically.\n"
+            "Correct the stated validation failure while preserving every other "
+            "schema, continuity, event-completion, and state-update requirement.\n"
             "Return only the complete revised JSON object using the original output "
             "schema.\n\n"
             "PREVIOUS GENERATED JSON\n"
@@ -2093,6 +2206,11 @@ class GenerateSectionsStep(Step):
         generated["chapter_no"] = chapter["chapter_no"]
         generated["section_no"] = section["section_no"]
         generated["section_title"] = section["section_title"]
+        for update in generated.get("state_updates", {}).get(
+            "character_locations", []
+        ):
+            if update.get("location") == section["scene_location"]:
+                update["location_id"] = section["scene_location_id"]
 
     @staticmethod
     def _validate_target(
