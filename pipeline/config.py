@@ -80,6 +80,7 @@ class TemperaturePolicyConfig:
         "step-02b-generate-story-beats",
         "step-02d-build-story-plot",
         "step-02g-assemble-story-scenes",
+        "step-02i-assemble-story-chapters",
         "step-04-generate-sections",
     )
 

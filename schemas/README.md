@@ -17,6 +17,8 @@
 - `story-plot-review.schema.json`: プロットの意味監査報告
 - `story-scenes.schema.json`: 監査済みビートを集約したシーン列
 - `story-scene-review.schema.json`: シーン構成の意味監査報告
+- `story-chapters.schema.json`: 監査済みシーンを状態変化で編成した章構成
+- `story-chapter-review.schema.json`: 章境界と章間因果の意味監査報告
 - `scenario-sections.schema.json`: 章・節ごとのシナリオ本文
 - `dialogue-expression-tags.schema.json`: セリフ単位の話者・表情タグ
 - `character-image-assets.schema.json`: キャラクター画像アセット
@@ -37,6 +39,8 @@
 - `step-02f-finalize-story-design.schema.json`
 - `step-02g-assemble-story-scenes.schema.json`
 - `step-02h-review-story-scenes.schema.json`
+- `step-02i-assemble-story-chapters.schema.json`
+- `step-02j-review-story-chapters.schema.json`
 - `step-03-generate-character-images.schema.json`
 - `step-04-generate-sections.schema.json`
 - `step-05-generate-dialogue-tags.schema.json`

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/step-02j-review-story-chapters.schema.json",
+  "type": "object",
+  "required": ["input", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "input": {"type": "object", "required": ["story_plot", "story_design", "story_scenes", "story_chapters_draft"], "additionalProperties": false, "properties": {
+      "story_plot": {"$ref": "story-plot.schema.json"},
+      "story_design": {"$ref": "story-design.schema.json"},
+      "story_scenes": {"$ref": "story-scenes.schema.json"},
+      "story_chapters_draft": {"$ref": "story-chapters.schema.json"}
+    }},
+    "output": {"type": "object", "required": ["story_chapter_review", "story_chapters"], "additionalProperties": false, "properties": {
+      "story_chapter_review": {"$ref": "story-chapter-review.schema.json"},
+      "story_chapters": {"$ref": "story-chapters.schema.json"}
+    }}
+  }
+}

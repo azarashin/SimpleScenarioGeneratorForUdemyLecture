@@ -27,6 +27,8 @@
 - `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
 - `step-02g-assemble-story-scenes`: 監査済みビートを描写可能なシーンへ集約
 - `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
+- `step-02i-assemble-story-chapters`: 監査済みシーンを状態変化のまとまりで章へ編成
+- `step-02j-review-story-chapters`: シーンの所属、順序、章境界、章間因果を意味監査
 
 このモードはシーン集約、章編成、本文生成へまだ接続しません。次の4成果物を生成した時点で正常終了します。
 
@@ -42,6 +44,9 @@ output/<run-id>/artifacts/story-design.json
 output/<run-id>/artifacts/story-scenes.draft.json
 output/<run-id>/artifacts/story-scene-review.json
 output/<run-id>/artifacts/story-scenes.reviewed.json
+output/<run-id>/artifacts/story-chapters.draft.json
+output/<run-id>/artifacts/story-chapter-review.json
+output/<run-id>/artifacts/story-chapters.reviewed.json
 ```
 
 ローカルの決定的モックで実行する例です。

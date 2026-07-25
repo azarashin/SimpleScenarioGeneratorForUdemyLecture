@@ -1,0 +1,49 @@
+{
+  "plot_id": "plot-collateral-main",
+  "chapters": [
+    {
+      "chapter_id": "chapter-four-week-deadline",
+      "chapter_title": "四週間の期限",
+      "chapter_question": "会社と代表作を同時に守れる安全な資金調達は可能か",
+      "chapter_goal": "資金危機を確定し、会社存続の手段を選べる状態にする",
+      "state_before": "会社は資金難だが、高瀬は次回作の収入で乗り切れると考えている",
+      "included_scene_ids": ["scene-cash-deadline", "scene-bank-offer", "scene-partner-opposition"],
+      "turning_point": "安全な通常融資は失われ、知財担保案を巡って共同判断も停止する",
+      "state_after": "会社存続と作品保全を両立できず、高瀬と水野の合意もない",
+      "next_chapter_cause": "給与期限が迫るなか、高瀬が単独で担保契約を判断する"
+    },
+    {
+      "chapter_id": "chapter-single-signature",
+      "chapter_title": "単独署名",
+      "chapter_question": "高瀬の単独判断は会社を救う現実的な計画になるか",
+      "chapter_goal": "融資を成立させ、返済原資を作る事業計画を決める",
+      "state_before": "担保案には水野の反対があり、給与期限が翌日に迫っている",
+      "included_scene_ids": ["scene-collateral-signed", "scene-expansion-budget"],
+      "turning_point": "会社の未来が高瀬一人の判断と一度の大型イベントへ集中する",
+      "state_after": "資金は得たが、返済失敗が作品喪失へ直結し、投資失敗への余力もない",
+      "next_chapter_cause": "短期間で準備した大型イベントを予定どおり実施する"
+    },
+    {
+      "chapter_id": "chapter-contract-consequence",
+      "chapter_title": "契約の結果",
+      "chapter_question": "大型イベントの成功で担保権実行を回避できるか",
+      "chapter_goal": "返済原資を確保し、代表作の権利を守る",
+      "state_before": "イベントが成功すれば返済できる可能性が残っている",
+      "included_scene_ids": ["scene-event-failure", "scene-enforcement-notice"],
+      "turning_point": "イベント失敗により、権利喪失が七日後の現実的な手続へ変わる",
+      "state_after": "返済手段を失い、会社清算か代表作の権利喪失を選ばなければならない",
+      "next_chapter_cause": "高瀬が隠していた情報を水野へ開示し、共同で失う範囲を決める"
+    },
+    {
+      "chapter_id": "chapter-choose-the-loss",
+      "chapter_title": "失うものを選ぶ",
+      "chapter_question": "すべてを守れない状況で、二人は何に責任を負うのか",
+      "chapter_goal": "共同判断を回復し、会社清算を避ける代償を選ぶ",
+      "state_before": "共同判断は壊れ、会社と代表作を同時に守る手段もない",
+      "included_scene_ids": ["scene-founders-share-control", "scene-rights-transfer"],
+      "turning_point": "二人が情報と決定権を共有し、代表作の一部権利移転へ共同署名する",
+      "state_after": "会社と雇用は残るが、代表作の続編権と商品化許諾権を失う",
+      "next_chapter_cause": null
+    }
+  ]
+}

@@ -7,6 +7,7 @@ from typing import Any
 
 from .beat_first_validation import validate_beat_first_artifacts
 from .story_scene_validation import validate_story_scenes
+from .story_chapter_validation import validate_story_chapters
 from .text_generation import ScenarioBodyMockTextGenerationProvider
 from .types import Step, StepContext, StepResult
 
@@ -461,6 +462,64 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             scenes=primary,
         )
 
+
+class AssembleStoryChaptersStep(_BeatFirstGenerationStep):
+    name = "step-02i-assemble-story-chapters"
+    schema_name = "step-02i-assemble-story-chapters.schema.json"
+    input_keys = ("story_requirements", "story_plot", "story_design", "story_scenes", "character_profiles")
+    artifact_key = "story_chapters_draft"
+    artifact_schema_name = "story-chapters.schema.json"
+    canonical_filename = "story-chapters.draft.json"
+    mock_filename = "story-chapters.reviewed.json"
+    response_name = "story_chapters_draft"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Assemble reviewed scenes into draft chapters based on dramatic stages "
+            "and turning points, never equal scene counts.\n\nREVIEWED SCENES\n"
+            f"{self._json(context.shared_data['story_scenes'])}\n\nPLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "Every scene must appear exactly once and in order. Each chapter needs "
+            "a question, goal, state change, turning point, and a cause for the next "
+            "chapter except the final chapter."
+        )
+
+
+class ReviewStoryChaptersStep(_BeatFirstReviewStep):
+    name = "step-02j-review-story-chapters"
+    schema_name = "step-02j-review-story-chapters.schema.json"
+    input_keys = ("story_plot", "story_design", "story_scenes", "story_chapters_draft")
+    primary_key = "story_chapters"
+    primary_filename = "story-chapters.reviewed.json"
+    report_key = "story_chapter_review"
+    report_filename = "story-chapter-review.json"
+    response_name = "story_chapter_review"
+    mock_primary_filename = "story-chapters.reviewed.json"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit and revise draft chapter boundaries. Return a review report and "
+            "complete reviewed chapters.\n\nDRAFT CHAPTERS\n"
+            f"{json.dumps(context.shared_data['story_chapters_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nReject chapters without a distinct question or turning point, page-"
+            "count-only splits, overloaded stages, repeated problems, weak handoffs, "
+            "and a final chapter that does not answer prior choices."
+        )
+
+    def _validate_review(
+        self, context: StepContext, primary: dict[str, Any], report: dict[str, Any]
+    ) -> None:
+        chapter_ids = {chapter["chapter_id"] for chapter in primary["chapters"]}
+        for finding in report["findings"]:
+            unknown = set(finding["target_chapter_ids"]) - chapter_ids
+            if unknown:
+                raise ValueError(f"Chapter review references unknown chapters: {sorted(unknown)}")
+        validate_story_chapters(
+            plot=context.shared_data["story_plot"],
+            scenes=context.shared_data["story_scenes"],
+            chapters=primary,
+        )
+
     def requires_review_after_success(self, context: StepContext) -> bool:
         return context.config.beat_first_outline.require_human_review
 
@@ -475,6 +534,8 @@ def build_beat_first_steps() -> list[Step]:
         FinalizeStoryDesignStep(),
         AssembleStoryScenesStep(),
         ReviewStoryScenesStep(),
+        AssembleStoryChaptersStep(),
+        ReviewStoryChaptersStep(),
     ]
 
 
