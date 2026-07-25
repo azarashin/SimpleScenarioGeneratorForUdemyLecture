@@ -295,6 +295,20 @@ python run_pipeline.py `
 参考スキーマに含まれていた監査作業固有の態度・疑念度・証拠厳格度・ヒント方針と、生成前には
 確定しない画像ID・初登場シナリオIDは、汎用シナリオ生成への寄与が低いため採用していません。
 
+## 固定構造とビート先行を比較する
+
+同じ入力で両方式を自動実行し、品質・構造・コストの比較レポートを生成できます。
+
+```powershell
+python compare_pipeline_modes.py `
+  --input examples/input.json `
+  --fixed-config examples/pipeline.config.json `
+  --beat-first-config examples/pipeline.beat-first.config.json `
+  --comparison-id mock-structure-comparison
+```
+
+既存runだけを再分析する方法を含む詳細は [PIPELINE.md](PIPELINE.md) を参照してください。
+
 ## 画像を維持してStep 02から再生成する
 
 章構成、登場順、主要イベントなどのアウトラインを変更した場合は、同じrun IDを使って

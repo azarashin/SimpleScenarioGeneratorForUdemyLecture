@@ -445,6 +445,37 @@ python compare_prompt_runs.py output/run-baseline output/run-candidate
 
 比較結果には、試行回数、失敗数、実行時間、入出力トークン、成果物変更の差分が表示されます。
 
+## 固定構造とビート先行の自動比較
+
+同じ入力を固定構造とビート先行で生成し、構造・重複・因果関係・本文イベント完了状況・
+シーン種別の偏り・文章量・再試行・トークン・実行時間を一括比較できます。
+
+```powershell
+python compare_pipeline_modes.py `
+  --input examples/input.json `
+  --fixed-config examples/pipeline.config.json `
+  --beat-first-config examples/pipeline.beat-first.config.json `
+  --comparison-id mock-structure-comparison
+```
+
+OpenAIプロバイダで比較する場合は、設定ファイルを
+`examples/pipeline.openai.config.json` と
+`examples/pipeline.beat-first.openai.config.json` に置き換えます。両runと比較結果は
+それぞれ `output/<comparison-id>-fixed`、`output/<comparison-id>-beat-first`、
+`output/comparisons/<comparison-id>/` に保存されます。
+
+完了済みrunだけを再分析する場合:
+
+```powershell
+python compare_pipeline_modes.py `
+  --fixed-run output/existing-fixed-run `
+  --beat-first-run output/existing-beat-first-run `
+  --comparison-id existing-runs-comparison
+```
+
+`quality_signals` は「少ないほど望ましい」診断指標ごとの優位を示します。作品全体の
+優劣は自動決定せず、JSONとMarkdownの結果を判断材料として残します。
+
 ## 出力ファイル
 
 成果物は `output/<run-id>/` 以下へ生成されます。

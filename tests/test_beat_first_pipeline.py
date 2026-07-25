@@ -7,6 +7,7 @@ import pytest
 
 from pipeline.beat_first_steps import (
     ReviewStoryBeatsStep,
+    _dereference_schema,
     _load_dereferenced_schema,
     _strict_api_schema,
     _strip_optional_nulls,
@@ -276,6 +277,24 @@ def test_beat_first_api_schema_is_self_contained_and_strict() -> None:
     assert set(api_schema["required"]) == set(api_schema["properties"])
     assert "tone" in api_schema["required"]
     assert {"type": "null"} in api_schema["properties"]["tone"]["anyOf"]
+    assert "uniqueItems" not in json.dumps(api_schema)
+
+
+def test_planning_input_api_schema_removes_unsupported_keywords() -> None:
+    schema = json.loads(
+        (Path(__file__).resolve().parent.parent / "schemas" / "ai-pipeline-input.schema.json")
+        .read_text(encoding="utf-8")
+    )
+
+    api_schema = _strict_api_schema(_dereference_schema(schema, schema))
+    serialized = json.dumps(api_schema)
+
+    assert '"$ref"' not in serialized
+    assert '"uniqueItems"' not in serialized
+    target_length = api_schema["properties"]["scenario_idea"]["properties"][
+        "target_length"
+    ]
+    assert set(target_length["required"]) == set(target_length["properties"])
 
 
 def test_nullable_api_fields_are_removed_from_artifact() -> None:

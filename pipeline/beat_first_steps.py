@@ -667,7 +667,7 @@ def _strict_api_schema(value: Any) -> Any:
     result = {
         key: _strict_api_schema(item)
         for key, item in value.items()
-        if key not in {"allOf", "if", "then", "else"}
+        if key not in {"allOf", "if", "then", "else", "uniqueItems"}
     }
     properties = result.get("properties")
     if isinstance(properties, dict):

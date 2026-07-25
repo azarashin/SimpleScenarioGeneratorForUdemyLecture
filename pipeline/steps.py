@@ -47,8 +47,14 @@ class GeneratePlanningInputStep(Step):
             / "ai-pipeline-input.schema.json"
         )
         response_schema = json.loads(schema_path.read_text(encoding="utf-8"))
-        api_response_schema = dict(response_schema)
-        api_response_schema.pop("$schema", None)
+        # OpenAI Structured Outputs accepts only a subset of JSON Schema.
+        # Keep the full artifact schema for local validation, while sending a
+        # dereferenced strict-compatible form to the API.
+        from .beat_first_steps import _dereference_schema, _strict_api_schema
+
+        api_response_schema = _strict_api_schema(
+            _dereference_schema(response_schema, response_schema)
+        )
         rough_idea = str(context.shared_data["rough_idea"]).strip()
         if not rough_idea:
             raise ValueError("The free-form scenario idea must not be empty.")
