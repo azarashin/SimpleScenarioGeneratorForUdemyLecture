@@ -36,6 +36,17 @@ class Step:
     schema_name: str | None = None
     input_keys: tuple[str, ...] = ()
 
+    def artifact_filename(self) -> str:
+        return f"{self.name}.json"
+
+    def artifact_payload(self, output: dict[str, Any]) -> Any:
+        return output
+
+    def restore_artifact(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise ValueError(f"Artifact for {self.name} must be a JSON object")
+        return payload
+
     def prepare_context(self, context: StepContext) -> None:
         """Restore or prepare inputs before schema validation when needed."""
 

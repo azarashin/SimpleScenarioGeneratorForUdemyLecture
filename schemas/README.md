@@ -25,6 +25,10 @@
 - `step-00-generate-planning-input.schema.json`
 - `step-01-generate-character-profiles.schema.json`
 - `step-02-generate-outline.schema.json`
+- `step-02a-organize-story-requirements.schema.json`
+- `step-02b-generate-story-beats.schema.json`
+- `step-02c-build-story-plot.schema.json`
+- `step-02d-finalize-story-design.schema.json`
 - `step-03-generate-character-images.schema.json`
 - `step-04-generate-sections.schema.json`
 - `step-05-generate-dialogue-tags.schema.json`

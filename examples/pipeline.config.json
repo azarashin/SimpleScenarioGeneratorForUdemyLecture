@@ -13,6 +13,10 @@
     "enabled": false,
     "require_review": true
   },
+  "beat_first_outline": {
+    "enabled": false,
+    "require_human_review": false
+  },
   "scenario_body_generation": {
     "subsections_per_section": 3,
     "target_characters": 1200,

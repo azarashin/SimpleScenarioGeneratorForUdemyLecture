@@ -15,6 +15,45 @@
 - `step-05-generate-dialogue-tags`: セリフ単位の話者・表情タグ生成
 - `step-06-render-html`: 目次・章・節HTMLと話者画像表示の生成
 
+## ビート先行前半パイプライン
+
+`beat_first_outline.enabled=true`の場合は、固定章節方式のStep 02以降へ進まず、人物プロフィール生成後に次の工程を実行します。
+
+- `step-02a-organize-story-requirements`: 入力由来の物語要件を整理
+- `step-02b-generate-story-beats`: 章節番号のない監査済みビート列を生成
+- `step-02c-build-story-plot`: ビートの因果構造とプロットスレッドを構築
+- `step-02d-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
+
+このモードはシーン集約、章編成、本文生成へまだ接続しません。次の4成果物を生成した時点で正常終了します。
+
+```text
+output/<run-id>/artifacts/story-requirements.json
+output/<run-id>/artifacts/story-beats.reviewed.json
+output/<run-id>/artifacts/story-plot.reviewed.json
+output/<run-id>/artifacts/story-design.json
+```
+
+ローカルの決定的モックで実行する例です。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.config.json `
+  --input examples/input.json `
+  --run-id beat-first-sample
+```
+
+途中から再開する場合も通常の`--from-step`を使用します。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.config.json `
+  --input examples/input.json `
+  --run-id beat-first-sample `
+  --from-step step-02c-build-story-plot
+```
+
+`require_human_review=true`の場合は、`story-design.json`の生成と全成果物間検証が成功した後に停止します。
+
 Step 06を単独で実行する場合、メモリ上にないStep 01〜05の生成結果は
 `artifacts/step-NN-*.json` から自動的に読み込まれます。画像マニフェストのパスは
 runディレクトリを基準に解決され、HTML生成前に画像ファイルの存在が確認されます。

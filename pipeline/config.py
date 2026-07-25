@@ -59,6 +59,12 @@ class ScenarioReviewConfig:
 
 
 @dataclass(slots=True)
+class BeatFirstOutlineConfig:
+    enabled: bool = False
+    require_human_review: bool = False
+
+
+@dataclass(slots=True)
 class RetryStrategyConfig:
     short_retries: int = 1
     prompt_revision_retries: int = 1
@@ -93,6 +99,9 @@ class AppConfig:
         default_factory=ScenarioBodyGenerationConfig
     )
     scenario_review: ScenarioReviewConfig = field(default_factory=ScenarioReviewConfig)
+    beat_first_outline: BeatFirstOutlineConfig = field(
+        default_factory=BeatFirstOutlineConfig
+    )
     retry_strategy: RetryStrategyConfig = field(default_factory=RetryStrategyConfig)
     temperature_policy: TemperaturePolicyConfig = field(
         default_factory=TemperaturePolicyConfig
@@ -171,6 +180,12 @@ def _to_default_dict() -> dict[str, Any]:
             "enabled": DEFAULT_CONFIG.scenario_review.enabled,
             "require_human_review": DEFAULT_CONFIG.scenario_review.require_human_review,
         },
+        "beat_first_outline": {
+            "enabled": DEFAULT_CONFIG.beat_first_outline.enabled,
+            "require_human_review": (
+                DEFAULT_CONFIG.beat_first_outline.require_human_review
+            ),
+        },
         "image_generation": {
             "provider": DEFAULT_CONFIG.image_generation.provider,
             "model": DEFAULT_CONFIG.image_generation.model,
@@ -206,6 +221,7 @@ def load_config(config_path: str | None) -> AppConfig:
     profile_generation_conf = merged.get("character_profile_generation", {})
     planning_generation_conf = merged.get("planning_input_generation", {})
     review_conf = merged.get("scenario_review", {})
+    beat_first_conf = merged.get("beat_first_outline", {})
     retry_conf = merged.get("retry_strategy", {})
     temperature_conf = merged.get("temperature_policy", {})
     image_provider = str(image_conf.get("provider", "")).strip()
@@ -343,6 +359,12 @@ def load_config(config_path: str | None) -> AppConfig:
         scenario_review=ScenarioReviewConfig(
             enabled=bool(review_conf.get("enabled", False)),
             require_human_review=bool(review_conf.get("require_human_review", False)),
+        ),
+        beat_first_outline=BeatFirstOutlineConfig(
+            enabled=bool(beat_first_conf.get("enabled", False)),
+            require_human_review=bool(
+                beat_first_conf.get("require_human_review", False)
+            ),
         ),
         retry_strategy=RetryStrategyConfig(
             short_retries=short_retries,

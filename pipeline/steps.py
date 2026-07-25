@@ -2433,7 +2433,19 @@ def build_minimal_steps(
     *,
     include_planning_input_generation: bool = False,
     include_scenario_review: bool = False,
+    include_beat_first_outline: bool = False,
 ) -> list[Step]:
+    if include_beat_first_outline:
+        from .beat_first_steps import build_beat_first_steps
+
+        steps = [
+            GenerateCharacterProfilesStep(),
+            *build_beat_first_steps(),
+        ]
+        if include_planning_input_generation:
+            steps.insert(0, GeneratePlanningInputStep())
+        return steps
+
     steps: list[Step] = [
         GenerateCharacterProfilesStep(),
         GenerateOutlineStep(),
