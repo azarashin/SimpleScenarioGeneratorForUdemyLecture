@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .beat_first_validation import validate_beat_first_artifacts
+from .story_scene_validation import validate_story_scenes
 from .text_generation import ScenarioBodyMockTextGenerationProvider
 from .types import Step, StepContext, StepResult
 
@@ -184,6 +185,7 @@ class _BeatFirstReviewStep(Step):
     report_filename: str
     response_name: str
     mock_primary_filename: str
+    mock_report_extra: dict[str, Any] = {}
 
     def artifact_filename(self) -> str:
         return self.primary_filename
@@ -211,6 +213,7 @@ class _BeatFirstReviewStep(Step):
                 "passed": True,
                 "summary": "Deterministic golden artifact passed semantic review.",
                 "findings": [],
+                **self.mock_report_extra,
             }
             model = "beat-first-golden-mock"
             input_tokens = max(1, len(prompt) // 4)
@@ -395,6 +398,69 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
             design=artifact,
         )
 
+
+class AssembleStoryScenesStep(_BeatFirstGenerationStep):
+    name = "step-02g-assemble-story-scenes"
+    schema_name = "step-02g-assemble-story-scenes.schema.json"
+    input_keys = ("story_beats", "story_plot", "story_design", "character_profiles")
+    artifact_key = "story_scenes_draft"
+    artifact_schema_name = "story-scenes.schema.json"
+    canonical_filename = "story-scenes.draft.json"
+    mock_filename = "story-scenes.reviewed.json"
+    response_name = "story_scenes_draft"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Aggregate reviewed beats into draft dramatic scenes.\n\nREVIEWED BEATS\n"
+            f"{self._json(context.shared_data['story_beats'])}\n\nPLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\nSTORY DESIGN\n"
+            f"{self._json(context.shared_data['story_design'])}\n\n"
+            "Combine beats when time, place, goal, and conflict remain continuous. "
+            "Split when goal, strategy, viewpoint, or conflict changes. Assign every "
+            "beat exactly once, preserve plot order, and do not create chapters."
+        )
+
+
+class ReviewStoryScenesStep(_BeatFirstReviewStep):
+    name = "step-02h-review-story-scenes"
+    schema_name = "step-02h-review-story-scenes.schema.json"
+    input_keys = (
+        "story_beats", "story_plot", "story_design",
+        "story_scenes_draft", "character_profiles",
+    )
+    primary_key = "story_scenes"
+    primary_filename = "story-scenes.reviewed.json"
+    report_key = "story_scene_review"
+    report_filename = "story-scene-review.json"
+    response_name = "story_scene_review"
+    mock_primary_filename = "story-scenes.reviewed.json"
+    mock_report_extra = {"warnings": []}
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit and revise draft scenes. Return a review report and complete "
+            "reviewed scenes.\n\nDRAFT SCENES\n"
+            f"{json.dumps(context.shared_data['story_scenes_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nDetect missing state change, repeated conclusions or warnings, "
+            "offscreen key events, unjustified participants, missing consequences, "
+            "deletable scenes, unnecessary splits, and overloaded conflicts."
+        )
+
+    def _validate_review(
+        self, context: StepContext, primary: dict[str, Any], report: dict[str, Any]
+    ) -> None:
+        scene_ids = {scene["scene_id"] for scene in primary["scenes"]}
+        for finding in report["findings"]:
+            unknown = set(finding["target_scene_ids"]) - scene_ids
+            if unknown:
+                raise ValueError(f"Scene review references unknown scenes: {sorted(unknown)}")
+        validate_story_scenes(
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            design=context.shared_data["story_design"],
+            scenes=primary,
+        )
+
     def requires_review_after_success(self, context: StepContext) -> bool:
         return context.config.beat_first_outline.require_human_review
 
@@ -407,6 +473,8 @@ def build_beat_first_steps() -> list[Step]:
         BuildStoryPlotStep(),
         ReviewStoryPlotStep(),
         FinalizeStoryDesignStep(),
+        AssembleStoryScenesStep(),
+        ReviewStoryScenesStep(),
     ]
 
 

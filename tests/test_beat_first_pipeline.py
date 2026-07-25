@@ -44,6 +44,8 @@ def test_beat_first_pipeline_saves_four_canonical_artifacts(
         "story-plot.draft.json": "story_plot_draft",
         "story-plot.reviewed.json": "story_plot",
         "story-design.json": "story_design",
+        "story-scenes.draft.json": "story_scenes_draft",
+        "story-scenes.reviewed.json": "story_scenes",
     }
     for filename, output_key in expected_files.items():
         path = artifacts_dir / filename
@@ -51,6 +53,7 @@ def test_beat_first_pipeline_saves_four_canonical_artifacts(
         assert json.loads(path.read_text(encoding="utf-8")) == output[output_key]
     assert (artifacts_dir / "story-beat-review.json").is_file()
     assert (artifacts_dir / "story-plot-review.json").is_file()
+    assert (artifacts_dir / "story-scene-review.json").is_file()
 
     assert "scenario_outline" not in output
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
@@ -114,13 +117,23 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
                 "story_plot": _load_example("story-plot.reviewed.json"),
             },
             _load_example("story-design.json"),
+            _load_example("story-scenes.reviewed.json"),
+            {
+                "story_scene_review": {
+                    "passed": True,
+                    "summary": "reviewed",
+                    "findings": [],
+                    "warnings": [],
+                },
+                "story_scenes": _load_example("story-scenes.reviewed.json"),
+            },
         ]
     )
     context.text_generation_provider = provider
 
     output = StepExecutionEngine(build_beat_first_steps()).run(context)
 
-    assert len(provider.requests) == 6
+    assert len(provider.requests) == 8
     assert output["story_design"]["plot_id"] == "plot-collateral-main"
 
 

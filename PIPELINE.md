@@ -25,6 +25,8 @@
 - `step-02d-build-story-plot`: 監査済みビートから因果構造とプロットスレッドを構築
 - `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
 - `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
+- `step-02g-assemble-story-scenes`: 監査済みビートを描写可能なシーンへ集約
+- `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
 
 このモードはシーン集約、章編成、本文生成へまだ接続しません。次の4成果物を生成した時点で正常終了します。
 
@@ -37,6 +39,9 @@ output/<run-id>/artifacts/story-plot.draft.json
 output/<run-id>/artifacts/story-plot-review.json
 output/<run-id>/artifacts/story-plot.reviewed.json
 output/<run-id>/artifacts/story-design.json
+output/<run-id>/artifacts/story-scenes.draft.json
+output/<run-id>/artifacts/story-scene-review.json
+output/<run-id>/artifacts/story-scenes.reviewed.json
 ```
 
 ローカルの決定的モックで実行する例です。

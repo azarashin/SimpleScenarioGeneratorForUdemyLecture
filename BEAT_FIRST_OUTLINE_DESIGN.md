@@ -827,6 +827,7 @@ artifacts/
   story-plot.reviewed.json
   story-design.json
   story-scenes.draft.json
+  story-scene-review.json
   story-scenes.reviewed.json
   chapter-assembly.json
   step-02-generate-outline.json

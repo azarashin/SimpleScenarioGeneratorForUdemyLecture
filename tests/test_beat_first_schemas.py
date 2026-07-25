@@ -344,6 +344,7 @@ def test_story_design_rejects_scene_or_chapter_structure(
         ("story-beats.schema.json", "story-beats.reviewed.json"),
         ("story-plot.schema.json", "story-plot.reviewed.json"),
         ("story-design.schema.json", "story-design.json"),
+        ("story-scenes.schema.json", "story-scenes.reviewed.json"),
     ],
 )
 def test_golden_examples_match_schema(
