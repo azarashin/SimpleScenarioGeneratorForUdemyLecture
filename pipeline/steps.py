@@ -12,6 +12,10 @@ from jsonschema import Draft202012Validator
 
 from .asset_manager import CharacterAssetResolver
 from .artifact_loader import PipelineArtifactLoader
+from .beat_first_state_validation import (
+    validate_final_beat_first_state,
+    validate_subsection_state_realization,
+)
 from .character_image_prompt import CharacterImagePromptBuilder, EXPRESSION_CONCEPTS
 from .consistency import PipelineConsistencyChecker
 from .errors import ScenarioGenerationFallbackError
@@ -1526,6 +1530,8 @@ class GenerateSectionsStep(Step):
                         quality_config.min_dialogue_blocks,
                         quality_config.max_dialogue_blocks,
                         quality_config.require_event_mentions,
+                        previous_state,
+                        "scenario_outline_traceability" in context.shared_data,
                     )
                     if checkpoint is not None:
                         generated_section, state_after = checkpoint
@@ -1555,6 +1561,12 @@ class GenerateSectionsStep(Step):
                             }
                         )
                         generation_prompt = rendered_prompt.text
+                        if "scenario_outline_traceability" in context.shared_data:
+                            generation_prompt += (
+                                "\n\nBEAT_FIRST_STATE_CONTRACT\n"
+                                "The structured beat-first state realization rules above "
+                                "are mandatory."
+                            )
                         if retry_feedback:
                             generation_prompt += self._prompt_revision(retry_feedback)
                         response = context.text_generation_provider.generate_json(
@@ -1604,6 +1616,11 @@ class GenerateSectionsStep(Step):
                             previous_state=previous_state,
                             target_section=target_section,
                         )
+                        if "scenario_outline_traceability" in context.shared_data:
+                            validate_subsection_state_realization(
+                                subsection=subsection,
+                                generated_section=generated_section,
+                            )
                         repair_input_tokens = 0
                         repair_output_tokens = 0
                         try:
@@ -1711,6 +1728,14 @@ class GenerateSectionsStep(Step):
                                         previous_state=previous_state,
                                         target_section=target_section,
                                     )
+                                    if (
+                                        "scenario_outline_traceability"
+                                        in context.shared_data
+                                    ):
+                                        validate_subsection_state_realization(
+                                            subsection=subsection,
+                                            generated_section=repaired_section,
+                                        )
                                     quality_checker.check_section(
                                         generated_section=repaired_section,
                                         outline_section=target_section,
@@ -1833,6 +1858,13 @@ class GenerateSectionsStep(Step):
             self._validate_traceability_completion(
                 context.shared_data["scenario_outline_traceability"],
                 sections_out,
+            )
+            validate_final_beat_first_state(
+                outline=outline,
+                traceability=context.shared_data[
+                    "scenario_outline_traceability"
+                ],
+                final_state=previous_state,
             )
         prompt = rendered_prompts[0]
 
@@ -2042,6 +2074,8 @@ class GenerateSectionsStep(Step):
         min_dialogue_blocks: int,
         max_dialogue_blocks: int,
         require_event_mentions: bool,
+        previous_state: dict[str, Any],
+        enforce_planned_state: bool,
     ) -> tuple[dict[str, Any], dict[str, Any]] | None:
         if not path.exists():
             return None
@@ -2074,6 +2108,12 @@ class GenerateSectionsStep(Step):
                 max_dialogue_blocks=max_dialogue_blocks,
                 require_event_mentions=require_event_mentions,
             )
+            if enforce_planned_state:
+                subsection = target_section["subsections"][0]
+                validate_subsection_state_realization(
+                    subsection=subsection,
+                    generated_section=section,
+                )
             validate_scenario_state(
                 state_after,
                 expected_character_ids=valid_character_ids,
@@ -2088,6 +2128,17 @@ class GenerateSectionsStep(Step):
             ) if "-subsection-" in Path(path).stem else 1
             if state_after["current_subsection"] != expected_subsection:
                 raise ValueError("Checkpoint state does not match its generated subsection")
+            recomputed_state = advance_scenario_state(
+                previous_state,
+                chapter_no=chapter["chapter_no"],
+                subsection_no=expected_subsection,
+                outline_section=target_section,
+                generated_section=section,
+            )
+            if state_after != recomputed_state:
+                raise ValueError(
+                    "Checkpoint state_after cannot be reproduced from the prior state"
+                )
         except (KeyError, TypeError, ValueError):
             return None
         return section, state_after

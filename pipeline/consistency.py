@@ -9,6 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ConsistencyCheckError
+from .beat_first_state_validation import (
+    BeatFirstStateValidationError,
+    validate_section_state_realization,
+)
 from .scenario_quality import ScenarioBodyQualityChecker
 
 
@@ -941,6 +945,14 @@ class PipelineConsistencyChecker:
                     * subsection_multiplier,
                     require_event_mentions=body_config["require_event_mentions"],
                 )
+            if "scenario_outline_traceability" in data:
+                try:
+                    validate_section_state_realization(
+                        outline_section=outline_section,
+                        generated_section=section,
+                    )
+                except BeatFirstStateValidationError as exc:
+                    self._fail(str(exc))
 
     def _check_dialogue_expression_tags(self, data: dict[str, Any]) -> None:
         profiles = self._unique_by_id(data["character_profiles"], "character_profiles")

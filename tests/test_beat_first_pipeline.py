@@ -174,6 +174,42 @@ def test_section_generation_rejects_missing_traced_event() -> None:
         )
 
 
+def test_beat_first_resume_rejects_tampered_checkpoint_state(
+    make_context,
+    base_config,
+) -> None:
+    base_config.beat_first_outline.enabled = True
+    steps = build_minimal_steps(include_beat_first_outline=True)
+    first_context, _trace = make_context("beat-first-tampered-state")
+    StepExecutionEngine(steps).run(first_context)
+    checkpoint_path = (
+        Path(first_context.artifacts_dir)
+        / "sections"
+        / "chapter-001-section-001.json"
+    )
+    checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    checkpoint["state_after"]["recent_context"] = "tampered state"
+    checkpoint_path.write_text(
+        json.dumps(checkpoint, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    resumed_context, resumed_trace = make_context("beat-first-tampered-state")
+    StepExecutionEngine(steps).run(
+        resumed_context,
+        ExecutionOptions(from_step="step-04-generate-sections"),
+    )
+
+    repaired = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    assert repaired["state_after"]["recent_context"] != "tampered state"
+    assert any(
+        event["event"] == "subsection_generation_started"
+        and event["chapter_no"] == 1
+        and event["section_no"] == 1
+        for event in resumed_trace.events
+    )
+
+
 def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
     make_context,
 ) -> None:
