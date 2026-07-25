@@ -79,6 +79,7 @@
         "beat-cash-deadline",
         "beat-unsecured-loan-refused",
         "beat-collateral-offer",
+        "beat-partner-opposition",
         "beat-collateral-signed",
         "beat-expansion-budget-approved",
         "beat-event-fails",

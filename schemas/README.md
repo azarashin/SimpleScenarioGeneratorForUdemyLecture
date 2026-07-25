@@ -67,3 +67,10 @@ story-requirements
 - `story-design.json`
 
 これらは同一作品の連続した中間成果物であり、`tests/test_beat_first_schemas.py` でスキーマ適合と基本的な相互参照を検証します。
+
+成果物間の正式な意味検証は `pipeline.beat_first_validation` が担当します。
+
+- `collect_beat_first_validation_issues(...)`: 全問題を構造化された一覧として返す
+- `validate_beat_first_artifacts(...)`: 問題がある場合に `BeatFirstValidationError` を送出する
+
+検証問題はエラーコード、成果物名、JSONパス、対象ID、メッセージを保持します。これにより、パイプラインの停止判定だけでなく、将来の局所再生成や修正プロンプトにも同じ検証結果を利用できます。

@@ -8,6 +8,8 @@ import pytest
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
+from pipeline.beat_first_validation import validate_beat_first_artifacts
+
 
 SCHEMAS_DIR = Path(__file__).resolve().parent.parent / "schemas"
 GOLDEN_EXAMPLES_DIR = (
@@ -357,68 +359,9 @@ def test_golden_examples_have_consistent_references() -> None:
     plot = _golden_example("story-plot.reviewed.json")
     design = _golden_example("story-design.json")
 
-    requirement_items = requirements["requirements"]
-    beat_items = beats["beats"]
-    requirement_ids = {
-        item["requirement_id"] for item in requirement_items  # type: ignore[union-attr]
-    }
-    beat_ids_in_order = [
-        item["beat_id"] for item in beat_items  # type: ignore[union-attr]
-    ]
-    beat_ids = set(beat_ids_in_order)
-    thread_ids = {
-        item["thread_id"] for item in plot["plot_threads"]  # type: ignore[index]
-    }
-
-    assert len(requirement_ids) == len(requirement_items)  # type: ignore[arg-type]
-    assert len(beat_ids) == len(beat_ids_in_order)
-    assert len(thread_ids) == len(plot["plot_threads"])  # type: ignore[arg-type,index]
-
-    for beat in beat_items:  # type: ignore[union-attr]
-        assert set(beat["requirement_ids"]) <= requirement_ids
-        assert set(beat["affected_plot_thread_ids"]) <= thread_ids
-
-    assert set(plot["main_beat_ids"]) == beat_ids  # type: ignore[arg-type]
-    assert plot["climax_beat_id"] in beat_ids
-
-    for link in plot["causal_links"]:  # type: ignore[union-attr]
-        assert link["cause_beat_id"] in beat_ids
-        assert link["effect_beat_id"] in beat_ids
-        assert link["cause_beat_id"] != link["effect_beat_id"]
-
-    for thread in plot["plot_threads"]:  # type: ignore[union-attr]
-        assert set(thread["beat_ids"]) <= beat_ids
-
-    coverage = {
-        item["requirement_id"]: item
-        for item in plot["requirement_coverage"]  # type: ignore[union-attr]
-    }
-    assert set(coverage) == requirement_ids
-    for item in coverage.values():
-        assert set(item["satisfied_by_beat_ids"]) <= beat_ids
-        assert item["status"] == "satisfied"
-
-    assert design["plot_id"] == plot["plot_id"]
-    assert design["central_question"] == plot["central_question"]
-    assert design["initial_state"] == plot["initial_state"]
-    assert design["final_state"] == plot["final_state"]
-
-    ordered_index = {
-        beat_id: index for index, beat_id in enumerate(beat_ids_in_order)
-    }
-    for foreshadow in design["foreshadowing"]:  # type: ignore[union-attr]
-        plant = foreshadow["plant_beat_id"]
-        payoff = foreshadow["payoff_beat_id"]
-        assert plant in beat_ids
-        assert payoff in beat_ids
-        assert ordered_index[plant] < ordered_index[payoff]
-
-    for reveal in design["information_reveals"]:  # type: ignore[union-attr]
-        assert reveal["revealed_in_beat_id"] in beat_ids
-
-    for constraint in design["continuity_constraints"]:  # type: ignore[union-attr]
-        established_by = constraint["established_by_beat_id"]
-        assert established_by is None or established_by in beat_ids
-
-    for assembly in design["scene_assembly_requirements"]:  # type: ignore[union-attr]
-        assert set(assembly["beat_ids"]) <= beat_ids
+    validate_beat_first_artifacts(
+        requirements=requirements,
+        beats=beats,
+        plot=plot,
+        design=design,
+    )
