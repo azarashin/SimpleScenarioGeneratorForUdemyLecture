@@ -1,0 +1,188 @@
+{
+  "plot_id": "plot-collateral-main",
+  "central_question": "高瀬は代表作を守りながら会社と社員を救えるのか。",
+  "initial_state": "会社は資金難にあるが、高瀬は次回作の売上で会社と代表作の両方を守れると考え、水野との共同判断も維持されている。",
+  "final_state": "会社と雇用は当面維持され、高瀬と水野は共同判断を回復するが、代表作の続編権と商品化許諾権を失う。",
+  "main_beat_ids": [
+    "beat-cash-deadline",
+    "beat-unsecured-loan-refused",
+    "beat-collateral-offer",
+    "beat-partner-opposition",
+    "beat-collateral-signed",
+    "beat-expansion-budget-approved",
+    "beat-event-fails",
+    "beat-enforcement-notice",
+    "beat-founders-share-control",
+    "beat-rights-transfer-agreed"
+  ],
+  "causal_links": [
+    {
+      "cause_beat_id": "beat-cash-deadline",
+      "effect_beat_id": "beat-unsecured-loan-refused",
+      "relation": "therefore",
+      "description": "四週間後の資金枯渇が確定したため、高瀬は銀行へ緊急融資を申し込む。"
+    },
+    {
+      "cause_beat_id": "beat-unsecured-loan-refused",
+      "effect_beat_id": "beat-collateral-offer",
+      "relation": "but",
+      "description": "通常融資は拒否されるが、銀行は知財担保なら交渉を継続できると提示する。"
+    },
+    {
+      "cause_beat_id": "beat-collateral-offer",
+      "effect_beat_id": "beat-partner-opposition",
+      "relation": "therefore",
+      "description": "会社を救う手段が作品の権利を危険にさらすため、水野が契約へ反対する。"
+    },
+    {
+      "cause_beat_id": "beat-partner-opposition",
+      "effect_beat_id": "beat-collateral-signed",
+      "relation": "but",
+      "description": "水野は反対するが、給与支払期限を優先した高瀬は単独で契約する。"
+    },
+    {
+      "cause_beat_id": "beat-collateral-signed",
+      "effect_beat_id": "beat-expansion-budget-approved",
+      "relation": "therefore",
+      "description": "融資金を得た一方で返済期限が生まれたため、高瀬は短期間で大きな売上を作る投資を選ぶ。"
+    },
+    {
+      "cause_beat_id": "beat-expansion-budget-approved",
+      "effect_beat_id": "beat-event-fails",
+      "relation": "therefore",
+      "description": "融資金を大型イベントへ集中し開発を急がせた結果、不安定な試作版のまま開場して失敗する。"
+    },
+    {
+      "cause_beat_id": "beat-event-fails",
+      "effect_beat_id": "beat-enforcement-notice",
+      "relation": "therefore",
+      "description": "イベント失敗で返済原資と残存資金を失ったため、銀行が担保権実行の手続を開始する。"
+    },
+    {
+      "cause_beat_id": "beat-enforcement-notice",
+      "effect_beat_id": "beat-founders-share-control",
+      "relation": "therefore",
+      "description": "七日間の期限が設定されたため、高瀬は隠していた情報を開示して水野との共同判断を求める。"
+    },
+    {
+      "cause_beat_id": "beat-founders-share-control",
+      "effect_beat_id": "beat-rights-transfer-agreed",
+      "relation": "therefore",
+      "description": "高瀬と水野が情報と決定権を再共有したため、失う権利の範囲を共同で選び銀行と合意する。"
+    }
+  ],
+  "plot_threads": [
+    {
+      "thread_id": "thread-company-survival",
+      "question": "資金難の会社と社員の雇用を守れるか。",
+      "beat_ids": [
+        "beat-cash-deadline",
+        "beat-unsecured-loan-refused",
+        "beat-collateral-offer",
+        "beat-collateral-signed",
+        "beat-expansion-budget-approved",
+        "beat-event-fails",
+        "beat-enforcement-notice",
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "status": "resolved",
+      "resolution": "代表作の一部権利を移転することで、会社の即時清算を避け社員の雇用を当面維持する。"
+    },
+    {
+      "thread_id": "thread-ip-ownership",
+      "question": "代表作の知的財産を会社の管理下に維持できるか。",
+      "beat_ids": [
+        "beat-unsecured-loan-refused",
+        "beat-collateral-offer",
+        "beat-partner-opposition",
+        "beat-collateral-signed",
+        "beat-event-fails",
+        "beat-enforcement-notice",
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "status": "resolved",
+      "resolution": "会社存続と引き換えに、続編制作権と商品化許諾権を銀行指定会社へ移転する。"
+    },
+    {
+      "thread_id": "thread-founder-trust",
+      "question": "高瀬と水野は重大な経営判断を再び共同で行えるか。",
+      "beat_ids": [
+        "beat-partner-opposition",
+        "beat-collateral-signed",
+        "beat-expansion-budget-approved",
+        "beat-enforcement-notice",
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "status": "resolved",
+      "resolution": "高瀬が全情報を開示し、二人が権利移転の範囲を共同で決めることで共同判断を回復する。"
+    }
+  ],
+  "climax_beat_id": "beat-rights-transfer-agreed",
+  "requirement_coverage": [
+    {
+      "requirement_id": "req-cash-crisis",
+      "satisfied_by_beat_ids": [
+        "beat-cash-deadline"
+      ],
+      "status": "satisfied",
+      "explanation": "給与、外注費、入金予定を照合し、四週間後の資金枯渇を実際の場面で確定する。"
+    },
+    {
+      "requirement_id": "req-ip-collateral",
+      "satisfied_by_beat_ids": [
+        "beat-collateral-offer",
+        "beat-collateral-signed"
+      ],
+      "status": "satisfied",
+      "explanation": "銀行による条件提示と高瀬による署名を別の状態変化として描く。"
+    },
+    {
+      "requirement_id": "req-partner-conflict",
+      "satisfied_by_beat_ids": [
+        "beat-partner-opposition",
+        "beat-collateral-signed"
+      ],
+      "status": "satisfied",
+      "explanation": "水野の反対と高瀬の無断署名によって信頼関係を実際に悪化させる。"
+    },
+    {
+      "requirement_id": "req-collateral-consequence",
+      "satisfied_by_beat_ids": [
+        "beat-enforcement-notice",
+        "beat-rights-transfer-agreed"
+      ],
+      "status": "satisfied",
+      "explanation": "担保権実行通知と権利移転への共同署名によって、契約の結果を現実化する。"
+    },
+    {
+      "requirement_id": "req-earned-reconciliation",
+      "satisfied_by_beat_ids": [
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "status": "satisfied",
+      "explanation": "全情報の開示、決定権の共有、共同署名によって関係改善を示す。"
+    },
+    {
+      "requirement_id": "req-no-windfall",
+      "satisfied_by_beat_ids": [],
+      "status": "satisfied",
+      "explanation": "資金問題は偶然の収入で解決せず、代表作の権利移転という代償を伴う選択で処理する。"
+    },
+    {
+      "requirement_id": "req-no-offscreen-contract",
+      "satisfied_by_beat_ids": [
+        "beat-collateral-offer",
+        "beat-collateral-signed",
+        "beat-enforcement-notice",
+        "beat-rights-transfer-agreed"
+      ],
+      "status": "satisfied",
+      "explanation": "条件提示、担保契約、実行通知、権利移転への署名をすべてビートとして描く。"
+    }
+  ],
+  "intentionally_unresolved_thread_ids": []
+}

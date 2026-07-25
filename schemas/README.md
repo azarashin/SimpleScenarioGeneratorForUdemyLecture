@@ -58,3 +58,12 @@ story-requirements
 - `story-design` は監査済みプロットを基に、テーマ、人物アーク、伏線、情報開示、連続性、シーン編成条件を確定します。章・シーンそのものは後続工程で生成します。
 
 スキーマだけでは、別成果物に記載されたIDが実在するか、因果関係が循環していないか、必須要件がすべて網羅されているかまでは検証できません。これらは中間成果物間の意味検証で扱います。
+
+実運用に近い規模のJSON構造は、`examples/beat-first/` のゴールデンサンプルを参照してください。
+
+- `story-requirements.json`
+- `story-beats.reviewed.json`
+- `story-plot.reviewed.json`
+- `story-design.json`
+
+これらは同一作品の連続した中間成果物であり、`tests/test_beat_first_schemas.py` でスキーマ適合と基本的な相互参照を検証します。
