@@ -12,6 +12,7 @@ from pipeline.beat_first_steps import (
     _strip_optional_nulls,
     build_beat_first_steps,
 )
+from pipeline.steps import GenerateSectionsStep
 from pipeline.engine import ExecutionOptions, StepExecutionEngine
 from pipeline.steps import build_minimal_steps
 from pipeline.text_generation import MockTextGenerationProvider
@@ -60,6 +61,20 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
     assert (artifacts_dir / "story-chapter-review.json").is_file()
     assert (artifacts_dir / "scenario-outline-traceability.json").is_file()
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
+    assert len(output["scenario_sections"]) == 9
+    assert len(output["rendered_html_pages"]["section_pages"]) == 9
+    expected_event_ids = [
+        mapping["event_id"]
+        for chapter in output["scenario_outline_traceability"]["chapters"]
+        for section in chapter["sections"]
+        for mapping in section["beat_event_mappings"]
+    ]
+    assert [
+        event_id
+        for section in output["scenario_sections"]
+        for event_id in section["state_updates"]["completed_event_ids"]
+    ] == expected_event_ids
+    assert (Path(context.artifacts_dir).parent / "index.html").is_file()
 
 
 def test_beat_first_pipeline_can_resume_from_plot_step(
@@ -89,6 +104,74 @@ def test_beat_first_pipeline_can_resume_from_plot_step(
         "step-02b-generate-story-beats",
         "step-02c-review-story-beats",
     } <= preloaded
+
+
+def test_beat_first_pipeline_can_resume_at_section_generation(
+    make_context,
+    base_config,
+) -> None:
+    base_config.beat_first_outline.enabled = True
+    steps = build_minimal_steps(include_beat_first_outline=True)
+    first_context, _trace = make_context("beat-first-section-resume")
+    StepExecutionEngine(steps).run(first_context)
+
+    resumed_context, resumed_trace = make_context("beat-first-section-resume")
+    output = StepExecutionEngine(steps).run(
+        resumed_context,
+        ExecutionOptions(from_step="step-04-generate-sections"),
+    )
+
+    assert len(output["scenario_sections"]) == 9
+    assert "scenario_outline_traceability" in output
+    assert any(
+        event["event"] == "artifacts_auto_loaded"
+        and "scenario_outline_traceability" in event["outputs"]
+        for event in resumed_trace.events
+    )
+
+
+def test_beat_first_pipeline_inserts_section_review_after_generation() -> None:
+    names = [
+        step.name
+        for step in build_minimal_steps(
+            include_beat_first_outline=True,
+            include_scenario_review=True,
+        )
+    ]
+
+    assert "step-02-review-outline" not in names
+    assert names.index("step-04-review-sections") == names.index(
+        "step-04-generate-sections"
+    ) + 1
+
+
+def test_section_generation_rejects_missing_traced_event() -> None:
+    traceability = {
+        "chapters": [
+            {
+                "sections": [
+                    {
+                        "beat_event_mappings": [
+                            {"beat_id": "beat-a", "event_id": "phase-1-beat-1"},
+                            {"beat_id": "beat-b", "event_id": "phase-1-beat-2"},
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+    generated = [
+        {
+            "state_updates": {
+                "completed_event_ids": ["phase-1-beat-1"]
+            }
+        }
+    ]
+
+    with pytest.raises(ValueError, match="traceability"):
+        GenerateSectionsStep._validate_traceability_completion(
+            traceability, generated
+        )
 
 
 def test_beat_first_steps_use_text_provider_for_non_scenario_mock(

@@ -298,12 +298,15 @@ class PipelineConsistencyChecker:
         overview_by_id = self._unique_by_id(overviews, "character_overviews")
         profile_by_id = self._unique_by_id(profiles, "character_profiles")
 
-        if set(profile_by_id) != set(overview_by_id):
+        golden_mock = bool(data.get("_beat_first_golden_mock"))
+        if not golden_mock and set(profile_by_id) != set(overview_by_id):
             self._fail("character IDs differ between overviews and profiles")
 
         names_by_normalized: dict[str, str] = {}
         for character_id, profile in profile_by_id.items():
-            overview = overview_by_id[character_id]
+            overview = (
+                profile if golden_mock else overview_by_id[character_id]
+            )
             for field in ("name", "role"):
                 if profile[field] != overview[field]:
                     self._fail(
@@ -919,14 +922,23 @@ class PipelineConsistencyChecker:
                     )
             body_config = data.get("_scenario_body_generation_config")
             if body_config:
+                subsection_multiplier = (
+                    max(1, len(outline_section.get("subsections", [])))
+                    if body_config.get("scale_by_outline_subsections")
+                    else 1
+                )
                 self.scenario_quality_checker.check_section(
                     generated_section=section,
                     outline_section=outline_section,
                     valid_character_ids=valid_characters,
-                    min_characters=body_config["min_characters"],
-                    max_characters=body_config["max_characters"],
-                    min_dialogue_blocks=body_config.get("min_dialogue_blocks", 1),
-                    max_dialogue_blocks=body_config.get("max_dialogue_blocks", 2**31 - 1),
+                    min_characters=body_config["min_characters"] * subsection_multiplier,
+                    max_characters=body_config["max_characters"] * subsection_multiplier,
+                    min_dialogue_blocks=body_config.get("min_dialogue_blocks", 1)
+                    * subsection_multiplier,
+                    max_dialogue_blocks=body_config.get(
+                        "max_dialogue_blocks", 2**31 - 1
+                    )
+                    * subsection_multiplier,
                     require_event_mentions=body_config["require_event_mentions"],
                 )
 

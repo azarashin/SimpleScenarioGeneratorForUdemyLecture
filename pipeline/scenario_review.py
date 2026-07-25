@@ -1528,7 +1528,14 @@ class ReviewSectionsStep(Step):
         original_section: dict[str, Any],
     ) -> str:
         body = context.config.scenario_body_generation
-        subsection_count = body.subsections_per_section
+        completed_event_ids = original_section.get("state_updates", {}).get(
+            "completed_event_ids"
+        )
+        subsection_count = (
+            max(1, len(completed_event_ids))
+            if completed_event_ids is not None
+            else body.subsections_per_section
+        )
         blocks = original_section["narrative_blocks"]
         original_characters = sum(
             not character.isspace()
@@ -1604,7 +1611,7 @@ class ReviewSectionsStep(Step):
                 f"reviewed section repeats previous block IDs: {sorted(repeated)}"
             )
         body = context.config.scenario_body_generation
-        subsection_count = body.subsections_per_section
+        subsection_count = max(1, len(outline_section.get("subsections", [])))
         ScenarioBodyQualityChecker().check_section(
             generated_section=reviewed,
             outline_section=outline_section,

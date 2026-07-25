@@ -31,9 +31,12 @@
 - `step-02j-review-story-chapters`: シーンの所属、順序、章境界、章間因果を意味監査
 - `step-02k-convert-to-scenario-outline`: 監査済み章・シーンを既存の本文生成用アウトラインへ決定的に変換
 
-このモードは本文生成へはまだ接続しません。監査済み構造を既存の
-`scenario_outline` 形式へ変換した時点で正常終了します。移行期間中は
-一シーンを一節、シーン内の各ビートを一サブセクションとして扱います。
+02kの変換後は、既存のStep 03画像生成、Step 04本文生成、Step 05会話タグ、
+Step 06 HTML出力へ接続します。`scenario_review.enabled=true`の場合は、
+Step 04直後の本文レビューも実行します。移行期間中は一シーンを一節、
+シーン内の各ビートを一サブセクションとして扱います。本文生成完了時には
+追跡表と照合し、全ビート由来イベントが順番どおり一度ずつ完了したことを
+検証します。
 
 ```text
 output/<run-id>/artifacts/story-requirements.json

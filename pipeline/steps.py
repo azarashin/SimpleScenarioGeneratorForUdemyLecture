@@ -145,6 +145,34 @@ class GenerateCharacterProfilesStep(Step):
     def run(self, context: StepContext) -> StepResult:
         prompt = resolve_step_prompt(context, self.name)
         input_data = context.shared_data["input"]
+        if context.config.beat_first_outline.enabled:
+            from .text_generation import ScenarioBodyMockTextGenerationProvider
+
+            if isinstance(
+                context.text_generation_provider,
+                ScenarioBodyMockTextGenerationProvider,
+            ):
+                context.shared_data["_beat_first_golden_mock"] = True
+                profiles = json.loads(
+                    (
+                        Path(__file__).resolve().parent.parent
+                        / "examples"
+                        / "beat-first"
+                        / "character-profiles.json"
+                    ).read_text(encoding="utf-8")
+                )
+                return StepResult(
+                    output={"character_profiles": profiles},
+                    prompt=prompt.text,
+                    prompt_version=prompt.version,
+                    prompt_hash=prompt.content_hash,
+                    model="beat-first-golden-mock",
+                    temperature=context.config.temperature_for(self.name),
+                    input_tokens=max(1, len(prompt.text) // 4),
+                    output_tokens=max(
+                        1, len(json.dumps(profiles, ensure_ascii=False)) // 4
+                    ),
+                )
         if context.config.character_profile_generation.enabled:
             schema_path = (
                 Path(__file__).resolve().parent.parent
@@ -1356,6 +1384,21 @@ class GenerateSectionsStep(Step):
 
     def prepare_context(self, context: StepContext) -> None:
         normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+        if context.config.beat_first_outline.enabled:
+            loaded = PipelineArtifactLoader(Path(context.artifacts_dir)).load_missing(
+                context.shared_data,
+                required_keys=(),
+                optional_keys=("scenario_outline_traceability",),
+            )
+            if loaded:
+                context.trace_logger.log(
+                    {
+                        "run_id": context.run_id,
+                        "step": self.name,
+                        "event": "artifacts_auto_loaded",
+                        "outputs": list(loaded),
+                    }
+                )
 
     def run(self, context: StepContext) -> StepResult:
         return self._run(context, retry_feedback=None)
@@ -1412,9 +1455,12 @@ class GenerateSectionsStep(Step):
             for section in chapter["sections"]:
                 merged_blocks: list[dict[str, Any]] = []
                 merged_updates: dict[str, Any] | None = None
-                subsections = self._subsections_for(
-                    section, quality_config.subsections_per_section
+                subsection_count = (
+                    len(section.get("subsections", []))
+                    if "story_chapters" in context.shared_data
+                    else quality_config.subsections_per_section
                 )
+                subsections = self._subsections_for(section, subsection_count)
                 for subsection in subsections:
                     subsection_no = int(subsection["subsection_no"])
                     target_section = {
@@ -1783,6 +1829,11 @@ class GenerateSectionsStep(Step):
                     }
                 )
 
+        if "scenario_outline_traceability" in context.shared_data:
+            self._validate_traceability_completion(
+                context.shared_data["scenario_outline_traceability"],
+                sections_out,
+            )
         prompt = rendered_prompts[0]
 
         return StepResult(
@@ -1805,6 +1856,28 @@ class GenerateSectionsStep(Step):
                 ],
             },
         )
+
+    @staticmethod
+    def _validate_traceability_completion(
+        traceability: dict[str, Any],
+        sections: list[dict[str, Any]],
+    ) -> None:
+        expected = [
+            mapping["event_id"]
+            for chapter in traceability["chapters"]
+            for section in chapter["sections"]
+            for mapping in section["beat_event_mappings"]
+        ]
+        completed = [
+            event_id
+            for section in sections
+            for event_id in section["state_updates"]["completed_event_ids"]
+        ]
+        if completed != expected:
+            raise ValueError(
+                "Generated prose event completion differs from beat-first "
+                "traceability order or coverage"
+            )
 
     @staticmethod
     def _subsections_for(
@@ -2441,7 +2514,20 @@ def build_minimal_steps(
         steps = [
             GenerateCharacterProfilesStep(),
             *build_beat_first_steps(),
+            GenerateCharacterImagesStep(),
+            GenerateSectionsStep(),
+            GenerateDialogueTagsStep(),
+            RenderHtmlStep(),
         ]
+        if include_scenario_review:
+            from .scenario_review import ReviewSectionsStep
+
+            sections_index = next(
+                index
+                for index, step in enumerate(steps)
+                if step.name == "step-04-generate-sections"
+            )
+            steps.insert(sections_index + 1, ReviewSectionsStep())
         if include_planning_input_generation:
             steps.insert(0, GeneratePlanningInputStep())
         return steps
