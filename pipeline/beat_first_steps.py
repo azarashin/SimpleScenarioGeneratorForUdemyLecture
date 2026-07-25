@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .beat_first_validation import validate_beat_first_artifacts
+from .beat_first_outline_conversion import convert_beat_first_outline
 from .story_scene_validation import validate_story_scenes
 from .story_chapter_validation import validate_story_chapters
 from .text_generation import ScenarioBodyMockTextGenerationProvider
@@ -524,6 +525,66 @@ class ReviewStoryChaptersStep(_BeatFirstReviewStep):
         return context.config.beat_first_outline.require_human_review
 
 
+class ConvertToScenarioOutlineStep(Step):
+    name = "step-02k-convert-to-scenario-outline"
+    schema_name = "step-02k-convert-to-scenario-outline.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_beats",
+        "story_plot",
+        "story_design",
+        "story_scenes",
+        "story_chapters",
+    )
+
+    def artifact_filename(self) -> str:
+        return "scenario-outline.json"
+
+    def artifact_payload(self, output: dict[str, Any]) -> Any:
+        return output["scenario_outline"]
+
+    def restore_artifact(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise ValueError("scenario-outline.json must contain a JSON object")
+        return {"scenario_outline": payload}
+
+    def supplementary_artifacts(self, output: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "scenario-outline-traceability.json": output[
+                "scenario_outline_traceability"
+            ]
+        }
+
+    def run(self, context: StepContext) -> StepResult:
+        outline, traceability = convert_beat_first_outline(
+            requirements=context.shared_data["story_requirements"],
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            design=context.shared_data["story_design"],
+            scenes=context.shared_data["story_scenes"],
+            chapters=context.shared_data["story_chapters"],
+        )
+        return StepResult(
+            output={
+                "scenario_outline": outline,
+                "scenario_outline_traceability": traceability,
+            },
+            model="deterministic-beat-first-outline-converter",
+            temperature=context.config.temperature_for(self.name),
+            metadata={
+                "chapter_count": len(outline["chapters"]),
+                "section_count": sum(
+                    len(chapter["sections"]) for chapter in outline["chapters"]
+                ),
+                "event_count": sum(
+                    len(section["key_events"])
+                    for chapter in outline["chapters"]
+                    for section in chapter["sections"]
+                ),
+            },
+        )
+
+
 def build_beat_first_steps() -> list[Step]:
     return [
         OrganizeStoryRequirementsStep(),
@@ -536,6 +597,7 @@ def build_beat_first_steps() -> list[Step]:
         ReviewStoryScenesStep(),
         AssembleStoryChaptersStep(),
         ReviewStoryChaptersStep(),
+        ConvertToScenarioOutlineStep(),
     ]
 
 

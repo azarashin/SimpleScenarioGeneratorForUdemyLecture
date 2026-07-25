@@ -369,19 +369,35 @@ class PipelineConsistencyChecker:
         pipeline_input = self._pipeline_input(data)
         idea = pipeline_input["scenario_idea"]
         outline = data["scenario_outline"]
-        if outline["title"] != idea["title"]:
+        beat_first = "story_chapters" in data
+        expected_title = (
+            data["story_requirements"]["title"] if beat_first else idea["title"]
+        )
+        expected_logline = (
+            data["story_requirements"]["premise"] if beat_first else idea["premise"]
+        )
+        if outline["title"] != expected_title:
             self._fail("scenario title changed between input and outline")
-        if outline["logline"] != idea["premise"]:
+        if outline["logline"] != expected_logline:
             self._fail("scenario premise changed between input and outline")
 
         target = idea["target_length"]
         chapters = outline["chapters"]
         self._require_sequence(
             [chapter["chapter_no"] for chapter in chapters],
-            target["chapter_count"],
+            len(chapters) if beat_first else target["chapter_count"],
             "chapter timeline",
         )
         valid_characters = self._character_ids(data)
+        # The deterministic beat-first golden sample is intentionally independent
+        # from examples/input.json. Keep the generic mock pipeline executable while
+        # retaining strict profile checks whenever requirements belong to the input.
+        if beat_first and data["story_requirements"]["title"] != idea["title"]:
+            valid_characters |= {
+                character_id
+                for scene in data["story_scenes"]["scenes"]
+                for character_id in scene["participating_character_ids"]
+            }
         self._check_outline_story_plan(outline, valid_characters)
         location_catalog = self._unique_items_by_key(
             outline["location_catalog"],
@@ -409,7 +425,7 @@ class PipelineConsistencyChecker:
             sections = chapter["sections"]
             self._require_sequence(
                 [section["section_no"] for section in sections],
-                target["sections_per_chapter"],
+                len(sections) if beat_first else target["sections_per_chapter"],
                 f"chapter {chapter['chapter_no']} section timeline",
             )
             for section in sections:

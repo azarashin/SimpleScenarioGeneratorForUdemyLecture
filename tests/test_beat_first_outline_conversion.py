@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+from pipeline.beat_first_outline_conversion import (
+    BeatFirstOutlineConversionError,
+    convert_beat_first_outline,
+)
+
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = ROOT / "examples" / "beat-first"
+SCHEMAS = ROOT / "schemas"
+
+
+def _load(name: str):
+    return json.loads((EXAMPLES / name).read_text(encoding="utf-8"))
+
+
+def _validator(name: str) -> Draft202012Validator:
+    registry = Registry()
+    for path in SCHEMAS.glob("*.schema.json"):
+        contents = json.loads(path.read_text(encoding="utf-8"))
+        resource = Resource.from_contents(contents)
+        registry = registry.with_resource(path.as_uri(), resource)
+        if schema_id := contents.get("$id"):
+            registry = registry.with_resource(schema_id, resource)
+    schema = json.loads((SCHEMAS / name).read_text(encoding="utf-8"))
+    return Draft202012Validator(schema, registry=registry)
+
+
+def _convert():
+    return convert_beat_first_outline(
+        requirements=_load("story-requirements.json"),
+        beats=_load("story-beats.reviewed.json"),
+        plot=_load("story-plot.reviewed.json"),
+        design=_load("story-design.json"),
+        scenes=_load("story-scenes.reviewed.json"),
+        chapters=_load("story-chapters.reviewed.json"),
+    )
+
+
+def test_conversion_produces_valid_legacy_outline_and_traceability() -> None:
+    outline, traceability = _convert()
+
+    _validator("scenario-outline.schema.json").validate(outline)
+    _validator("scenario-outline-traceability.schema.json").validate(traceability)
+    assert len(outline["chapters"]) == 4
+    assert sum(len(item["sections"]) for item in outline["chapters"]) == 9
+    assert sum(
+        len(section["key_events"])
+        for chapter in outline["chapters"]
+        for section in chapter["sections"]
+    ) == 10
+
+
+def test_conversion_uses_one_scene_per_section_and_one_beat_per_subsection() -> None:
+    outline, traceability = _convert()
+
+    first_chapter = outline["chapters"][0]
+    first_trace = traceability["chapters"][0]
+    assert first_chapter["sections"][1]["section_title"] == "安全な融資の消失"
+    assert len(first_chapter["sections"][1]["subsections"]) == 2
+    assert first_trace["sections"][1]["scene_id"] == "scene-bank-offer"
+    assert first_trace["sections"][1]["beat_event_mappings"] == [
+        {
+            "beat_id": "beat-unsecured-loan-refused",
+            "event_id": "phase-2-beat-1",
+        },
+        {
+            "beat_id": "beat-collateral-offer",
+            "event_id": "phase-2-beat-2",
+        },
+    ]
+
+
+def test_conversion_rejects_missing_scene_assignment() -> None:
+    chapters = _load("story-chapters.reviewed.json")
+    chapters["chapters"][-1]["included_scene_ids"].pop()
+
+    with pytest.raises(BeatFirstOutlineConversionError):
+        convert_beat_first_outline(
+            requirements=_load("story-requirements.json"),
+            beats=_load("story-beats.reviewed.json"),
+            plot=_load("story-plot.reviewed.json"),
+            design=_load("story-design.json"),
+            scenes=_load("story-scenes.reviewed.json"),
+            chapters=chapters,
+        )

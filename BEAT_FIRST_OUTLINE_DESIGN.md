@@ -832,6 +832,8 @@ artifacts/
   story-chapters.draft.json
   story-chapter-review.json
   story-chapters.reviewed.json
+  scenario-outline.json
+  scenario-outline-traceability.json
   step-02-generate-outline.json
 ```
 

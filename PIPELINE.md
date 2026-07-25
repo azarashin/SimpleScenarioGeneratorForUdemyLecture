@@ -29,8 +29,11 @@
 - `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
 - `step-02i-assemble-story-chapters`: 監査済みシーンを状態変化のまとまりで章へ編成
 - `step-02j-review-story-chapters`: シーンの所属、順序、章境界、章間因果を意味監査
+- `step-02k-convert-to-scenario-outline`: 監査済み章・シーンを既存の本文生成用アウトラインへ決定的に変換
 
-このモードはシーン集約、章編成、本文生成へまだ接続しません。次の4成果物を生成した時点で正常終了します。
+このモードは本文生成へはまだ接続しません。監査済み構造を既存の
+`scenario_outline` 形式へ変換した時点で正常終了します。移行期間中は
+一シーンを一節、シーン内の各ビートを一サブセクションとして扱います。
 
 ```text
 output/<run-id>/artifacts/story-requirements.json
@@ -47,6 +50,8 @@ output/<run-id>/artifacts/story-scenes.reviewed.json
 output/<run-id>/artifacts/story-chapters.draft.json
 output/<run-id>/artifacts/story-chapter-review.json
 output/<run-id>/artifacts/story-chapters.reviewed.json
+output/<run-id>/artifacts/scenario-outline.json
+output/<run-id>/artifacts/scenario-outline-traceability.json
 ```
 
 ローカルの決定的モックで実行する例です。

@@ -24,7 +24,7 @@ def _load_example(name: str) -> dict[str, object]:
     return json.loads((EXAMPLES_DIR / name).read_text(encoding="utf-8"))
 
 
-def test_beat_first_pipeline_saves_four_canonical_artifacts(
+def test_beat_first_pipeline_saves_canonical_artifacts(
     make_context,
     base_config,
 ) -> None:
@@ -48,6 +48,7 @@ def test_beat_first_pipeline_saves_four_canonical_artifacts(
         "story-scenes.reviewed.json": "story_scenes",
         "story-chapters.draft.json": "story_chapters_draft",
         "story-chapters.reviewed.json": "story_chapters",
+        "scenario-outline.json": "scenario_outline",
     }
     for filename, output_key in expected_files.items():
         path = artifacts_dir / filename
@@ -57,8 +58,7 @@ def test_beat_first_pipeline_saves_four_canonical_artifacts(
     assert (artifacts_dir / "story-plot-review.json").is_file()
     assert (artifacts_dir / "story-scene-review.json").is_file()
     assert (artifacts_dir / "story-chapter-review.json").is_file()
-
-    assert "scenario_outline" not in output
+    assert (artifacts_dir / "scenario-outline-traceability.json").is_file()
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
 
 

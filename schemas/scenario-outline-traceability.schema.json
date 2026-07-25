@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/scenario-outline-traceability.schema.json",
+  "title": "Scenario Outline Traceability",
+  "type": "object",
+  "required": ["plot_id", "chapters"],
+  "additionalProperties": false,
+  "properties": {
+    "plot_id": {"$ref": "story-plot.schema.json#/$defs/plotId"},
+    "chapters": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["chapter_no", "chapter_id", "sections"],
+        "additionalProperties": false,
+        "properties": {
+          "chapter_no": {"$ref": "common.schema.json#/$defs/positiveInteger"},
+          "chapter_id": {"type": "string", "pattern": "^chapter-[a-z0-9][a-z0-9-]*$"},
+          "sections": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["section_no", "scene_id", "beat_event_mappings"],
+              "additionalProperties": false,
+              "properties": {
+                "section_no": {"$ref": "common.schema.json#/$defs/positiveInteger"},
+                "scene_id": {"type": "string", "pattern": "^scene-[a-z0-9][a-z0-9-]*$"},
+                "beat_event_mappings": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["beat_id", "event_id"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "beat_id": {"$ref": "story-beats.schema.json#/$defs/beatId"},
+                      "event_id": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
