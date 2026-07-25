@@ -413,6 +413,26 @@ class ReviewStoryPlotStep(_BeatFirstReviewStep):
                 + "; ".join(details)
                 + ")."
             )
+        requirements_by_id = {
+            requirement["requirement_id"]: requirement
+            for requirement in context.shared_data["story_requirements"]["requirements"]
+        }
+        invalid_coverage: list[str] = []
+        for coverage in primary["requirement_coverage"]:
+            requirement = requirements_by_id.get(coverage["requirement_id"])
+            if requirement is None or requirement["obligation"] != "must":
+                continue
+            deferred = requirement["category"] in {"length", "structure"}
+            if coverage["status"] == "satisfied":
+                continue
+            if deferred and coverage["status"] == "not_applicable":
+                continue
+            invalid_coverage.append(coverage["requirement_id"])
+        if invalid_coverage:
+            raise ValueError(
+                "Reviewed plot leaves hard narrative requirements unsatisfied: "
+                f"{sorted(invalid_coverage)}"
+            )
 
 
 class FinalizeStoryDesignStep(_BeatFirstGenerationStep):

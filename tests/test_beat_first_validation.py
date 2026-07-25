@@ -167,6 +167,30 @@ def test_must_requirement_requires_supporting_beat(
     assert "requirement_unsatisfied" in _codes(artifacts)
 
 
+def test_structural_must_requirement_may_be_deferred_to_chapter_validation(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    artifacts["requirements"]["requirements"].append(
+        {
+            "requirement_id": "req-structure-limit",
+            "category": "structure",
+            "obligation": "must",
+            "statement": "Use at most four scenes per chapter.",
+            "source": {"kind": "input", "reference": "target_length"},
+        }
+    )
+    artifacts["plot"]["requirement_coverage"].append(
+        {
+            "requirement_id": "req-structure-limit",
+            "satisfied_by_beat_ids": [],
+            "status": "not_applicable",
+            "explanation": "Validated after scenes and chapters are assembled.",
+        }
+    )
+
+    assert "requirement_unsatisfied" not in _codes(artifacts)
+
+
 def test_plot_design_mismatch_is_reported(
     artifacts: dict[str, dict[str, Any]],
 ) -> None:

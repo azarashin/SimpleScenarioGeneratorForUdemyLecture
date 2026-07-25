@@ -5,6 +5,19 @@ from dataclasses import asdict, dataclass
 from typing import Any, Iterable
 
 
+DEFERRED_STRUCTURE_REQUIREMENT_CATEGORIES = {"length", "structure"}
+BEAT_COVERAGE_REQUIRED_CATEGORIES = {
+    "premise",
+    "theme",
+    "required_event",
+    "character",
+    "relationship",
+    "world_rule",
+    "ending_condition",
+    "plot_element",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class BeatFirstValidationIssue:
     code: str
@@ -512,16 +525,33 @@ class _BeatFirstArtifactValidator:
             requirement = requirement_by_id.get(requirement_id)
             if requirement is None:
                 continue
-            if coverage["status"] != "satisfied":
+            category = requirement["category"]
+            obligation = requirement["obligation"]
+            deferred_structure_requirement = (
+                category in DEFERRED_STRUCTURE_REQUIREMENT_CATEGORIES
+            )
+            if (
+                obligation == "must"
+                and coverage["status"] != "satisfied"
+                and not (
+                    deferred_structure_requirement
+                    and coverage["status"] == "not_applicable"
+                )
+            ):
                 self._add(
                     code="requirement_unsatisfied",
                     artifact="story-plot",
                     path=f"requirement_coverage[{index}].status",
                     entity_id=requirement_id,
-                    message="all hard requirements must be satisfied before proceeding",
+                    message=(
+                        "hard narrative requirements must be satisfied before "
+                        "proceeding; length and structure requirements may be "
+                        "deferred to scene and chapter validation"
+                    ),
                 )
             if (
-                requirement["obligation"] == "must"
+                obligation == "must"
+                and category in BEAT_COVERAGE_REQUIRED_CATEGORIES
                 and coverage["status"] == "satisfied"
                 and not coverage["satisfied_by_beat_ids"]
             ):
