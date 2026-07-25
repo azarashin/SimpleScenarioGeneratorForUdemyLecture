@@ -31,7 +31,7 @@ from .section_prompt import ScenarioSectionPromptBuilder
 from .html_templates import render_chapter_page, render_index_page, render_section_page
 from .html_output import HtmlOutputWriter
 from .html_validation import HtmlOutputValidator
-from .input_normalization import normalize_story_rules
+from .input_normalization import normalize_story_rules, validate_structure_settings
 from .types import Step, StepContext, StepResult
 
 
@@ -52,6 +52,13 @@ class GeneratePlanningInputStep(Step):
         rough_idea = str(context.shared_data["rough_idea"]).strip()
         if not rough_idea:
             raise ValueError("The free-form scenario idea must not be empty.")
+        structure_instruction = (
+            "Use optional preferred_chapter_count, max_chapter_count, "
+            "max_scenes_per_chapter, and target_total_length. Do not invent fixed "
+            "chapter_count or sections_per_chapter."
+            if context.config.beat_first_outline.enabled
+            else "Generate fixed chapter_count and sections_per_chapter."
+        )
         generation_prompt = (
             "Convert the following free-form scenario idea into a concrete planning input "
             "for a scenario generation pipeline. Preserve explicit user intent and fill only "
@@ -68,6 +75,8 @@ class GeneratePlanningInputStep(Step):
             "continuity, character identity, chronology, or presentation; otherwise return an "
             "empty array. Do not put per-section treatment assignments in story_rules. "
             "the schema.\n\n"
+            "STRUCTURE MODE\n"
+            f"{structure_instruction}\n\n"
             "FREE-FORM IDEA\n"
             f"{rough_idea}\n\n"
             "OUTPUT JSON SCHEMA\n"
@@ -91,6 +100,11 @@ class GeneratePlanningInputStep(Step):
                 f"AI planning input schema validation failed at {location}: "
                 f"{error.message}"
             )
+        normalize_story_rules(response.data["scenario_idea"])
+        validate_structure_settings(
+            response.data["scenario_idea"],
+            beat_first_enabled=context.config.beat_first_outline.enabled,
+        )
         character_ids = [
             item["character_id"] for item in response.data["character_overviews"]
         ]
@@ -349,6 +363,10 @@ class GenerateOutlineStep(Step):
 
     def prepare_context(self, context: StepContext) -> None:
         normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+        validate_structure_settings(
+            context.shared_data["input"]["scenario_idea"],
+            beat_first_enabled=False,
+        )
 
     def run(self, context: StepContext) -> StepResult:
         prompt = resolve_step_prompt(context, self.name)

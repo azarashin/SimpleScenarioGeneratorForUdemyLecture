@@ -165,7 +165,9 @@ Review artifact: output/<run-id>/artifacts/step-00-generate-planning-input.json
 ```
 
 成果物内の`input.scenario_idea`と`input.character_overviews`を確認し、必要なら直接編集します。
-企画については題名、テーマ、前提、必須・禁止要素、章数、節数を確認してください。人物については
+企画については題名、テーマ、前提、必須・禁止要素、構成条件を確認してください。固定構造では
+章数と各章の節数、ビート先行では希望章数・章数上限・一章のシーン数上限・希望総文字数を扱います。
+人物については
 人数と役割だけでなく、外見、背景、性格、価値観、長所・短所、成長軸、話し方、人物関係、感情範囲、
 表情ルールまで生成されるため、それぞれが企画意図に合っているか確認してください。
 承認後は、元の自由形式ファイルと同じrun IDを指定してStep 01から再開します。
@@ -192,6 +194,38 @@ python run_pipeline.py `
   }
 }
 ```
+
+### 構成設定
+
+従来の固定章節方式では、次の指定が引き続き必須です。
+
+```json
+{
+  "target_length": {
+    "chapter_count": 4,
+    "sections_per_chapter": 3
+  }
+}
+```
+
+`beat_first_outline.enabled=true`では`target_length`自体を省略できます。構成上の
+希望や上限がある場合だけ、次の項目を指定します。
+
+```json
+{
+  "target_length": {
+    "preferred_chapter_count": 4,
+    "max_chapter_count": 6,
+    "max_scenes_per_chapter": 4,
+    "target_total_length": 30000
+  }
+}
+```
+
+`preferred_chapter_count`と`target_total_length`は達成義務ではありません。
+`max_chapter_count`と`max_scenes_per_chapter`は上限として検証されます。既存入力との
+互換性のため、ビート先行モードでも従来の二項目は受理しますが、章や節を水増しする
+割当枠としては使用しません。
 
 ### Step 01の人物設定を確認・承認する
 

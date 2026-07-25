@@ -388,7 +388,7 @@ class PipelineConsistencyChecker:
         if outline["logline"] != expected_logline:
             self._fail("scenario premise changed between input and outline")
 
-        target = idea["target_length"]
+        target = idea.get("target_length", {})
         chapters = outline["chapters"]
         self._require_sequence(
             [chapter["chapter_no"] for chapter in chapters],

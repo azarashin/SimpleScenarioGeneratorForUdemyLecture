@@ -19,6 +19,12 @@
 
 `beat_first_outline.enabled=true`の場合は、固定章節方式のStep 02以降へ進まず、人物プロフィール生成後に次の工程を実行します。
 
+このモードでは入力の`target_length`を省略できます。指定する場合は
+`preferred_chapter_count`、`max_chapter_count`、`max_scenes_per_chapter`、
+`target_total_length`を使用します。希望値は生成数の達成義務ではなく、上限値だけを
+章監査後に強制します。固定構造モードでは従来どおり`chapter_count`と
+`sections_per_chapter`が必須です。
+
 - `step-02a-organize-story-requirements`: 入力由来の物語要件を整理
 - `step-02b-generate-story-beats`: 章節番号のないビート候補を生成
 - `step-02c-review-story-beats`: ビート候補を意味監査し、統合・削除・追加・修正
@@ -84,7 +90,8 @@ python run_pipeline.py `
   --from-step step-02d-build-story-plot
 ```
 
-`require_human_review=true`の場合は、`story-design.json`の生成と全成果物間検証が成功した後に停止します。
+`require_human_review=true`の場合は、章監査と全成果物間検証が成功した後、
+02kの本文用アウトライン変換へ進む前に停止します。
 
 Step 06を単独で実行する場合、メモリ上にないStep 01〜05の生成結果は
 `artifacts/step-NN-*.json` から自動的に読み込まれます。画像マニフェストのパスは

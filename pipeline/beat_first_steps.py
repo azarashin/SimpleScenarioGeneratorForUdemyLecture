@@ -7,6 +7,10 @@ from typing import Any
 
 from .beat_first_validation import validate_beat_first_artifacts
 from .beat_first_outline_conversion import convert_beat_first_outline
+from .input_normalization import (
+    normalize_story_rules,
+    validate_structure_settings,
+)
 from .story_scene_validation import validate_story_scenes
 from .story_chapter_validation import validate_story_chapters
 from .text_generation import ScenarioBodyMockTextGenerationProvider
@@ -105,6 +109,14 @@ class OrganizeStoryRequirementsStep(_BeatFirstGenerationStep):
     mock_filename = "story-requirements.json"
     response_name = "story_requirements"
 
+    def prepare_context(self, context: StepContext) -> None:
+        scenario_idea = context.shared_data["input"]["scenario_idea"]
+        normalize_story_rules(scenario_idea)
+        validate_structure_settings(
+            scenario_idea,
+            beat_first_enabled=True,
+        )
+
     def _build_prompt(self, context: StepContext) -> str:
         return (
             "Organize explicit story requirements without inventing a plot.\n\n"
@@ -117,6 +129,9 @@ class OrganizeStoryRequirementsStep(_BeatFirstGenerationStep):
             "system defaults.\n"
             "- Separate hard requirements from preferences.\n"
             "- Record ambiguity and conflicts in open_issues.\n"
+            "- Treat preferred_chapter_count as a preference, max_chapter_count and "
+            "max_scenes_per_chapter as upper bounds, and target_total_length as a "
+            "length preference. Fixed legacy counts are not fill quotas.\n"
             "- Do not decide chapters, scenes, a climax, or an unrequested ending.\n"
             "- Return only one JSON object matching story-requirements.schema.json."
         )
@@ -475,11 +490,16 @@ class AssembleStoryChaptersStep(_BeatFirstGenerationStep):
     response_name = "story_chapters_draft"
 
     def _build_prompt(self, context: StepContext) -> str:
+        structure_settings = context.shared_data["input"]["scenario_idea"].get(
+            "target_length", {}
+        )
         return (
             "Assemble reviewed scenes into draft chapters based on dramatic stages "
             "and turning points, never equal scene counts.\n\nREVIEWED SCENES\n"
             f"{self._json(context.shared_data['story_scenes'])}\n\nPLOT\n"
             f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "STRUCTURE PREFERENCES AND UPPER BOUNDS\n"
+            f"{self._json(structure_settings)}\n\n"
             "Every scene must appear exactly once and in order. Each chapter needs "
             "a question, goal, state change, turning point, and a cause for the next "
             "chapter except the final chapter."
@@ -519,6 +539,9 @@ class ReviewStoryChaptersStep(_BeatFirstReviewStep):
             plot=context.shared_data["story_plot"],
             scenes=context.shared_data["story_scenes"],
             chapters=primary,
+            structure_settings=context.shared_data["input"]["scenario_idea"].get(
+                "target_length"
+            ),
         )
 
     def requires_review_after_success(self, context: StepContext) -> bool:

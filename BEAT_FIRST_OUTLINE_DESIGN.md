@@ -695,6 +695,12 @@
 
 最小章数や最小節数は、物語上の必須条件にはしない。外部要件として必要な場合だけ設定し、満たせない場合は水増しではなく警告を返す。
 
+初期実装では`preferred_chapter_count`、`max_chapter_count`、
+`max_scenes_per_chapter`、`target_total_length`を入力スキーマへ導入する。
+`target_length`全体を省略可能とし、希望値はプロンプト上の選好、上限値は章監査後の
+決定的制約として扱う。旧方式では`chapter_count`と`sections_per_chapter`を
+引き続き必須とし、既存入力との互換性を維持する。
+
 ### 13.2 分量見積もり
 
 ビートおよびシーン編成後に、次の情報から本文量を見積もる。

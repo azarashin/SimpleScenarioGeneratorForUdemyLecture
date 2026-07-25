@@ -28,6 +28,7 @@ def collect_story_chapter_validation_issues(
     plot: dict[str, Any],
     scenes: dict[str, Any],
     chapters: dict[str, Any],
+    structure_settings: dict[str, Any] | None = None,
 ) -> tuple[StoryChapterValidationIssue, ...]:
     issues: list[StoryChapterValidationIssue] = []
     scene_ids = [scene["scene_id"] for scene in scenes["scenes"]]
@@ -39,11 +40,34 @@ def collect_story_chapter_validation_issues(
     assigned: list[str] = []
     previous_position = -1
     chapter_items = chapters["chapters"]
+    settings = structure_settings or {}
+    max_chapters = settings.get("max_chapter_count")
+    if max_chapters is not None and len(chapter_items) > int(max_chapters):
+        issues.append(
+            StoryChapterValidationIssue(
+                "max_chapter_count_exceeded",
+                "chapters",
+                f"chapter count exceeds configured maximum {max_chapters}",
+            )
+        )
     for chapter_index, chapter in enumerate(chapter_items):
         chapter_id = chapter["chapter_id"]
         if chapter_id in chapter_ids:
             issues.append(StoryChapterValidationIssue("duplicate_chapter_id", f"chapters[{chapter_index}].chapter_id", "chapter_id is duplicated", chapter_id))
         chapter_ids.add(chapter_id)
+        max_scenes = settings.get("max_scenes_per_chapter")
+        if (
+            max_scenes is not None
+            and len(chapter["included_scene_ids"]) > int(max_scenes)
+        ):
+            issues.append(
+                StoryChapterValidationIssue(
+                    "max_scenes_per_chapter_exceeded",
+                    f"chapters[{chapter_index}].included_scene_ids",
+                    f"scene count exceeds configured maximum {max_scenes}",
+                    chapter_id,
+                )
+            )
         positions: list[int] = []
         for ref_index, scene_id in enumerate(chapter["included_scene_ids"]):
             assigned.append(scene_id)
@@ -76,10 +100,14 @@ def validate_story_chapters(
     plot: dict[str, Any],
     scenes: dict[str, Any],
     chapters: dict[str, Any],
+    structure_settings: dict[str, Any] | None = None,
 ) -> None:
     issues = list(
         collect_story_chapter_validation_issues(
-            plot=plot, scenes=scenes, chapters=chapters
+            plot=plot,
+            scenes=scenes,
+            chapters=chapters,
+            structure_settings=structure_settings,
         )
     )
     if issues:
