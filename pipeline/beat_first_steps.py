@@ -256,8 +256,19 @@ class _BeatFirstReviewStep(Step):
             output_tokens = response.output_tokens
         output = {self.primary_key: primary, self.report_key: report}
         if not report["passed"]:
+            detail = report["summary"]
+            findings = report.get("findings", [])
+            if findings:
+                first = findings[0]
+                reason = first.get("reason") or first.get("message")
+                instruction = first.get("instruction")
+                if reason:
+                    detail += f"; first finding: {reason}"
+                if instruction:
+                    detail += f"; required correction: {instruction}"
             raise ValueError(
-                f"{self.report_filename} reports unresolved semantic findings"
+                f"{self.report_filename} reports unresolved semantic findings: "
+                f"{detail}"
             )
         self._validate_review(context, primary, report)
         return StepResult(
@@ -528,7 +539,18 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             f"{json.dumps(context.shared_data['story_scenes_draft'], ensure_ascii=False, indent=2)}"
             "\n\nDetect missing state change, repeated conclusions or warnings, "
             "offscreen key events, unjustified participants, missing consequences, "
-            "deletable scenes, unnecessary splits, and overloaded conflicts."
+            "deletable scenes, unnecessary splits, and overloaded conflicts.\n\n"
+            "Rules:\n"
+            "- Apply every blocking correction to the returned story_scenes; do not "
+            "only describe corrections in findings.\n"
+            "- Findings document changes already applied to the returned scenes. "
+            "Warnings are non-blocking diversity observations.\n"
+            "- Set passed=true when the returned revised scenes have no unresolved "
+            "blocking issue, even when the original draft required corrections.\n"
+            "- Set passed=false only when a blocking issue cannot be corrected in "
+            "story_scenes, and explain that remaining issue in the first finding.\n"
+            "- Assign every beat exactly once, preserve plot order, and reference "
+            "only existing beat and character IDs."
         )
 
     def _validate_review(

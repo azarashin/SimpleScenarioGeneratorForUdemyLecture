@@ -8,6 +8,7 @@ import pytest
 from pipeline.beat_first_steps import (
     ReviewStoryBeatsStep,
     ReviewStoryPlotStep,
+    ReviewStoryScenesStep,
     _dereference_schema,
     _load_dereferenced_schema,
     _strict_api_schema,
@@ -353,3 +354,17 @@ def test_beat_review_rejects_unresolved_findings(make_context) -> None:
 
     with pytest.raises(ValueError, match="unresolved semantic findings"):
         ReviewStoryBeatsStep().run(context)
+
+
+def test_scene_review_prompt_requires_corrections_before_passing(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-review-prompt")
+    context.shared_data["story_scenes_draft"] = _load_example(
+        "story-scenes.reviewed.json"
+    )
+
+    prompt = ReviewStoryScenesStep()._build_prompt(context)
+
+    assert "Apply every blocking correction" in prompt
+    assert "Set passed=true when the returned revised scenes" in prompt
