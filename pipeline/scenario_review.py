@@ -1699,6 +1699,16 @@ class ReviewSectionsStep(Step):
         restored["state_updates"]["completed_event_ids"] = [
             event["event_id"] for event in outline_section["key_events"]
         ]
+        subsections = outline_section.get("subsections", [])
+        if subsections:
+            required_summary = subsections[-1]["planned_state_updates"][
+                "resulting_state_summary"
+            ]
+            reviewed_summary = restored["state_updates"]["continuity_summary"]
+            if required_summary not in reviewed_summary:
+                restored["state_updates"]["continuity_summary"] = (
+                    f"{reviewed_summary} {required_summary}".strip()
+                )
         return restored
 
     def requires_review_after_success(self, context: StepContext) -> bool:

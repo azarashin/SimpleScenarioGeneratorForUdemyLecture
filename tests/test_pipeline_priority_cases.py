@@ -1176,7 +1176,8 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
                 "phase-1-beat-1",
                 "phase-1-beat-2",
                 "phase-1-beat-3",
-            ]
+            ],
+            "continuity_summary": "Reviewer summary.",
         },
     }
     outline = {
@@ -1184,7 +1185,14 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
             {"event_id": "phase-2-beat-1"},
             {"event_id": "phase-2-beat-2"},
             {"event_id": "phase-2-beat-3"},
-        ]
+        ],
+        "subsections": [
+            {
+                "planned_state_updates": {
+                    "resulting_state_summary": "Required final state."
+                }
+            }
+        ],
     }
 
     restored = ReviewSectionsStep._restore_section_contract(
@@ -1199,6 +1207,9 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
         "phase-2-beat-2",
         "phase-2-beat-3",
     ]
+    assert restored["state_updates"]["continuity_summary"] == (
+        "Reviewer summary. Required final state."
+    )
 
 
 def test_outline_review_aligns_thread_lifecycle_to_ledger_events() -> None:
