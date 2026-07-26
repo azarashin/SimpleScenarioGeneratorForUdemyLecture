@@ -4,6 +4,7 @@ import pytest
 
 from pipeline.errors import ConsistencyCheckError
 from pipeline.scenario_quality import ScenarioBodyQualityChecker
+from pipeline.steps import GenerateSectionsStep
 
 
 def _outline_section() -> dict:
@@ -101,6 +102,16 @@ def _check(generated: dict) -> None:
 
 def test_structural_budget_accepts_realized_counts_and_ratios() -> None:
     _check(_generated_section())
+
+
+def test_section_generation_repairs_persisted_unresolved_budget() -> None:
+    subsection = _outline_section()["subsections"][0]
+    subsection["structural_budget"]["unresolved_elements_required"] = 2
+    subsection["planned_state_updates"] = {"opened_thread_ids": []}
+
+    GenerateSectionsStep._reconcile_unresolved_element_budget(subsection)
+
+    assert subsection["structural_budget"]["unresolved_elements_required"] == 0
 
 
 def test_structural_budget_rejects_missing_major_decision() -> None:

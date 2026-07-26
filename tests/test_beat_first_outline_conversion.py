@@ -151,6 +151,27 @@ def test_conversion_maps_one_beat_across_multiple_scene_events() -> None:
         ["execution"],
     ]
     assert len({item["event_id"] for item in mappings}) == 2
+    realized_subsections = [
+        subsection
+        for chapter in outline["chapters"]
+        for section in chapter["sections"]
+        for subsection in section["subsections"]
+        if subsection["key_events"][0]["event_id"]
+        in {mapping["event_id"] for mapping in mappings}
+    ]
+    assert [
+        subsection["structural_budget"]["unresolved_elements_required"]
+        for subsection in realized_subsections
+    ] == [
+        len(subsection["planned_state_updates"]["opened_thread_ids"])
+        for subsection in realized_subsections
+    ]
+    assert (
+        realized_subsections[-1]["structural_budget"][
+            "unresolved_elements_required"
+        ]
+        == 0
+    )
     _validator("scenario-outline.schema.json").validate(outline)
     _validator("scenario-outline-traceability.schema.json").validate(
         traceability

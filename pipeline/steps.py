@@ -1501,6 +1501,7 @@ class GenerateSectionsStep(Step):
                 )
                 subsections = self._subsections_for(section, subsection_count)
                 for subsection in subsections:
+                    self._reconcile_unresolved_element_budget(subsection)
                     subsection_no = int(subsection["subsection_no"])
                     target_section = {
                         "section_no": section["section_no"],
@@ -1971,6 +1972,22 @@ class GenerateSectionsStep(Step):
             raise ValueError(
                 "Generated prose event completion differs from beat-first "
                 "traceability order or coverage"
+            )
+
+    @staticmethod
+    def _reconcile_unresolved_element_budget(
+        subsection: dict[str, Any],
+    ) -> None:
+        """Derive the unresolved-element budget from this realization's plan.
+
+        This also repairs outlines persisted before multi-scene beat budgets were
+        scoped to the first realization.
+        """
+        budget = subsection.get("structural_budget")
+        planned = subsection.get("planned_state_updates")
+        if budget is not None and planned is not None:
+            budget["unresolved_elements_required"] = len(
+                planned.get("opened_thread_ids", [])
             )
 
     @staticmethod

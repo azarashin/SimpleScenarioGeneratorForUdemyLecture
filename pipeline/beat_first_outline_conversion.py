@@ -161,6 +161,11 @@ def convert_beat_first_outline(
                     if is_final_realization and beat.get("relationship_change")
                     else []
                 )
+                opened_thread_ids = (
+                    thread_open.get(beat_id, [])
+                    if event["event_id"] == first_event_id_by_beat[beat_id]
+                    else []
+                )
                 subsections.append(
                     {
                         "subsection_no": beat_index,
@@ -194,12 +199,7 @@ def convert_beat_first_outline(
                             "known_information": known_information,
                             "relationship_changes": relationship_changes,
                             "introduced_entities": [],
-                            "opened_thread_ids": (
-                                thread_open.get(beat_id, [])
-                                if event["event_id"]
-                                == first_event_id_by_beat[beat_id]
-                                else []
-                            ),
+                            "opened_thread_ids": opened_thread_ids,
                             "resolved_thread_ids": (
                                 thread_resolve.get(beat_id, [])
                                 if is_final_realization
@@ -241,7 +241,7 @@ def convert_beat_first_outline(
                                 )
                             ),
                             "unresolved_elements_required": len(
-                                thread_open.get(beat_id, [])
+                                opened_thread_ids
                             ),
                         },
                         "must_not_repeat": [
