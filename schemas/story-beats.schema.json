@@ -33,6 +33,8 @@
       "type": "object",
       "required": [
         "beat_id",
+        "beat_level",
+        "parent_major_beat_id",
         "goal",
         "conflict",
         "state_before",
@@ -47,6 +49,23 @@
       "properties": {
         "beat_id": {
           "$ref": "#/$defs/beatId"
+        },
+        "beat_level": {
+          "type": "string",
+          "enum": [
+            "major",
+            "supporting"
+          ]
+        },
+        "parent_major_beat_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/beatId"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "goal": {
           "$ref": "common.schema.json#/$defs/nonEmptyString"

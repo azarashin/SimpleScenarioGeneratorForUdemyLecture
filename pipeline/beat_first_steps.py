@@ -5,7 +5,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .beat_first_validation import validate_beat_first_artifacts
+from .beat_first_validation import (
+    validate_beat_first_artifacts,
+    validate_story_beat_hierarchy,
+)
 from .beat_first_outline_conversion import convert_beat_first_outline
 from .input_normalization import (
     normalize_story_rules,
@@ -147,6 +150,14 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
     mock_filename = "story-beats.reviewed.json"
     response_name = "story_beats_draft"
 
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        del context
+        validate_story_beat_hierarchy(artifact)
+
     def _build_prompt(self, context: StepContext) -> str:
         return (
             "Generate a draft causal list of story beats.\n\n"
@@ -156,6 +167,14 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
             f"{self._json(context.shared_data['character_profiles'])}\n\n"
             "Rules:\n"
             "- A beat is one meaningful state change, not a chapter or scene.\n"
+            "- Classify direction-changing beats as beat_level=major and causal "
+            "bridges as beat_level=supporting.\n"
+            "- A major beat must use parent_major_beat_id=null. A supporting beat "
+            "must reference exactly one existing major beat that it causally "
+            "prepares, complicates, or makes harder to avoid.\n"
+            "- Generate the major-beat spine first, then add supporting beats only "
+            "where a motivation, information, relationship, or state transition "
+            "would otherwise be missing.\n"
             "- Every beat needs a concrete goal, conflict, before state, turning "
             "action, after state, and causal handoff.\n"
             "- Do not add beats to satisfy a target count.\n"
@@ -315,7 +334,10 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
             "\n\nDetect missing state changes, repeated facts or warnings, weak turning "
             "actions, unexplained causes, offscreen key events, and removable beats. "
             "Apply every necessary merge, removal, addition, or revision in story_beats. "
-            "Preserve hard requirements and do not create chapters or scenes."
+            "Preserve hard requirements and do not create chapters or scenes. Ensure "
+            "every major beat has parent_major_beat_id=null, every supporting beat "
+            "references an existing major beat, and each supporting beat provides a "
+            "necessary causal bridge rather than a restatement or extra description."
         )
 
     def _validate_review(
@@ -324,6 +346,7 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
         primary: dict[str, Any],
         report: dict[str, Any],
     ) -> None:
+        validate_story_beat_hierarchy(primary)
         draft_ids = {
             beat["beat_id"] for beat in context.shared_data["story_beats_draft"]["beats"]
         }

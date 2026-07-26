@@ -47,6 +47,93 @@ class BeatFirstValidationError(ValueError):
         )
 
 
+def validate_story_beat_hierarchy(beats: dict[str, Any]) -> None:
+    issues = collect_story_beat_hierarchy_issues(beats)
+    if issues:
+        raise BeatFirstValidationError(issues)
+
+
+def collect_story_beat_hierarchy_issues(
+    beats: dict[str, Any],
+) -> tuple[BeatFirstValidationIssue, ...]:
+    beat_by_id: dict[str, dict[str, Any]] = {}
+    for beat in beats["beats"]:
+        beat_by_id.setdefault(beat["beat_id"], beat)
+    major_ids = {
+        beat_id
+        for beat_id, beat in beat_by_id.items()
+        if beat["beat_level"] == "major"
+    }
+    issues: list[BeatFirstValidationIssue] = []
+
+    def add(
+        code: str,
+        path: str,
+        message: str,
+        entity_id: str | None,
+    ) -> None:
+        issues.append(
+            BeatFirstValidationIssue(
+                code=code,
+                artifact="story-beats",
+                path=path,
+                message=message,
+                entity_id=entity_id,
+            )
+        )
+
+    if not major_ids:
+        add(
+            "missing_major_beat",
+            "beats",
+            "story-beats must contain at least one major beat",
+            None,
+        )
+
+    for index, beat in enumerate(beats["beats"]):
+        beat_id = beat["beat_id"]
+        parent_id = beat["parent_major_beat_id"]
+        path = f"beats[{index}].parent_major_beat_id"
+        if beat["beat_level"] == "major":
+            if parent_id is not None:
+                add(
+                    "major_beat_has_parent",
+                    path,
+                    "a major beat must not reference a parent major beat",
+                    beat_id,
+                )
+            continue
+        if parent_id is None:
+            add(
+                "supporting_beat_missing_parent",
+                path,
+                "a supporting beat must reference one major beat",
+                beat_id,
+            )
+        elif parent_id == beat_id:
+            add(
+                "supporting_beat_self_parent",
+                path,
+                "a supporting beat cannot parent itself",
+                beat_id,
+            )
+        elif parent_id not in beat_by_id:
+            add(
+                "unknown_parent_major_beat",
+                path,
+                "parent_major_beat_id references an unknown beat",
+                parent_id,
+            )
+        elif parent_id not in major_ids:
+            add(
+                "parent_beat_not_major",
+                path,
+                "parent_major_beat_id must reference a major beat",
+                parent_id,
+            )
+    return tuple(issues)
+
+
 def validate_beat_first_artifacts(
     requirements: dict[str, Any],
     beats: dict[str, Any],
@@ -119,6 +206,7 @@ class _BeatFirstArtifactValidator:
         }
 
         self._check_requirements_title()
+        self._check_beat_hierarchy()
         self._check_beat_references(
             requirement_by_id=requirement_by_id,
             beat_by_id=beat_by_id,
@@ -143,6 +231,9 @@ class _BeatFirstArtifactValidator:
             main_beat_index=main_beat_index,
         )
         return tuple(self.issues)
+
+    def _check_beat_hierarchy(self) -> None:
+        self.issues.extend(collect_story_beat_hierarchy_issues(self.beats))
 
     def _check_requirements_title(self) -> None:
         if self.beats["requirements_title"] != self.requirements["title"]:
