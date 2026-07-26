@@ -12,6 +12,7 @@ from .beat_first_validation import (
     validate_story_causal_gaps,
 )
 from .beat_first_outline_conversion import convert_beat_first_outline
+from .causal_debt_validation import validate_story_causal_debts
 from .input_normalization import (
     normalize_story_rules,
     validate_structure_settings,
@@ -612,6 +613,50 @@ class ReviewStoryPlotStep(_BeatFirstReviewStep):
             )
 
 
+class PlanCausalDebtsStep(_BeatFirstGenerationStep):
+    name = "step-02e1-plan-causal-debts"
+    schema_name = "step-02e1-plan-causal-debts.schema.json"
+    input_keys = ("story_beats", "story_plot")
+    artifact_key = "story_causal_debts"
+    artifact_schema_name = "story-causal-debts.schema.json"
+    canonical_filename = "story-causal-debts.json"
+    mock_filename = "story-causal-debts.json"
+    response_name = "story_causal_debts"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Plan delayed consequences as explicit causal debts.\n\n"
+            "REVIEWED STORY BEATS\n"
+            f"{self._json(context.shared_data['story_beats'])}\n\n"
+            "REVIEWED STORY PLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "Rules:\n"
+            "- Create at least one causal debt for every beat with a decision or "
+            "irreversible_consequence.\n"
+            "- Separate the immediate result from the delayed consequence.\n"
+            "- Reference only reviewed beat IDs for the source, earliest "
+            "manifestation, deadline, payoff, and beat-completed conditions.\n"
+            "- A payoff must not precede its earliest manifestation or exceed its "
+            "deadline.\n"
+            "- Use planned_ending_status=intentionally_open with no payoff when the "
+            "story deliberately ends before collection. Unpaid debt is not an error.\n"
+            "- Explain the intended ending effect for every debt.\n"
+            "- Do not create scenes, chapters, or prose.\n"
+            "- Return only one JSON object matching story-causal-debts.schema.json."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_story_causal_debts(
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            causal_debts=artifact,
+        )
+
+
 class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
     name = "step-02f-finalize-story-design"
     schema_name = "step-02f-finalize-story-design.schema.json"
@@ -619,6 +664,7 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
         "story_requirements",
         "story_beats",
         "story_plot",
+        "story_causal_debts",
         "character_profiles",
     )
     artifact_key = "story_design"
@@ -636,6 +682,8 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
             f"{self._json(context.shared_data['story_beats'])}\n\n"
             "REVIEWED STORY PLOT\n"
             f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "CAUSAL DEBT PLAN\n"
+            f"{self._json(context.shared_data['story_causal_debts'])}\n\n"
             "CHARACTER PROFILES\n"
             f"{self._json(context.shared_data['character_profiles'])}\n\n"
             "Rules:\n"
@@ -643,6 +691,7 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
             "- Derive theme progression, character and relationship arcs, "
             "foreshadowing, information reveals, and continuity constraints from "
             "existing beats.\n"
+            "- Preserve causal-debt manifestation and payoff timing in the design.\n"
             "- Add scene assembly requirements, but do not create scenes or chapters.\n"
             "- Reference only existing beat and character IDs.\n"
             "- Return only one JSON object matching story-design.schema.json."
@@ -664,7 +713,13 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
 class AssembleStoryScenesStep(_BeatFirstGenerationStep):
     name = "step-02g-assemble-story-scenes"
     schema_name = "step-02g-assemble-story-scenes.schema.json"
-    input_keys = ("story_beats", "story_plot", "story_design", "character_profiles")
+    input_keys = (
+        "story_beats",
+        "story_plot",
+        "story_causal_debts",
+        "story_design",
+        "character_profiles",
+    )
     artifact_key = "story_scenes_draft"
     artifact_schema_name = "story-scenes.schema.json"
     canonical_filename = "story-scenes.draft.json"
@@ -677,13 +732,16 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             f"{self._json(context.shared_data['story_beats'])}\n\nPLOT\n"
             f"{self._json(context.shared_data['story_plot'])}\n\nSTORY DESIGN\n"
             f"{self._json(context.shared_data['story_design'])}\n\n"
+            "CAUSAL DEBT PLAN\n"
+            f"{self._json(context.shared_data['story_causal_debts'])}\n\n"
             "Combine beat functions when time, place, goal, and conflict remain "
             "continuous. Split a beat across scenes when its signal, recognition, "
             "conflict, choice, execution, or immediate result needs a distinct "
             "dramatic setting. Populate beat_realizations so included_beat_ids match "
             "their beat IDs in order. Realize every declared beat scene function "
             "exactly once across all scenes; a beat may appear in multiple consecutive "
-            "scenes. Preserve plot order and do not create chapters."
+            "scenes. Preserve plot order and keep every causal-debt manifestation and "
+            "payoff within its planned schedule. Do not create chapters."
         )
 
 
@@ -691,7 +749,7 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
     name = "step-02h-review-story-scenes"
     schema_name = "step-02h-review-story-scenes.schema.json"
     input_keys = (
-        "story_beats", "story_plot", "story_design",
+        "story_beats", "story_plot", "story_causal_debts", "story_design",
         "story_scenes_draft", "character_profiles",
     )
     primary_key = "story_scenes"
@@ -707,6 +765,8 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             "Audit and revise draft scenes. Return a review report and complete "
             "reviewed scenes.\n\nDRAFT SCENES\n"
             f"{json.dumps(context.shared_data['story_scenes_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nCAUSAL DEBT PLAN\n"
+            f"{json.dumps(context.shared_data['story_causal_debts'], ensure_ascii=False, indent=2)}"
             "\n\nDetect missing state change, repeated conclusions or warnings, "
             "offscreen key events, unjustified participants, missing consequences, "
             "deletable scenes, unnecessary splits, and overloaded conflicts.\n\n"
@@ -882,6 +942,7 @@ def build_beat_first_steps() -> list[Step]:
         ReviewStoryBeatsStep(),
         BuildStoryPlotStep(),
         ReviewStoryPlotStep(),
+        PlanCausalDebtsStep(),
         FinalizeStoryDesignStep(),
         AssembleStoryScenesStep(),
         ReviewStoryScenesStep(),

@@ -12,6 +12,7 @@
 - `story-requirements.schema.json`: 入力から抽出した、変更してはならない物語要件
 - `story-beats.schema.json`: 章・節へ編成する前の状態変化の列
 - `story-causal-gaps.schema.json`: 隣接する主要ビート間の因果ギャップ監査
+- `story-causal-debts.schema.json`: 判断から遅れて現れる結果の顕在化・回収計画
 - `story-plot.schema.json`: 監査済みビートの因果構造とプロットスレッド
 - `story-design.schema.json`: プロット監査後に確定する物語全体設計
 - `story-beat-review.schema.json`: ビート候補の意味監査報告
@@ -40,6 +41,7 @@
 - `step-02c-review-story-beats.schema.json`
 - `step-02d-build-story-plot.schema.json`
 - `step-02e-review-story-plot.schema.json`
+- `step-02e1-plan-causal-debts.schema.json`
 - `step-02f-finalize-story-design.schema.json`
 - `step-02g-assemble-story-scenes.schema.json`
 - `step-02h-review-story-scenes.schema.json`

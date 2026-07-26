@@ -51,6 +51,7 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
         "story-beats.reviewed.json": "story_beats",
         "story-plot.draft.json": "story_plot_draft",
         "story-plot.reviewed.json": "story_plot",
+        "story-causal-debts.json": "story_causal_debts",
         "story-design.json": "story_design",
         "story-scenes.draft.json": "story_scenes_draft",
         "story-scenes.reviewed.json": "story_scenes",
@@ -264,6 +265,7 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
                 },
                 "story_plot": _load_example("story-plot.reviewed.json"),
             },
+            _load_example("story-causal-debts.json"),
             _load_example("story-design.json"),
             _load_example("story-scenes.reviewed.json"),
             {
@@ -290,7 +292,7 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
 
     output = StepExecutionEngine(build_beat_first_steps()).run(context)
 
-    assert len(provider.requests) == 12
+    assert len(provider.requests) == 13
     assert output["story_design"]["plot_id"] == "plot-collateral-main"
 
 
@@ -436,6 +438,9 @@ def test_scene_review_prompt_requires_corrections_before_passing(
     context, _trace = make_context("scene-review-prompt")
     context.shared_data["story_scenes_draft"] = _load_example(
         "story-scenes.reviewed.json"
+    )
+    context.shared_data["story_causal_debts"] = _load_example(
+        "story-causal-debts.json"
     )
 
     prompt = ReviewStoryScenesStep()._build_prompt(context)

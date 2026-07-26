@@ -44,7 +44,7 @@ flowchart TD
     REVIEW -->|修正する| ARTIFACT[Step 01成果物を編集]
     ARTIFACT --> REVIEW
     REVIEW -->|承認してStep 02から再開| S02[Step 02<br/>章・節・サブセクションのアウトライン生成]
-    S02 --> PLAN[(物語設計台帳<br/>状態遷移・伏線・人物アーク)]
+    S02 --> PLAN[(物語設計台帳<br/>状態遷移・伏線・因果債務)]
     PLAN --> OREVIEW[Step 02 Review<br/>構成評価・アウトライン修正]
     OREVIEW --> S03[Step 03<br/>基準画像・表情画像生成]
     S03 --> INIT[Step 04<br/>累積状態を初期化]
@@ -112,6 +112,9 @@ Step 04では、過去の本文全文を次のプロンプトへ連結しませ�
 各永続的な状態変化は `state_change_evidence` に状態変化ID、対象フィールド、根拠イベントID、
 実効イベントIDを記録します。検証済みの記録は累積状態v7の `state_change_history` へ統合され、
 人物認識や関係変化などが何を根拠に発生したかを追跡できます。
+ビートとプロットの監査後には `story-causal-debts.json` を生成し、判断の即時結果と
+遅延結果、顕在化条件、期限、予定回収先、終了時の意図を固定します。意図的な未回収は
+エラーにせず、`intentionally_open` として後続のシーン設計へ引き継ぎます。
 
 ## シナリオの自動評価と修正
 

@@ -32,6 +32,7 @@
 - `step-02c-review-story-beats`: ビート候補を意味監査し、統合・削除・追加・修正
 - `step-02d-build-story-plot`: 監査済みビートから因果構造とプロットスレッドを構築
 - `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
+- `step-02e1-plan-causal-debts`: 判断と不可逆結果から遅延結果・顕在化条件・回収先を計画
 - `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
 - `step-02g-assemble-story-scenes`: 監査済みビートを描写可能なシーンへ集約
 - `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
@@ -54,10 +55,19 @@ Step 04直後の本文レビューも実行します。一シーンを一節、
 同じ契約を再検証し、最終累積状態ではイベント、伏線、人物アーク、未解決
 スレッドを物語全体設計と照合します。
 
+`story-causal-debts.json` は、各判断または不可逆結果について、即時結果と遅延結果、
+最早顕在化ビート、期限、構造化された顕在化条件、予定回収ビート、影響する状態、
+終了時の予定状態を保持します。回収予定がない債務は
+`planned_ending_status=intentionally_open` として正常に計画できます。Validatorは未払い自体を
+失敗にせず、債務源の欠落、未知ビート参照、発生元より早い顕在化、最早時点より早い回収、
+期限後の回収、終了予定と回収先の矛盾を拒否します。因果債務計画は物語全体設計と
+シーン生成・レビューへ渡され、場面化による早すぎる回収や回収先の忘却を防ぎます。
+
 ```text
 output/<run-id>/artifacts/story-requirements.json
 output/<run-id>/artifacts/story-beats.major.json
 output/<run-id>/artifacts/story-causal-gaps.json
+output/<run-id>/artifacts/story-causal-debts.json
 output/<run-id>/artifacts/story-beats.draft.json
 output/<run-id>/artifacts/story-beat-review.json
 output/<run-id>/artifacts/story-beats.reviewed.json
