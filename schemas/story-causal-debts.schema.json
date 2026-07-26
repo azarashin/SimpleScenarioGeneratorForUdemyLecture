@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-causal-debts.schema.json",
+  "title": "Story Causal Debts",
+  "type": "object",
+  "required": ["plot_id", "causal_debts"],
+  "additionalProperties": false,
+  "properties": {
+    "plot_id": {"$ref": "story-plot.schema.json#/$defs/plotId"},
+    "causal_debts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "causal_debt_id",
+          "source_beat_id",
+          "source_decision",
+          "immediate_result",
+          "delayed_consequence",
+          "earliest_manifestation_beat_id",
+          "deadline_beat_id",
+          "manifestation_conditions",
+          "planned_payoff_beat_id",
+          "affected_state_fields",
+          "planned_ending_status",
+          "ending_intent"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "causal_debt_id": {
+            "type": "string",
+            "pattern": "^debt-[a-z0-9][a-z0-9-]*$"
+          },
+          "source_beat_id": {"$ref": "story-beats.schema.json#/$defs/beatId"},
+          "source_decision": {
+            "anyOf": [
+              {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+              {"type": "null"}
+            ]
+          },
+          "immediate_result": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "delayed_consequence": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "earliest_manifestation_beat_id": {
+            "anyOf": [
+              {"$ref": "story-beats.schema.json#/$defs/beatId"},
+              {"type": "null"}
+            ]
+          },
+          "deadline_beat_id": {
+            "anyOf": [
+              {"$ref": "story-beats.schema.json#/$defs/beatId"},
+              {"type": "null"}
+            ]
+          },
+          "manifestation_conditions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["condition_type", "reference_id", "description"],
+              "additionalProperties": false,
+              "properties": {
+                "condition_type": {
+                  "enum": [
+                    "beat_completed",
+                    "state_change_recorded",
+                    "information_revealed"
+                  ]
+                },
+                "reference_id": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "description": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+              }
+            }
+          },
+          "planned_payoff_beat_id": {
+            "anyOf": [
+              {"$ref": "story-beats.schema.json#/$defs/beatId"},
+              {"type": "null"}
+            ]
+          },
+          "affected_state_fields": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "possessions",
+                "known_information",
+                "relationship_changes",
+                "introduced_entities",
+                "unresolved_plot_threads",
+                "resolved_plot_threads",
+                "character_state",
+                "world_state"
+              ]
+            }
+          },
+          "planned_ending_status": {
+            "enum": [
+              "resolved",
+              "intentionally_open",
+              "expired_unrealized",
+              "superseded"
+            ]
+          },
+          "ending_intent": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }
+    }
+  }
+}

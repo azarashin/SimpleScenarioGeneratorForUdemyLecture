@@ -189,8 +189,18 @@
                                             "end_state": {
                                                 "$ref": "common.schema.json#/$defs/nonEmptyString"
                                             },
+                                            "character_states": {
+                                                "type": "array",
+                                                "minItems": 1,
+                                                "items": {
+                                                    "$ref": "#/$defs/characterMomentState"
+                                                }
+                                            },
                                             "planned_state_updates": {
                                                 "$ref": "#/$defs/plannedStateUpdates"
+                                            },
+                                            "structural_budget": {
+                                                "$ref": "#/$defs/structuralBudget"
                                             },
                                             "must_not_repeat": {
                                                 "type": "array",
@@ -210,6 +220,30 @@
         }
     },
     "$defs": {
+        "structuralBudget": {
+            "type": "object",
+            "required": [
+                "target_characters",
+                "beat_count",
+                "scene_count",
+                "dialogue_ratio",
+                "narration_ratio",
+                "state_changes_required",
+                "major_decisions_required",
+                "unresolved_elements_required"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "target_characters": {"type": "integer", "minimum": 1},
+                "beat_count": {"type": "integer", "minimum": 1},
+                "scene_count": {"type": "integer", "minimum": 1},
+                "dialogue_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+                "narration_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+                "state_changes_required": {"type": "integer", "minimum": 1},
+                "major_decisions_required": {"type": "integer", "minimum": 0},
+                "unresolved_elements_required": {"type": "integer", "minimum": 0}
+            }
+        },
         "locationId": {
             "type": "string",
             "pattern": "^loc-[a-z0-9][a-z0-9-]*$"
@@ -411,6 +445,43 @@
                     }
                 },
                 "resulting_state_summary": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+            }
+        },
+        "characterMomentState": {
+            "type": "object",
+            "required": [
+                "character_id",
+                "goal",
+                "fear",
+                "belief",
+                "blind_spot",
+                "known_information",
+                "misunderstanding",
+                "preferred_choice",
+                "personal_cost",
+                "rational_basis"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "character_id": {"$ref": "common.schema.json#/$defs/characterId"},
+                "goal": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "fear": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "belief": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "blind_spot": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "known_information": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+                },
+                "misunderstanding": {
+                    "anyOf": [
+                        {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                        {"type": "null"}
+                    ]
+                },
+                "preferred_choice": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "personal_cost": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "rational_basis": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
             }
         },
         "storyEvent": {

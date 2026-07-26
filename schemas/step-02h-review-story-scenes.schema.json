@@ -5,9 +5,10 @@
   "required": ["input", "output"],
   "additionalProperties": false,
   "properties": {
-    "input": {"type": "object", "required": ["story_beats", "story_plot", "story_design", "story_scenes_draft", "character_profiles"], "additionalProperties": false, "properties": {
+    "input": {"type": "object", "required": ["story_beats", "story_plot", "story_causal_debts", "story_design", "story_scenes_draft", "character_profiles"], "additionalProperties": false, "properties": {
       "story_beats": {"$ref": "story-beats.schema.json"},
       "story_plot": {"$ref": "story-plot.schema.json"},
+      "story_causal_debts": {"$ref": "story-causal-debts.schema.json"},
       "story_design": {"$ref": "story-design.schema.json"},
       "story_scenes_draft": {"$ref": "story-scenes.schema.json"},
       "character_profiles": {"$ref": "character-profiles.schema.json"}

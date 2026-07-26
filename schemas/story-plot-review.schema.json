@@ -16,7 +16,7 @@
         "additionalProperties": false,
         "properties": {
           "finding_id": {"type": "string", "pattern": "^plot-finding-[a-z0-9][a-z0-9-]*$"},
-          "code": {"enum": ["causal_gap", "passive_protagonist", "weak_consequence", "thread_stall", "unearned_climax", "unrelated_subplot", "resolution_mismatch", "coincidental_resolution", "other"]},
+          "code": {"enum": ["causal_gap", "passive_protagonist", "weak_consequence", "thread_stall", "unearned_climax", "unrelated_subplot", "resolution_mismatch", "coincidental_resolution", "upstream_requirement_gap", "other"]},
           "target_ids": {
             "type": "array",
             "minItems": 1,

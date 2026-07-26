@@ -2,11 +2,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .beat_first_validation import validate_beat_first_artifacts
+from .beat_first_validation import (
+    BEAT_COVERAGE_REQUIRED_CATEGORIES,
+    validate_beat_first_artifacts,
+    validate_interpolated_story_beats,
+    validate_major_beat_spine,
+    validate_story_causal_gaps,
+)
 from .beat_first_outline_conversion import convert_beat_first_outline
+from .causal_debt_validation import (
+    restore_causal_debt_source_decisions,
+    validate_story_causal_debts,
+)
 from .input_normalization import (
     normalize_story_rules,
     validate_structure_settings,
@@ -48,9 +59,7 @@ class _BeatFirstGenerationStep(Step):
             context.text_generation_provider,
             ScenarioBodyMockTextGenerationProvider,
         ):
-            artifact = json.loads(
-                (_GOLDEN / self.mock_filename).read_text(encoding="utf-8")
-            )
+            artifact = self._load_mock_artifact()
             model = "beat-first-golden-mock"
             input_tokens = max(1, len(prompt) // 4)
             output_tokens = max(
@@ -86,6 +95,11 @@ class _BeatFirstGenerationStep(Step):
 
     def _build_prompt(self, context: StepContext) -> str:
         raise NotImplementedError
+
+    def _load_mock_artifact(self) -> dict[str, Any]:
+        return json.loads(
+            (_GOLDEN / self.mock_filename).read_text(encoding="utf-8")
+        )
 
     def _validate_semantics(
         self,
@@ -141,29 +155,717 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
     name = "step-02b-generate-story-beats"
     schema_name = "step-02b-generate-story-beats.schema.json"
     input_keys = ("story_requirements", "character_profiles")
-    artifact_key = "story_beats_draft"
+    artifact_key = "story_major_beats"
     artifact_schema_name = "story-beats.schema.json"
-    canonical_filename = "story-beats.draft.json"
+    canonical_filename = "story-beats.major.json"
     mock_filename = "story-beats.reviewed.json"
-    response_name = "story_beats_draft"
+    response_name = "story_major_beats"
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        del context
+        validate_major_beat_spine(artifact)
+
+    def _load_mock_artifact(self) -> dict[str, Any]:
+        artifact = super()._load_mock_artifact()
+        artifact["beats"] = [
+            beat
+            for beat in artifact["beats"]
+            if beat["beat_level"] == "major"
+        ]
+        return artifact
 
     def _build_prompt(self, context: StepContext) -> str:
         return (
-            "Generate a draft causal list of story beats.\n\n"
+            "Generate the major-beat spine of the story.\n\n"
             "STORY REQUIREMENTS\n"
             f"{self._json(context.shared_data['story_requirements'])}\n\n"
             "CHARACTER PROFILES\n"
             f"{self._json(context.shared_data['character_profiles'])}\n\n"
             "Rules:\n"
             "- A beat is one meaningful state change, not a chapter or scene.\n"
+            "- Output only direction-changing beats with beat_level=major, "
+            "parent_major_beat_id=null, and source_gap_ids=[].\n"
+            "- Do not add causal bridges, explanatory beats, chapters, or scenes in "
+            "this step. A later step detects and fills causal gaps.\n"
             "- Every beat needs a concrete goal, conflict, before state, turning "
             "action, after state, and causal handoff.\n"
+            "- Declare the ordered scene_functions needed to make the beat observable: "
+            "signal, recognition, conflict, choice, execution, and/or immediate_result. "
+            "Use only functions the beat genuinely needs.\n"
+            "- Give every participating character exactly one character_states entry "
+            "for this beat. Define goal, fear, current belief, blind spot, known "
+            "information, possible misunderstanding, preferred choice, personal cost, "
+            "and the rational basis for that preference.\n"
+            "- Do not designate one character as always correct and another as merely "
+            "wrong. Every preference needs partial rationality and a meaningful flaw.\n"
             "- Do not add beats to satisfy a target count.\n"
             "- Remove repeated warnings, explanations, decisions, and conclusions.\n"
             "- Do not assign chapter, section, or scene numbers.\n"
             "- Use only defined character IDs and requirement IDs.\n"
             "- Return only one JSON object matching story-beats.schema.json."
         )
+
+
+class RealizeStoryRequirementsStep(_BeatFirstGenerationStep):
+    name = "step-02b0-realize-story-requirements"
+    schema_name = "step-02b0-realize-story-requirements.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_major_beats",
+        "character_profiles",
+    )
+    artifact_key = "story_major_beats"
+    artifact_schema_name = "story-beats.schema.json"
+    canonical_filename = "story-beats.major.realized.json"
+    mock_filename = "story-beats.reviewed.json"
+    response_name = "story_requirement_realizations"
+
+    def run(self, context: StepContext) -> StepResult:
+        prompt = self._build_prompt(context)
+        temperature = context.config.temperature_for(self.name)
+        requirements = _hard_beat_requirements(
+            context.shared_data["story_requirements"]
+        )
+        if not requirements or isinstance(
+            context.text_generation_provider,
+            ScenarioBodyMockTextGenerationProvider,
+        ):
+            artifact = deepcopy(context.shared_data["story_major_beats"])
+            assessments = {
+                requirement["requirement_id"]: {
+                    "status": "already_realized",
+                    "evidence_beat_ids": [
+                        beat["beat_id"]
+                        for beat in artifact["beats"]
+                        if requirement["requirement_id"]
+                        in beat["requirement_ids"]
+                    ][:1]
+                    or [artifact["beats"][0]["beat_id"]],
+                    "explanation": (
+                        "Deterministic mock preserves the validated major spine."
+                    ),
+                    "insertion_after_major_beat_id": None,
+                    "repair_major_beat": None,
+                }
+                for requirement in requirements
+            }
+            model = "deterministic-requirement-realization"
+            input_tokens = max(1, len(prompt) // 4)
+            output_tokens = max(
+                1, len(json.dumps(assessments, ensure_ascii=False)) // 4
+            )
+        else:
+            response_schema = _requirement_realization_response_schema(
+                requirements
+            )
+            response = context.text_generation_provider.generate_json(
+                prompt=prompt,
+                model=context.config.text_generation.model,
+                temperature=temperature,
+                response_schema=_strict_api_schema(response_schema),
+                response_name=self.response_name,
+            )
+            normalized = _strip_optional_nulls(
+                response.data,
+                response_schema,
+            )
+            assessments = normalized["requirement_realizations"]
+            artifact = apply_requirement_realizations(
+                major_beats=context.shared_data["story_major_beats"],
+                requirements=requirements,
+                realizations=assessments,
+            )
+            model = response.model
+            input_tokens = response.input_tokens
+            output_tokens = response.output_tokens
+
+        validate_major_beat_spine(artifact)
+        return StepResult(
+            output={"story_major_beats": artifact},
+            prompt=prompt,
+            prompt_version="v1",
+            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            model=model,
+            temperature=temperature,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            metadata={
+                "hard_requirement_count": len(requirements),
+                "inserted_major_beat_count": (
+                    len(artifact["beats"])
+                    - len(context.shared_data["story_major_beats"]["beats"])
+                ),
+            },
+        )
+
+    def _build_prompt(self, context: StepContext) -> str:
+        requirements = _hard_beat_requirements(
+            context.shared_data["story_requirements"]
+        )
+        return (
+            "Audit whether every hard narrative requirement is concretely realized "
+            "by the major-beat spine. Requirement IDs alone are not evidence; the "
+            "complete statement must be observable in beat content.\n\n"
+            "HARD NARRATIVE REQUIREMENTS\n"
+            f"{self._json(requirements)}\n\n"
+            "MAJOR BEAT SPINE\n"
+            f"{self._json(context.shared_data['story_major_beats'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Return one required key for every supplied requirement_id.\n"
+            "- Use already_realized only when the full requirement statement, "
+            "including every stage of a compound transition, appears in the cited "
+            "major beats.\n"
+            "- When any required stage is missing, use repaired and provide exactly "
+            "one minimal direction-changing major beat plus the existing major beat "
+            "after which it belongs.\n"
+            "- The repair beat must realize only the missing requirement content, "
+            "preserve chronology, and hand off causally to the following beat.\n"
+            "- Do not return beat_id, beat_level, parent_major_beat_id, or "
+            "source_gap_ids; the application assigns them.\n"
+            "- Do not mark a requirement realized merely because its ID is attached "
+            "to a beat."
+        )
+
+
+def _hard_beat_requirements(
+    requirements: dict[str, Any],
+) -> list[dict[str, Any]]:
+    return [
+        requirement
+        for requirement in requirements["requirements"]
+        if requirement["obligation"] == "must"
+        and requirement["category"] in BEAT_COVERAGE_REQUIRED_CATEGORIES
+    ]
+
+
+def _requirement_realization_response_schema(
+    requirements: list[dict[str, Any]],
+) -> dict[str, Any]:
+    beat_schema = deepcopy(
+        _dereference_schema(
+            {"$ref": "story-beats.schema.json#/$defs/beat"},
+            {},
+        )
+    )
+    for field in (
+        "beat_id",
+        "beat_level",
+        "parent_major_beat_id",
+        "source_gap_ids",
+    ):
+        beat_schema["properties"].pop(field)
+        beat_schema["required"].remove(field)
+    requirement_ids = [
+        requirement["requirement_id"] for requirement in requirements
+    ]
+    assessment = {
+        "type": "object",
+        "required": [
+            "status",
+            "evidence_beat_ids",
+            "explanation",
+            "insertion_after_major_beat_id",
+            "repair_major_beat",
+        ],
+        "additionalProperties": False,
+        "properties": {
+            "status": {"enum": ["already_realized", "repaired"]},
+            "evidence_beat_ids": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "pattern": "^beat-[a-z0-9][a-z0-9-]*$",
+                },
+            },
+            "explanation": {"type": "string", "minLength": 1},
+            "insertion_after_major_beat_id": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "pattern": "^beat-[a-z0-9][a-z0-9-]*$",
+                    },
+                    {"type": "null"},
+                ]
+            },
+            "repair_major_beat": {
+                "anyOf": [beat_schema, {"type": "null"}]
+            },
+        },
+    }
+    return {
+        "type": "object",
+        "required": ["requirement_realizations"],
+        "additionalProperties": False,
+        "properties": {
+            "requirement_realizations": {
+                "type": "object",
+                "required": requirement_ids,
+                "additionalProperties": False,
+                "properties": {
+                    requirement_id: assessment
+                    for requirement_id in requirement_ids
+                },
+            }
+        },
+    }
+
+
+def apply_requirement_realizations(
+    *,
+    major_beats: dict[str, Any],
+    requirements: list[dict[str, Any]],
+    realizations: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    requirement_ids = {
+        requirement["requirement_id"] for requirement in requirements
+    }
+    if set(realizations) != requirement_ids:
+        raise ValueError(
+            "requirement realizations must cover every hard narrative requirement"
+        )
+    existing_ids = {
+        beat["beat_id"] for beat in major_beats["beats"]
+    }
+    insertions: dict[str, list[dict[str, Any]]] = {}
+    for requirement in requirements:
+        requirement_id = requirement["requirement_id"]
+        assessment = realizations[requirement_id]
+        evidence_ids = set(assessment["evidence_beat_ids"])
+        if not evidence_ids <= existing_ids:
+            raise ValueError(
+                f"{requirement_id} cites unknown evidence beats: "
+                f"{sorted(evidence_ids - existing_ids)}"
+            )
+        if assessment["status"] == "already_realized":
+            if not evidence_ids:
+                raise ValueError(
+                    f"{requirement_id} requires evidence when already realized"
+                )
+            if (
+                assessment["insertion_after_major_beat_id"] is not None
+                or assessment["repair_major_beat"] is not None
+            ):
+                raise ValueError(
+                    f"{requirement_id} already realized assessment cannot repair"
+                )
+            continue
+        after_id = assessment["insertion_after_major_beat_id"]
+        content = assessment["repair_major_beat"]
+        if after_id not in existing_ids or content is None:
+            raise ValueError(
+                f"{requirement_id} repair requires a valid insertion point and beat"
+            )
+        beat_id = f"beat-requirement-{requirement_id}"
+        suffix = 1
+        while beat_id in existing_ids:
+            suffix += 1
+            beat_id = f"beat-requirement-{requirement_id}-{suffix:03d}"
+        existing_ids.add(beat_id)
+        requirement_refs = list(
+            dict.fromkeys(
+                [*content.get("requirement_ids", []), requirement_id]
+            )
+        )
+        insertions.setdefault(after_id, []).append(
+            {
+                **deepcopy(content),
+                "beat_id": beat_id,
+                "beat_level": "major",
+                "parent_major_beat_id": None,
+                "source_gap_ids": [],
+                "requirement_ids": requirement_refs,
+            }
+        )
+    combined: list[dict[str, Any]] = []
+    for beat in major_beats["beats"]:
+        combined.append(deepcopy(beat))
+        combined.extend(insertions.get(beat["beat_id"], []))
+    return {
+        "requirements_title": major_beats["requirements_title"],
+        "beats": combined,
+    }
+
+
+class DetectCausalGapsStep(_BeatFirstGenerationStep):
+    name = "step-02b1-detect-causal-gaps"
+    schema_name = "step-02b1-detect-causal-gaps.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_major_beats",
+        "character_profiles",
+    )
+    artifact_key = "story_causal_gaps"
+    artifact_schema_name = "story-causal-gaps.schema.json"
+    canonical_filename = "story-causal-gaps.json"
+    mock_filename = "story-causal-gaps.json"
+    response_name = "story_causal_gaps"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit every adjacent transition in the major-beat spine for missing "
+            "causal preconditions. Do not add or rewrite beats.\n\n"
+            "STORY REQUIREMENTS\n"
+            f"{self._json(context.shared_data['story_requirements'])}\n\n"
+            "MAJOR BEAT SPINE\n"
+            f"{self._json(context.shared_data['story_major_beats'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Copy every major beat ID into major_beat_ids in exact order.\n"
+            "- Produce exactly one transition assessment for each adjacent pair.\n"
+            "- Mark status=sufficient only when motivation, required information, "
+            "relationship state, available options, and prior consequences already "
+            "make the next major beat credible.\n"
+            "- For status=gap, assign one unique gap_id, identify concrete missing "
+            "preconditions, and propose the minimum supporting state changes.\n"
+            "- A proposal describes a needed state change, not prose, atmosphere, "
+            "a repeated explanation, or a chapter/scene.\n"
+            "- For status=sufficient, use gap_id=null and empty gap repair arrays.\n"
+            "- Return only one JSON object matching "
+            "story-causal-gaps.schema.json."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_story_causal_gaps(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=artifact,
+        )
+
+
+class InterpolateStoryBeatsStep(_BeatFirstGenerationStep):
+    name = "step-02b2-interpolate-story-beats"
+    schema_name = "step-02b2-interpolate-story-beats.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_major_beats",
+        "story_causal_gaps",
+        "character_profiles",
+    )
+    artifact_key = "story_beats_draft"
+    artifact_schema_name = "story-beats.schema.json"
+    canonical_filename = "story-beats.draft.json"
+    mock_filename = "story-beats.reviewed.json"
+    response_name = "supporting_beats_by_gap"
+
+    def run(self, context: StepContext) -> StepResult:
+        return self._run_supporting_only(context, retry_feedback=None)
+
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_supporting_only(
+            context,
+            retry_feedback=failure_reason,
+        )
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_supporting_only(
+            context,
+            retry_feedback=failure_reason,
+        )
+
+    def _run_supporting_only(
+        self,
+        context: StepContext,
+        *,
+        retry_feedback: str | None,
+    ) -> StepResult:
+        prompt = self._build_prompt(context)
+        if retry_feedback:
+            prompt += (
+                "\n\nPREVIOUS ATTEMPT VALIDATION FAILURE\n"
+                f"{retry_feedback}\n\n"
+                "Correct this exact failure in the supporting beats only. "
+                "Do not return any major beat."
+            )
+        temperature = context.config.temperature_for(self.name)
+        if not _gap_assessments(context.shared_data["story_causal_gaps"]):
+            groups: dict[str, list[dict[str, Any]]] = {}
+            model = "deterministic-no-causal-gaps"
+            input_tokens = 0
+            output_tokens = 0
+        elif isinstance(
+            context.text_generation_provider,
+            ScenarioBodyMockTextGenerationProvider,
+        ):
+            groups = _mock_supporting_beats_by_gap(
+                self._load_mock_artifact(),
+                context.shared_data["story_causal_gaps"],
+            )
+            model = "beat-first-golden-mock"
+            input_tokens = max(1, len(prompt) // 4)
+            output_tokens = max(
+                1, len(json.dumps(groups, ensure_ascii=False)) // 4
+            )
+        else:
+            response_schema = _supporting_beats_response_schema(
+                context.shared_data["story_causal_gaps"]
+            )
+            response = context.text_generation_provider.generate_json(
+                prompt=prompt,
+                model=context.config.text_generation.model,
+                temperature=temperature,
+                response_schema=_strict_api_schema(response_schema),
+                response_name=self.response_name,
+            )
+            stripped = _strip_optional_nulls(
+                response.data,
+                response_schema,
+            )
+            groups = stripped["supporting_beats_by_gap"]
+            model = response.model
+            input_tokens = response.input_tokens
+            output_tokens = response.output_tokens
+
+        artifact = assemble_interpolated_story_beats(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+            supporting_beats_by_gap=groups,
+        )
+        self._validate_semantics(context, artifact)
+        return StepResult(
+            output={self.artifact_key: artifact},
+            prompt=prompt,
+            prompt_version=self.prompt_version,
+            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            model=model,
+            temperature=temperature,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            metadata={
+                "canonical_artifact": self.canonical_filename,
+                "major_beat_count": len(
+                    context.shared_data["story_major_beats"]["beats"]
+                ),
+                "supporting_beat_count": sum(
+                    len(items) for items in groups.values()
+                ),
+            },
+        )
+
+    def _build_prompt(self, context: StepContext) -> str:
+        gap_contexts = _causal_gap_contexts(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+        )
+        return (
+            "Generate only the minimum supporting beat content required by each "
+            "causal gap. The application preserves and inserts the major beats; "
+            "never return a major beat.\n\n"
+            "READ-ONLY GAP CONTEXTS\n"
+            f"{self._json(gap_contexts)}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Return one required object key for every supplied gap_id and no "
+            "other keys.\n"
+            "- Return only supporting beat content. The application assigns beat_id, "
+            "beat_level, parent_major_beat_id, and source_gap_ids.\n"
+            "- Each gap must contain at least one supporting beat.\n"
+            "- Declare the minimal scene_functions required to show each supporting "
+            "state change rather than explain it.\n"
+            "- Add one character_states entry for every participating character. Base "
+            "their knowledge and misunderstanding on what is available at this point, "
+            "not on later outcomes.\n"
+            "- Every gap_id must be covered by at least one supporting beat. Do not "
+            "invent gap IDs.\n"
+            "- Do not turn proposals into one beat each when one state-changing beat "
+            "can satisfy several preconditions.\n"
+            "- Do not add description-only, repeated-warning, or recap beats.\n"
+            "- Do not copy the read-only from_major_beat or to_major_beat into the "
+            "response."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_interpolated_story_beats(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+            interpolated_beats=artifact,
+        )
+
+
+def _gap_assessments(
+    causal_gaps: dict[str, Any],
+) -> list[dict[str, Any]]:
+    return [
+        assessment
+        for assessment in causal_gaps["transition_assessments"]
+        if assessment["status"] == "gap"
+    ]
+
+
+def _causal_gap_contexts(
+    *,
+    major_beats: dict[str, Any],
+    causal_gaps: dict[str, Any],
+) -> list[dict[str, Any]]:
+    major_by_id = {
+        beat["beat_id"]: beat for beat in major_beats["beats"]
+    }
+    return [
+        {
+            "gap_id": assessment["gap_id"],
+            "assessment": assessment,
+            "from_major_beat": major_by_id[
+                assessment["from_major_beat_id"]
+            ],
+            "to_major_beat": major_by_id[
+                assessment["to_major_beat_id"]
+            ],
+        }
+        for assessment in _gap_assessments(causal_gaps)
+    ]
+
+
+def _supporting_beats_response_schema(
+    causal_gaps: dict[str, Any],
+) -> dict[str, Any]:
+    beat_schema = deepcopy(
+        _dereference_schema(
+            {"$ref": "story-beats.schema.json#/$defs/beat"},
+            {},
+        )
+    )
+    application_owned = {
+        "beat_id",
+        "beat_level",
+        "parent_major_beat_id",
+        "source_gap_ids",
+    }
+    beat_schema["required"] = [
+        field
+        for field in beat_schema["required"]
+        if field not in application_owned
+    ]
+    for field in application_owned:
+        beat_schema["properties"].pop(field)
+    gap_ids = [
+        assessment["gap_id"]
+        for assessment in _gap_assessments(causal_gaps)
+    ]
+    return {
+        "type": "object",
+        "required": ["supporting_beats_by_gap"],
+        "additionalProperties": False,
+        "properties": {
+            "supporting_beats_by_gap": {
+                "type": "object",
+                "required": gap_ids,
+                "additionalProperties": False,
+                "properties": {
+                    gap_id: {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": beat_schema,
+                    }
+                    for gap_id in gap_ids
+                },
+            }
+        },
+    }
+
+
+def _mock_supporting_beats_by_gap(
+    artifact: dict[str, Any],
+    causal_gaps: dict[str, Any],
+) -> dict[str, list[dict[str, Any]]]:
+    groups = {
+        assessment["gap_id"]: []
+        for assessment in _gap_assessments(causal_gaps)
+    }
+    application_owned = {
+        "beat_id",
+        "beat_level",
+        "parent_major_beat_id",
+        "source_gap_ids",
+    }
+    for beat in artifact["beats"]:
+        if beat["beat_level"] != "supporting":
+            continue
+        for gap_id in beat["source_gap_ids"]:
+            if gap_id in groups:
+                groups[gap_id].append(
+                    {
+                        key: deepcopy(value)
+                        for key, value in beat.items()
+                        if key not in application_owned
+                    }
+                )
+    return groups
+
+
+def assemble_interpolated_story_beats(
+    *,
+    major_beats: dict[str, Any],
+    causal_gaps: dict[str, Any],
+    supporting_beats_by_gap: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    assessments_by_from = {
+        assessment["from_major_beat_id"]: assessment
+        for assessment in _gap_assessments(causal_gaps)
+    }
+    expected_gap_ids = {
+        assessment["gap_id"]
+        for assessment in _gap_assessments(causal_gaps)
+    }
+    if set(supporting_beats_by_gap) != expected_gap_ids:
+        raise ValueError(
+            "supporting beats must cover exactly the audited causal gap IDs"
+        )
+
+    combined: list[dict[str, Any]] = []
+    used_ids = {
+        beat["beat_id"] for beat in major_beats["beats"]
+    }
+    for major in major_beats["beats"]:
+        combined.append(deepcopy(major))
+        assessment = assessments_by_from.get(major["beat_id"])
+        if assessment is None:
+            continue
+        gap_id = assessment["gap_id"]
+        supporting = supporting_beats_by_gap[gap_id]
+        if not supporting:
+            raise ValueError(
+                f"causal gap {gap_id} has no supporting beat content"
+            )
+        for index, content in enumerate(supporting, start=1):
+            beat_id = f"beat-{gap_id}-support-{index:03d}"
+            suffix = index
+            while beat_id in used_ids:
+                suffix += 1
+                beat_id = f"beat-{gap_id}-support-{suffix:03d}"
+            used_ids.add(beat_id)
+            combined.append(
+                {
+                    **deepcopy(content),
+                    "beat_id": beat_id,
+                    "beat_level": "supporting",
+                    "parent_major_beat_id": assessment[
+                        "to_major_beat_id"
+                    ],
+                    "source_gap_ids": [gap_id],
+                }
+            )
+    return {
+        "requirements_title": major_beats["requirements_title"],
+        "beats": combined,
+    }
 
 
 class BuildStoryPlotStep(_BeatFirstGenerationStep):
@@ -175,6 +877,16 @@ class BuildStoryPlotStep(_BeatFirstGenerationStep):
     canonical_filename = "story-plot.draft.json"
     mock_filename = "story-plot.reviewed.json"
     response_name = "story_plot_draft"
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        restore_plot_beat_memberships(
+            plot=artifact,
+            beats=context.shared_data["story_beats"],
+        )
 
     def _build_prompt(self, context: StepContext) -> str:
         return (
@@ -266,9 +978,9 @@ class _BeatFirstReviewStep(Step):
                     detail += f"; first finding: {reason}"
                 if instruction:
                     detail += f"; required correction: {instruction}"
-            raise ValueError(
-                f"{self.report_filename} reports unresolved semantic findings: "
-                f"{detail}"
+            raise self._unresolved_review_error(
+                report=report,
+                detail=detail,
             )
         self._validate_review(context, primary, report)
         return StepResult(
@@ -285,6 +997,18 @@ class _BeatFirstReviewStep(Step):
     def _build_prompt(self, context: StepContext) -> str:
         raise NotImplementedError
 
+    def _unresolved_review_error(
+        self,
+        *,
+        report: dict[str, Any],
+        detail: str,
+    ) -> Exception:
+        del report
+        return ValueError(
+            f"{self.report_filename} reports unresolved semantic findings: "
+            f"{detail}"
+        )
+
     def _validate_review(
         self,
         context: StepContext,
@@ -297,7 +1021,13 @@ class _BeatFirstReviewStep(Step):
 class ReviewStoryBeatsStep(_BeatFirstReviewStep):
     name = "step-02c-review-story-beats"
     schema_name = "step-02c-review-story-beats.schema.json"
-    input_keys = ("story_requirements", "story_beats_draft", "character_profiles")
+    input_keys = (
+        "story_requirements",
+        "story_major_beats",
+        "story_causal_gaps",
+        "story_beats_draft",
+        "character_profiles",
+    )
     primary_key = "story_beats"
     primary_filename = "story-beats.reviewed.json"
     report_key = "story_beat_review"
@@ -305,17 +1035,163 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
     response_name = "story_beat_review"
     mock_primary_filename = "story-beats.reviewed.json"
 
+    def run(self, context: StepContext) -> StepResult:
+        return self._run_supporting_review(context, retry_feedback=None)
+
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_supporting_review(
+            context,
+            retry_feedback=failure_reason,
+        )
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_supporting_review(
+            context,
+            retry_feedback=failure_reason,
+        )
+
+    def _run_supporting_review(
+        self,
+        context: StepContext,
+        *,
+        retry_feedback: str | None,
+    ) -> StepResult:
+        prompt = self._build_prompt(context)
+        if retry_feedback:
+            prompt += (
+                "\n\nPREVIOUS ATTEMPT VALIDATION FAILURE\n"
+                f"{retry_feedback}\n\n"
+                "Correct this exact failure in the reviewed supporting beats and "
+                "report. Do not return or revise any major beat."
+            )
+        temperature = context.config.temperature_for(self.name)
+        if isinstance(
+            context.text_generation_provider,
+            ScenarioBodyMockTextGenerationProvider,
+        ):
+            primary = json.loads(
+                (_GOLDEN / self.mock_primary_filename).read_text(
+                    encoding="utf-8"
+                )
+            )
+            report = {
+                "passed": True,
+                "summary": "Deterministic golden artifact passed semantic review.",
+                "findings": [],
+            }
+            model = "beat-first-golden-mock"
+            input_tokens = max(1, len(prompt) // 4)
+            output_tokens = max(
+                1, len(json.dumps(primary, ensure_ascii=False)) // 4
+            )
+        elif not _gap_assessments(
+            context.shared_data["story_causal_gaps"]
+        ):
+            primary = deepcopy(context.shared_data["story_beats_draft"])
+            report = {
+                "passed": True,
+                "summary": "No causal gaps required supporting-beat review.",
+                "findings": [],
+            }
+            model = "deterministic-no-supporting-beats"
+            input_tokens = 0
+            output_tokens = 0
+        else:
+            response_schema = _review_supporting_beats_response_schema(
+                context.shared_data["story_causal_gaps"]
+            )
+            response = context.text_generation_provider.generate_json(
+                prompt=prompt,
+                model=context.config.text_generation.model,
+                temperature=temperature,
+                response_schema=_strict_api_schema(response_schema),
+                response_name="supporting_beat_review",
+            )
+            normalized = _strip_optional_nulls(
+                response.data,
+                response_schema,
+            )
+            report = normalized["story_beat_review"]
+            primary = assemble_interpolated_story_beats(
+                major_beats=context.shared_data["story_major_beats"],
+                causal_gaps=context.shared_data["story_causal_gaps"],
+                supporting_beats_by_gap=normalized[
+                    "supporting_beats_by_gap"
+                ],
+            )
+            model = response.model
+            input_tokens = response.input_tokens
+            output_tokens = response.output_tokens
+
+        if not report["passed"]:
+            raise ValueError(
+                _review_failure_message(
+                    report_filename=self.report_filename,
+                    report=report,
+                )
+            )
+        self._validate_review(context, primary, report)
+        return StepResult(
+            output={
+                self.primary_key: primary,
+                self.report_key: report,
+            },
+            prompt=prompt,
+            prompt_version="v2",
+            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            model=model,
+            temperature=temperature,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            metadata={
+                "major_beat_count": len(
+                    context.shared_data["story_major_beats"]["beats"]
+                ),
+                "supporting_beat_count": sum(
+                    beat["beat_level"] == "supporting"
+                    for beat in primary["beats"]
+                ),
+            },
+        )
+
     def _build_prompt(self, context: StepContext) -> str:
+        draft_supporting = [
+            beat
+            for beat in context.shared_data["story_beats_draft"]["beats"]
+            if beat["beat_level"] == "supporting"
+        ]
         return (
-            "Audit and revise the draft story beats. Return both a review report and "
-            "the complete reviewed beat artifact.\n\nSTORY REQUIREMENTS\n"
+            "Audit and revise only the draft supporting beats. Return a review "
+            "report and gap-keyed reviewed supporting beat content. The application "
+            "preserves and reinserts every major beat; never return or revise a "
+            "major beat.\n\nSTORY REQUIREMENTS\n"
             f"{json.dumps(context.shared_data['story_requirements'], ensure_ascii=False, indent=2)}"
-            "\n\nDRAFT STORY BEATS\n"
-            f"{json.dumps(context.shared_data['story_beats_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nREAD-ONLY GAP CONTEXTS\n"
+            f"{json.dumps(_causal_gap_contexts(major_beats=context.shared_data['story_major_beats'], causal_gaps=context.shared_data['story_causal_gaps']), ensure_ascii=False, indent=2)}"
+            "\n\nDRAFT SUPPORTING BEATS\n"
+            f"{json.dumps(draft_supporting, ensure_ascii=False, indent=2)}"
+            "\n\nCHARACTER PROFILES\n"
+            f"{json.dumps(context.shared_data['character_profiles'], ensure_ascii=False, indent=2)}"
             "\n\nDetect missing state changes, repeated facts or warnings, weak turning "
             "actions, unexplained causes, offscreen key events, and removable beats. "
-            "Apply every necessary merge, removal, addition, or revision in story_beats. "
-            "Preserve hard requirements and do not create chapters or scenes."
+            "Apply every necessary merge, removal, addition, or revision in "
+            "supporting_beats_by_gap. "
+            "Preserve hard requirements and do not create chapters or scenes. Ensure "
+            "each supporting beat provides a necessary causal bridge rather than a "
+            "restatement or extra description. Return one required key for every "
+            "gap_id and at least one supporting beat under each key. The application "
+            "assigns beat_id, beat_level, parent_major_beat_id, and source_gap_ids. "
+            "Check that every participant has one distinct, locally rational "
+            "character_states entry and that no character knows later information. "
+            "Apply all blocking corrections before returning. Set passed=true when "
+            "the returned supporting beats have no unresolved blocking issue, even "
+            "when the draft required corrections. Findings describe corrections "
+            "already applied. Set passed=false only when a blocking issue cannot be "
+            "corrected in the returned supporting beats."
         )
 
     def _validate_review(
@@ -324,6 +1200,11 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
         primary: dict[str, Any],
         report: dict[str, Any],
     ) -> None:
+        validate_interpolated_story_beats(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+            interpolated_beats=primary,
+        )
         draft_ids = {
             beat["beat_id"] for beat in context.shared_data["story_beats_draft"]["beats"]
         }
@@ -349,6 +1230,49 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
                 )
 
 
+def _review_supporting_beats_response_schema(
+    causal_gaps: dict[str, Any],
+) -> dict[str, Any]:
+    supporting_schema = _supporting_beats_response_schema(causal_gaps)
+    report_schema = _load_dereferenced_schema(
+        "story-beat-review.schema.json"
+    )
+    return {
+        "type": "object",
+        "required": [
+            "story_beat_review",
+            "supporting_beats_by_gap",
+        ],
+        "additionalProperties": False,
+        "properties": {
+            "story_beat_review": report_schema,
+            "supporting_beats_by_gap": supporting_schema["properties"][
+                "supporting_beats_by_gap"
+            ],
+        },
+    }
+
+
+def _review_failure_message(
+    *,
+    report_filename: str,
+    report: dict[str, Any],
+) -> str:
+    detail = report["summary"]
+    findings = report.get("findings", [])
+    if findings:
+        first = findings[0]
+        reason = first.get("reason") or first.get("message")
+        instruction = first.get("instruction")
+        if reason:
+            detail += f"; first finding: {reason}"
+        if instruction:
+            detail += f"; required correction: {instruction}"
+    return (
+        f"{report_filename} reports unresolved semantic findings: {detail}"
+    )
+
+
 class ReviewStoryPlotStep(_BeatFirstReviewStep):
     name = "step-02e-review-story-plot"
     schema_name = "step-02e-review-story-plot.schema.json"
@@ -365,6 +1289,32 @@ class ReviewStoryPlotStep(_BeatFirstReviewStep):
     response_name = "story_plot_review"
     mock_primary_filename = "story-plot.reviewed.json"
 
+    def retry_phase_for_error(self, error: Exception) -> str | None:
+        if isinstance(error, UpstreamStoryRequirementError):
+            return "none"
+        return None
+
+    def _unresolved_review_error(
+        self,
+        *,
+        report: dict[str, Any],
+        detail: str,
+    ) -> Exception:
+        if any(
+            finding["code"] == "upstream_requirement_gap"
+            for finding in report["findings"]
+        ):
+            return UpstreamStoryRequirementError(
+                "Plot review found a hard requirement that is not realized by "
+                "story beats; rerun from "
+                "step-02b0-realize-story-requirements. "
+                f"Review detail: {detail}"
+            )
+        return super()._unresolved_review_error(
+            report=report,
+            detail=detail,
+        )
+
     def _build_prompt(self, context: StepContext) -> str:
         return (
             "Audit and revise the draft plot. Return both a review report and the "
@@ -379,7 +1329,15 @@ class ReviewStoryPlotStep(_BeatFirstReviewStep):
             "and coincidental rescue. Ensure plot_threads[].beat_ids exactly match "
             "the reviewed beats' affected_plot_thread_ids in both directions; remove "
             "any inferred membership that the beat does not declare. Apply every "
-            "correction in story_plot without creating chapters or scenes."
+            "correction in story_plot without creating chapters or scenes. "
+            "The application reconstructs main_beat_ids and every plot thread's "
+            "beat_ids from reviewed beats; do not use those lists to infer new "
+            "memberships. Apply all correctable findings before returning. Findings "
+            "describe corrections already applied, and passed must be true when the "
+            "returned plot has no unresolved blocking issue. Set passed=false only "
+            "when a blocking issue cannot be corrected in the plot. If a hard "
+            "requirement needs a beat that does not exist, use finding code "
+            "upstream_requirement_gap and do not invent that fact in the plot."
         )
 
     def _validate_review(
@@ -389,6 +1347,10 @@ class ReviewStoryPlotStep(_BeatFirstReviewStep):
         report: dict[str, Any],
     ) -> None:
         del report
+        restore_plot_beat_memberships(
+            plot=primary,
+            beats=context.shared_data["story_beats"],
+        )
         beat_memberships = {
             (beat["beat_id"], thread_id)
             for beat in context.shared_data["story_beats"]["beats"]
@@ -446,6 +1408,98 @@ class ReviewStoryPlotStep(_BeatFirstReviewStep):
             )
 
 
+class UpstreamStoryRequirementError(ValueError):
+    pass
+
+
+def restore_plot_beat_memberships(
+    *,
+    plot: dict[str, Any],
+    beats: dict[str, Any],
+) -> None:
+    ordered_beats = beats["beats"]
+    declared_thread_ids = {
+        thread_id
+        for beat in ordered_beats
+        for thread_id in beat["affected_plot_thread_ids"]
+    }
+    plot["plot_threads"] = [
+        thread
+        for thread in plot["plot_threads"]
+        if thread["thread_id"] in declared_thread_ids
+    ]
+    present_thread_ids = {
+        thread["thread_id"] for thread in plot["plot_threads"]
+    }
+    missing_thread_ids = declared_thread_ids - present_thread_ids
+    if missing_thread_ids:
+        raise ValueError(
+            "Plot is missing declared thread definitions: "
+            f"{sorted(missing_thread_ids)}"
+        )
+    plot["main_beat_ids"] = [
+        beat["beat_id"] for beat in ordered_beats
+    ]
+    for thread in plot["plot_threads"]:
+        thread_id = thread["thread_id"]
+        thread["beat_ids"] = [
+            beat["beat_id"]
+            for beat in ordered_beats
+            if thread_id in beat["affected_plot_thread_ids"]
+        ]
+
+
+class PlanCausalDebtsStep(_BeatFirstGenerationStep):
+    name = "step-02e1-plan-causal-debts"
+    schema_name = "step-02e1-plan-causal-debts.schema.json"
+    input_keys = ("story_beats", "story_plot")
+    artifact_key = "story_causal_debts"
+    artifact_schema_name = "story-causal-debts.schema.json"
+    canonical_filename = "story-causal-debts.json"
+    mock_filename = "story-causal-debts.json"
+    response_name = "story_causal_debts"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Plan delayed consequences as explicit causal debts.\n\n"
+            "REVIEWED STORY BEATS\n"
+            f"{self._json(context.shared_data['story_beats'])}\n\n"
+            "REVIEWED STORY PLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "Rules:\n"
+            "- Create at least one causal debt for every beat with a decision or "
+            "irreversible_consequence.\n"
+            "- Select source_beat_id carefully. The application copies "
+            "source_decision from that reviewed beat, so do not use the field to "
+            "paraphrase or alter the source decision.\n"
+            "- Separate the immediate result from the delayed consequence.\n"
+            "- Reference only reviewed beat IDs for the source, earliest "
+            "manifestation, deadline, payoff, and beat-completed conditions.\n"
+            "- A payoff must not precede its earliest manifestation or exceed its "
+            "deadline.\n"
+            "- Use planned_ending_status=intentionally_open with no payoff when the "
+            "story deliberately ends before collection. Unpaid debt is not an error.\n"
+            "- Explain the intended ending effect for every debt.\n"
+            "- Do not create scenes, chapters, or prose.\n"
+            "- Return only one JSON object matching story-causal-debts.schema.json."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        restore_causal_debt_source_decisions(
+            beats=context.shared_data["story_beats"],
+            causal_debts=artifact,
+        )
+        validate_story_causal_debts(
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            causal_debts=artifact,
+        )
+
+
 class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
     name = "step-02f-finalize-story-design"
     schema_name = "step-02f-finalize-story-design.schema.json"
@@ -453,6 +1507,7 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
         "story_requirements",
         "story_beats",
         "story_plot",
+        "story_causal_debts",
         "character_profiles",
     )
     artifact_key = "story_design"
@@ -470,6 +1525,8 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
             f"{self._json(context.shared_data['story_beats'])}\n\n"
             "REVIEWED STORY PLOT\n"
             f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "CAUSAL DEBT PLAN\n"
+            f"{self._json(context.shared_data['story_causal_debts'])}\n\n"
             "CHARACTER PROFILES\n"
             f"{self._json(context.shared_data['character_profiles'])}\n\n"
             "Rules:\n"
@@ -477,6 +1534,7 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
             "- Derive theme progression, character and relationship arcs, "
             "foreshadowing, information reveals, and continuity constraints from "
             "existing beats.\n"
+            "- Preserve causal-debt manifestation and payoff timing in the design.\n"
             "- Add scene assembly requirements, but do not create scenes or chapters.\n"
             "- Reference only existing beat and character IDs.\n"
             "- Return only one JSON object matching story-design.schema.json."
@@ -498,7 +1556,13 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
 class AssembleStoryScenesStep(_BeatFirstGenerationStep):
     name = "step-02g-assemble-story-scenes"
     schema_name = "step-02g-assemble-story-scenes.schema.json"
-    input_keys = ("story_beats", "story_plot", "story_design", "character_profiles")
+    input_keys = (
+        "story_beats",
+        "story_plot",
+        "story_causal_debts",
+        "story_design",
+        "character_profiles",
+    )
     artifact_key = "story_scenes_draft"
     artifact_schema_name = "story-scenes.schema.json"
     canonical_filename = "story-scenes.draft.json"
@@ -511,9 +1575,16 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             f"{self._json(context.shared_data['story_beats'])}\n\nPLOT\n"
             f"{self._json(context.shared_data['story_plot'])}\n\nSTORY DESIGN\n"
             f"{self._json(context.shared_data['story_design'])}\n\n"
-            "Combine beats when time, place, goal, and conflict remain continuous. "
-            "Split when goal, strategy, viewpoint, or conflict changes. Assign every "
-            "beat exactly once, preserve plot order, and do not create chapters."
+            "CAUSAL DEBT PLAN\n"
+            f"{self._json(context.shared_data['story_causal_debts'])}\n\n"
+            "Combine beat functions when time, place, goal, and conflict remain "
+            "continuous. Split a beat across scenes when its signal, recognition, "
+            "conflict, choice, execution, or immediate result needs a distinct "
+            "dramatic setting. Populate beat_realizations so included_beat_ids match "
+            "their beat IDs in order. Realize every declared beat scene function "
+            "exactly once across all scenes; a beat may appear in multiple consecutive "
+            "scenes. Preserve plot order and keep every causal-debt manifestation and "
+            "payoff within its planned schedule. Do not create chapters."
         )
 
 
@@ -521,7 +1592,7 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
     name = "step-02h-review-story-scenes"
     schema_name = "step-02h-review-story-scenes.schema.json"
     input_keys = (
-        "story_beats", "story_plot", "story_design",
+        "story_beats", "story_plot", "story_causal_debts", "story_design",
         "story_scenes_draft", "character_profiles",
     )
     primary_key = "story_scenes"
@@ -537,6 +1608,8 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             "Audit and revise draft scenes. Return a review report and complete "
             "reviewed scenes.\n\nDRAFT SCENES\n"
             f"{json.dumps(context.shared_data['story_scenes_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nCAUSAL DEBT PLAN\n"
+            f"{json.dumps(context.shared_data['story_causal_debts'], ensure_ascii=False, indent=2)}"
             "\n\nDetect missing state change, repeated conclusions or warnings, "
             "offscreen key events, unjustified participants, missing consequences, "
             "deletable scenes, unnecessary splits, and overloaded conflicts.\n\n"
@@ -549,8 +1622,10 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             "blocking issue, even when the original draft required corrections.\n"
             "- Set passed=false only when a blocking issue cannot be corrected in "
             "story_scenes, and explain that remaining issue in the first finding.\n"
-            "- Assign every beat exactly once, preserve plot order, and reference "
-            "only existing beat and character IDs."
+            "- Realize every declared beat scene function exactly once. A beat may "
+            "span multiple consecutive scenes, but the same function must not be "
+            "repeated. Keep included_beat_ids and beat_realizations aligned, preserve "
+            "plot order, and reference only existing beat and character IDs."
         )
 
     def _validate_review(
@@ -676,6 +1751,9 @@ class ConvertToScenarioOutlineStep(Step):
             design=context.shared_data["story_design"],
             scenes=context.shared_data["story_scenes"],
             chapters=context.shared_data["story_chapters"],
+            target_characters=(
+                context.config.scenario_body_generation.target_characters
+            ),
         )
         return StepResult(
             output={
@@ -702,9 +1780,13 @@ def build_beat_first_steps() -> list[Step]:
     return [
         OrganizeStoryRequirementsStep(),
         GenerateStoryBeatsStep(),
+        RealizeStoryRequirementsStep(),
+        DetectCausalGapsStep(),
+        InterpolateStoryBeatsStep(),
         ReviewStoryBeatsStep(),
         BuildStoryPlotStep(),
         ReviewStoryPlotStep(),
+        PlanCausalDebtsStep(),
         FinalizeStoryDesignStep(),
         AssembleStoryScenesStep(),
         ReviewStoryScenesStep(),

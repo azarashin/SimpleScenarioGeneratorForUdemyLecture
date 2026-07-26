@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -205,6 +206,7 @@ class UnderLengthOnceProvider(TextGenerationProvider):
         self.delegate = ScenarioBodyMockTextGenerationProvider()
         self.calls = 0
         self.prompts: list[str] = []
+        self.initial_state_updates = None
 
     def generate_json(self, *, prompt: str, model: str, temperature: float):
         self.calls += 1
@@ -215,8 +217,15 @@ class UnderLengthOnceProvider(TextGenerationProvider):
             temperature=temperature,
         )
         if self.calls == 1:
+            self.initial_state_updates = deepcopy(
+                response.data["scenario_sections"][0]["state_updates"]
+            )
             for block in response.data["scenario_sections"][0]["narrative_blocks"]:
                 block["text"] = "too short"
+        else:
+            response.data["scenario_sections"][0]["state_updates"][
+                "state_change_evidence"
+            ] = []
         return response
 
 
@@ -421,13 +430,20 @@ def test_openai_provider_uses_responses_api_and_parses_json() -> None:
         "character_locations",
         "possessions",
         "known_information",
+        "explained_concepts",
+        "demonstrated_claims",
+        "forbidden_restatements",
         "relationship_changes",
         "introduced_entities",
         "unresolved_plot_threads",
         "resolved_plot_threads",
+        "state_change_evidence",
         "completed_event_ids",
         "continuity_summary",
     }
+    assert set(section_schema["properties"]["state_updates"]["required"]) == set(
+        section_schema["properties"]["state_updates"]["properties"]
+    )
 
 
 def test_openai_provider_accepts_step_specific_response_schema() -> None:
@@ -613,6 +629,9 @@ def test_under_length_section_is_supplemented_before_checkpoint_is_saved(
         event.get("event") == "subsection_supplement_succeeded"
         for event in trace.events
     ) == 1
+    assert output["scenario_sections"][0]["state_updates"] == (
+        provider.initial_state_updates
+    )
     assert not any(
         event.get("event") == "step_retry_scheduled" for event in trace.events
     )
@@ -756,3 +775,43 @@ def test_failed_run_keeps_completed_section_and_resume_only_generates_missing_on
         and event.get("section_no") == 1
         for event in trace.events
     )
+def test_section_generation_restores_plan_owned_structure_contract() -> None:
+    generated = {
+        "structure_metrics": {
+            "scene_count": 99,
+            "state_change_count": 99,
+            "major_decision_count": 99,
+        },
+        "state_updates": {
+            "completed_event_ids": ["invented-event"],
+        },
+    }
+    target = {
+        "key_events": [
+            {"event_id": "phase-1-beat-1"},
+            {"event_id": "phase-1-beat-2"},
+        ]
+    }
+    subsection = {
+        "structural_budget": {
+            "scene_count": 2,
+            "state_changes_required": 1,
+            "major_decisions_required": 1,
+        }
+    }
+
+    GenerateSectionsStep._restore_generated_structure_contract(
+        generated,
+        target_section=target,
+        subsection=subsection,
+    )
+
+    assert generated["state_updates"]["completed_event_ids"] == [
+        "phase-1-beat-1",
+        "phase-1-beat-2",
+    ]
+    assert generated["structure_metrics"] == {
+        "scene_count": 2,
+        "state_change_count": 1,
+        "major_decision_count": 1,
+    }

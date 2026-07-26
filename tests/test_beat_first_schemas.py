@@ -90,6 +90,36 @@ def story_beats() -> dict[str, object]:
         "beats": [
             {
                 "beat_id": "beat-cash-shortage",
+                "beat_level": "major",
+                "parent_major_beat_id": None,
+                "source_gap_ids": [],
+                "scene_functions": ["execution"],
+                "character_states": [
+                    {
+                        "character_id": "c-takase",
+                        "goal": "raise cash",
+                        "fear": "miss the deadline",
+                        "belief": "sales can recover",
+                        "blind_spot": "ignores payment timing",
+                        "known_information": ["cash is low"],
+                        "misunderstanding": "booked sales equal cash",
+                        "preferred_choice": "seek financing",
+                        "personal_cost": "lose credibility",
+                        "rational_basis": "past sales arrived on time",
+                    },
+                    {
+                        "character_id": "c-accountant",
+                        "goal": "make the deadline explicit",
+                        "fear": "payroll failure",
+                        "belief": "cash must drive the decision",
+                        "blind_spot": "expects numbers alone to persuade",
+                        "known_information": ["cash ends in one month"],
+                        "misunderstanding": None,
+                        "preferred_choice": "cut costs immediately",
+                        "personal_cost": "carry financial blame",
+                        "rational_basis": "confirmed cash flow",
+                    },
+                ],
                 "goal": "会社の資金状態を確定する。",
                 "conflict": "経営陣は危機の深刻さを共有できていない。",
                 "state_before": "資金不足は懸念に留まっている。",
@@ -103,6 +133,36 @@ def story_beats() -> dict[str, object]:
             },
             {
                 "beat_id": "beat-ip-collateral-decision",
+                "beat_level": "supporting",
+                "parent_major_beat_id": "beat-default-risk",
+                "source_gap_ids": ["gap-cash-to-default"],
+                "scene_functions": ["execution"],
+                "character_states": [
+                    {
+                        "character_id": "c-takase",
+                        "goal": "secure the loan",
+                        "fear": "lose the company",
+                        "belief": "repayment will protect the rights",
+                        "blind_spot": "underestimates default",
+                        "known_information": ["collateral is required"],
+                        "misunderstanding": "success is repeatable",
+                        "preferred_choice": "accept collateral",
+                        "personal_cost": "lose the work",
+                        "rational_basis": "no safer loan remains",
+                    },
+                    {
+                        "character_id": "c-bank-manager",
+                        "goal": "secure repayment",
+                        "fear": "approve an unsecured risk",
+                        "belief": "the rights are recoverable assets",
+                        "blind_spot": "ignores their symbolic value",
+                        "known_information": ["the loan lacks coverage"],
+                        "misunderstanding": None,
+                        "preferred_choice": "require collateral",
+                        "personal_cost": "own a bad approval",
+                        "rational_basis": "bank policy requires security",
+                    },
+                ],
                 "goal": "融資条件を確定し、会社の資金を確保する。",
                 "conflict": "会社存続には融資が必要だが、失敗すれば作品の権利を失う。",
                 "state_before": "通常融資を受けられる可能性が残っている。",
@@ -120,6 +180,36 @@ def story_beats() -> dict[str, object]:
             },
             {
                 "beat_id": "beat-default-risk",
+                "beat_level": "major",
+                "parent_major_beat_id": None,
+                "source_gap_ids": [],
+                "scene_functions": ["execution"],
+                "character_states": [
+                    {
+                        "character_id": "c-takase",
+                        "goal": "stop enforcement",
+                        "fear": "lose the rights",
+                        "belief": "more time can solve it",
+                        "blind_spot": "keeps hiding information",
+                        "known_information": ["repayment has failed"],
+                        "misunderstanding": "the bank can waive terms",
+                        "preferred_choice": "request an extension",
+                        "personal_cost": "lose authority",
+                        "rational_basis": "transfer has not happened yet",
+                    },
+                    {
+                        "character_id": "c-bank-manager",
+                        "goal": "enforce the agreement",
+                        "fear": "lose recovery rights",
+                        "belief": "contract terms are binding",
+                        "blind_spot": "ignores creative harm",
+                        "known_information": ["default occurred"],
+                        "misunderstanding": None,
+                        "preferred_choice": "issue notice",
+                        "personal_cost": "own a failed recovery",
+                        "rational_basis": "the deadline passed",
+                    },
+                ],
                 "goal": "事業失敗後の権利状態を確定する。",
                 "conflict": "返済猶予を得られなければ作品の権利を維持できない。",
                 "state_before": "担保権の実行は契約上の可能性に留まっている。",
@@ -136,6 +226,11 @@ def story_beats() -> dict[str, object]:
             },
         ],
     }
+
+
+@pytest.fixture
+def story_causal_gaps() -> dict[str, object]:
+    return _golden_example("story-causal-gaps.json")
 
 
 @pytest.fixture
@@ -279,6 +374,7 @@ def story_design() -> dict[str, object]:
     [
         ("story-requirements.schema.json", "story_requirements"),
         ("story-beats.schema.json", "story_beats"),
+        ("story-causal-gaps.schema.json", "story_causal_gaps"),
         ("story-plot.schema.json", "story_plot"),
         ("story-design.schema.json", "story_design"),
     ],
@@ -309,6 +405,28 @@ def test_story_beats_rejects_chapter_assignment(
 ) -> None:
     invalid = copy.deepcopy(story_beats)
     invalid["beats"][0]["chapter_no"] = 1  # type: ignore[index]
+
+    errors = list(_validator("story-beats.schema.json").iter_errors(invalid))
+
+    assert errors
+
+
+def test_story_beats_requires_hierarchy_fields(
+    story_beats: dict[str, object],
+) -> None:
+    invalid = copy.deepcopy(story_beats)
+    del invalid["beats"][0]["beat_level"]  # type: ignore[index]
+
+    errors = list(_validator("story-beats.schema.json").iter_errors(invalid))
+
+    assert errors
+
+
+def test_story_beats_rejects_unknown_beat_level(
+    story_beats: dict[str, object],
+) -> None:
+    invalid = copy.deepcopy(story_beats)
+    invalid["beats"][0]["beat_level"] = "minor"  # type: ignore[index]
 
     errors = list(_validator("story-beats.schema.json").iter_errors(invalid))
 

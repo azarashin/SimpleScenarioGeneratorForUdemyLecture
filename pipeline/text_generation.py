@@ -231,11 +231,18 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         )
         narration_characters = sum(not character.isspace() for character in narration)
         target_characters = min(max_characters, max(min_characters, requested_target))
-        padding_needed = max(
+        structural_budget = subsection.get("structural_budget", {})
+        dialogue_ratio = float(structural_budget.get("dialogue_ratio", 0.45))
+        desired_dialogue_characters = round(target_characters * dialogue_ratio)
+        dialogue_padding = max(0, desired_dialogue_characters - dialogue_characters)
+        if dialogue_padding:
+            dialogue_blocks[-1]["text"] += " " + ("x" * dialogue_padding)
+            dialogue_characters += dialogue_padding
+        narration_padding = max(
             0, target_characters - dialogue_characters - narration_characters
         )
-        if padding_needed:
-            narration += " " + ("x" * padding_needed)
+        if narration_padding:
+            narration += " " + ("x" * narration_padding)
         character_locations = [
             {
                 "character_id": item["character_id"],
@@ -260,12 +267,26 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
                         },
                         *dialogue_blocks,
                     ],
+                    "structure_metrics": {
+                        "scene_count": subsection.get(
+                            "structural_budget", {}
+                        ).get("scene_count", 1),
+                        "state_change_count": subsection.get(
+                            "structural_budget", {}
+                        ).get("state_changes_required", 1),
+                        "major_decision_count": subsection.get(
+                            "structural_budget", {}
+                        ).get("major_decisions_required", 0),
+                    },
                     "state_updates": {
                         "character_locations": character_locations,
                         "possessions": [],
                         "known_information": list(
                             planned_updates["known_information"]
                         ),
+                        "explained_concepts": [],
+                        "demonstrated_claims": [],
+                        "forbidden_restatements": [],
                         "relationship_changes": list(
                             planned_updates["relationship_changes"]
                         ),
@@ -276,6 +297,51 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
                         "resolved_plot_threads": list(
                             planned_updates["resolved_thread_ids"]
                         ),
+                        "state_change_evidence": [
+                            {
+                                "state_change_id": (
+                                    f"change-{chapter_no}-{section_no}-{subsection_no}"
+                                ),
+                                "affected_state_fields": (
+                                    [
+                                        field
+                                        for field, values in (
+                                            (
+                                                "known_information",
+                                                planned_updates[
+                                                    "known_information"
+                                                ],
+                                            ),
+                                            (
+                                                "relationship_changes",
+                                                planned_updates[
+                                                    "relationship_changes"
+                                                ],
+                                            ),
+                                            (
+                                                "unresolved_plot_threads",
+                                                planned_updates[
+                                                    "opened_thread_ids"
+                                                ],
+                                            ),
+                                            (
+                                                "resolved_plot_threads",
+                                                planned_updates[
+                                                    "resolved_thread_ids"
+                                                ],
+                                            ),
+                                        )
+                                        if values
+                                    ]
+                                    or ["character_state"]
+                                ),
+                                "description": (
+                                    f"The target beat changes the story state: {events}."
+                                ),
+                                "evidence_event_ids": completed_event_ids,
+                                "effective_event_id": completed_event_ids[-1],
+                            }
+                        ],
                         "completed_event_ids": completed_event_ids,
                         "continuity_summary": (
                             f"Chapter {chapter_no} section {section_no} beat "
@@ -426,16 +492,66 @@ def _scenario_section_response_schema() -> dict[str, Any]:
             "description": non_empty_string,
         },
     }
+    state_change_evidence_schema = {
+        "type": "object",
+        "required": [
+            "state_change_id",
+            "affected_state_fields",
+            "description",
+            "evidence_event_ids",
+            "effective_event_id",
+        ],
+        "additionalProperties": False,
+        "properties": {
+            "state_change_id": {
+                "type": "string",
+                "pattern": r"^change-[a-z0-9][a-z0-9-]*$",
+            },
+            "affected_state_fields": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "string",
+                    "enum": [
+                        "possessions",
+                        "known_information",
+                        "relationship_changes",
+                        "introduced_entities",
+                        "unresolved_plot_threads",
+                        "resolved_plot_threads",
+                        "character_state",
+                    ],
+                },
+            },
+            "description": non_empty_string,
+            "evidence_event_ids": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "string",
+                    "pattern": r"^phase-[0-9]+-beat-[0-9]+$",
+                },
+            },
+            "effective_event_id": {
+                "type": "string",
+                "pattern": r"^phase-[0-9]+-beat-[0-9]+$",
+            },
+        },
+    }
     state_updates_schema = {
         "type": "object",
         "required": [
             "character_locations",
             "possessions",
             "known_information",
+            "explained_concepts",
+            "demonstrated_claims",
+            "forbidden_restatements",
             "relationship_changes",
             "introduced_entities",
             "unresolved_plot_threads",
             "resolved_plot_threads",
+            "state_change_evidence",
             "completed_event_ids",
             "continuity_summary",
         ],
@@ -450,6 +566,18 @@ def _scenario_section_response_schema() -> dict[str, Any]:
                 "items": possession_schema,
             },
             "known_information": {
+                "type": "array",
+                "items": non_empty_string,
+            },
+            "explained_concepts": {
+                "type": "array",
+                "items": non_empty_string,
+            },
+            "demonstrated_claims": {
+                "type": "array",
+                "items": non_empty_string,
+            },
+            "forbidden_restatements": {
                 "type": "array",
                 "items": non_empty_string,
             },
@@ -469,6 +597,11 @@ def _scenario_section_response_schema() -> dict[str, Any]:
                 "type": "array",
                 "items": non_empty_string,
             },
+            "state_change_evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": state_change_evidence_schema,
+            },
             "completed_event_ids": {
                 "type": "array",
                 "items": {
@@ -486,6 +619,7 @@ def _scenario_section_response_schema() -> dict[str, Any]:
             "section_no",
             "section_title",
             "narrative_blocks",
+            "structure_metrics",
             "state_updates",
         ],
         "additionalProperties": False,
@@ -497,6 +631,20 @@ def _scenario_section_response_schema() -> dict[str, Any]:
                 "type": "array",
                 "minItems": 2,
                 "items": block_schema,
+            },
+            "structure_metrics": {
+                "type": "object",
+                "required": [
+                    "scene_count",
+                    "state_change_count",
+                    "major_decision_count",
+                ],
+                "additionalProperties": False,
+                "properties": {
+                    "scene_count": {"type": "integer", "minimum": 1},
+                    "state_change_count": {"type": "integer", "minimum": 0},
+                    "major_decision_count": {"type": "integer", "minimum": 0},
+                },
             },
             "state_updates": state_updates_schema,
         },

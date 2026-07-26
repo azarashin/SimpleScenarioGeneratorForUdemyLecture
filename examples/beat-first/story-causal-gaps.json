@@ -1,0 +1,88 @@
+{
+  "requirements_title": "担保にした物語",
+  "major_beat_ids": [
+    "beat-cash-deadline",
+    "beat-collateral-signed",
+    "beat-event-fails",
+    "beat-enforcement-notice",
+    "beat-rights-transfer-agreed"
+  ],
+  "transition_assessments": [
+    {
+      "assessment_id": "assessment-cash-to-collateral",
+      "from_major_beat_id": "beat-cash-deadline",
+      "to_major_beat_id": "beat-collateral-signed",
+      "status": "gap",
+      "gap_id": "gap-cash-to-collateral",
+      "gap_types": ["information", "relationship", "option_constraint"],
+      "explanation": "資金期限の判明だけでは、知的財産を担保にする決断へ進む条件と共同創業者の対立が不足している。",
+      "missing_preconditions": [
+        "無担保融資が拒否される",
+        "知的財産担保という選択肢が提示される",
+        "共同創業者が担保設定に反対する"
+      ],
+      "supporting_beat_proposals": [
+        {
+          "purpose": "安全な融資手段を失わせる",
+          "required_state_change": "無担保融資が利用可能な選択肢から外れる"
+        },
+        {
+          "purpose": "担保条件と代償を具体化する",
+          "required_state_change": "知的財産を失う危険が当事者に認識される"
+        },
+        {
+          "purpose": "決断を人間関係上の転換点にする",
+          "required_state_change": "共同創業者間の合意が崩れる"
+        }
+      ]
+    },
+    {
+      "assessment_id": "assessment-collateral-to-failure",
+      "from_major_beat_id": "beat-collateral-signed",
+      "to_major_beat_id": "beat-event-fails",
+      "status": "gap",
+      "gap_id": "gap-collateral-to-failure",
+      "gap_types": ["motivation", "state_transition", "consequence"],
+      "explanation": "融資成立から事業失敗へ直接進むと、資金の使途と失敗を招く選択が描かれない。",
+      "missing_preconditions": [
+        "調達資金を高リスク施策へ集中する決定が行われる"
+      ],
+      "supporting_beat_proposals": [
+        {
+          "purpose": "短期成功を狙う判断を行わせる",
+          "required_state_change": "調達資金の大半が一つのイベントへ拘束される"
+        }
+      ]
+    },
+    {
+      "assessment_id": "assessment-failure-to-enforcement",
+      "from_major_beat_id": "beat-event-fails",
+      "to_major_beat_id": "beat-enforcement-notice",
+      "status": "sufficient",
+      "gap_id": null,
+      "gap_types": [],
+      "explanation": "イベント失敗による返済不能が担保権実行通知を直接引き起こす。",
+      "missing_preconditions": [],
+      "supporting_beat_proposals": []
+    },
+    {
+      "assessment_id": "assessment-enforcement-to-resolution",
+      "from_major_beat_id": "beat-enforcement-notice",
+      "to_major_beat_id": "beat-rights-transfer-agreed",
+      "status": "gap",
+      "gap_id": "gap-enforcement-to-resolution",
+      "gap_types": ["relationship", "information", "motivation"],
+      "explanation": "権利移転の危機から共同決断へ進むには、創業者間の情報共有と信頼回復が必要である。",
+      "missing_preconditions": [
+        "失敗の全情報が共同創業者間で共有される",
+        "意思決定権を共有する合意が成立する"
+      ],
+      "supporting_beat_proposals": [
+        {
+          "purpose": "解決案を共同決断として成立させる",
+          "required_state_change": "創業者が情報と意思決定権を共有する関係へ変化する"
+        }
+      ]
+    }
+  ]
+}

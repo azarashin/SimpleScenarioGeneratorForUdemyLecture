@@ -68,13 +68,29 @@ def test_conversion_uses_one_scene_per_section_and_one_beat_per_subsection() -> 
     assert first_chapter["sections"][1]["section_title"] == "安全な融資の消失"
     assert len(first_chapter["sections"][1]["subsections"]) == 2
     assert first_trace["sections"][1]["scene_id"] == "scene-bank-offer"
+    first_subsection = first_chapter["sections"][1]["subsections"][0]
+    assert first_subsection["structural_budget"] == {
+        "target_characters": 1200,
+        "beat_count": 1,
+        "scene_count": 1,
+        "dialogue_ratio": 0.55,
+        "narration_ratio": 0.45,
+        "state_changes_required": 1,
+        "major_decisions_required": 0,
+        "unresolved_elements_required": 1,
+    }
+    assert {
+        state["character_id"] for state in first_subsection["character_states"]
+    } == {"c-takase", "c-kamiya"}
     assert first_trace["sections"][1]["beat_event_mappings"] == [
         {
             "beat_id": "beat-unsecured-loan-refused",
+            "scene_functions": ["execution"],
             "event_id": "phase-2-beat-1",
         },
         {
             "beat_id": "beat-collateral-offer",
+            "scene_functions": ["execution"],
             "event_id": "phase-2-beat-2",
         },
     ]
@@ -93,6 +109,73 @@ def test_conversion_rejects_missing_scene_assignment() -> None:
             scenes=_load("story-scenes.reviewed.json"),
             chapters=chapters,
         )
+
+
+def test_conversion_maps_one_beat_across_multiple_scene_events() -> None:
+    requirements = _load("story-requirements.json")
+    beats = _load("story-beats.reviewed.json")
+    plot = _load("story-plot.reviewed.json")
+    design = _load("story-design.json")
+    scenes = _load("story-scenes.reviewed.json")
+    chapters = _load("story-chapters.reviewed.json")
+    beat = beats["beats"][0]
+    beat["scene_functions"] = ["signal", "execution"]
+    scenes["scenes"][0]["beat_realizations"][0]["scene_functions"] = ["signal"]
+    scenes["scenes"][1]["included_beat_ids"].insert(0, beat["beat_id"])
+    scenes["scenes"][1]["beat_realizations"].insert(
+        0,
+        {
+            "beat_id": beat["beat_id"],
+            "scene_functions": ["execution"],
+        },
+    )
+
+    outline, traceability = convert_beat_first_outline(
+        requirements=requirements,
+        beats=beats,
+        plot=plot,
+        design=design,
+        scenes=scenes,
+        chapters=chapters,
+    )
+
+    mappings = [
+        mapping
+        for chapter in traceability["chapters"]
+        for section in chapter["sections"]
+        for mapping in section["beat_event_mappings"]
+        if mapping["beat_id"] == beat["beat_id"]
+    ]
+    assert [item["scene_functions"] for item in mappings] == [
+        ["signal"],
+        ["execution"],
+    ]
+    assert len({item["event_id"] for item in mappings}) == 2
+    realized_subsections = [
+        subsection
+        for chapter in outline["chapters"]
+        for section in chapter["sections"]
+        for subsection in section["subsections"]
+        if subsection["key_events"][0]["event_id"]
+        in {mapping["event_id"] for mapping in mappings}
+    ]
+    assert [
+        subsection["structural_budget"]["unresolved_elements_required"]
+        for subsection in realized_subsections
+    ] == [
+        len(subsection["planned_state_updates"]["opened_thread_ids"])
+        for subsection in realized_subsections
+    ]
+    assert (
+        realized_subsections[-1]["structural_budget"][
+            "unresolved_elements_required"
+        ]
+        == 0
+    )
+    _validator("scenario-outline.schema.json").validate(outline)
+    _validator("scenario-outline-traceability.schema.json").validate(
+        traceability
+    )
 
 
 def test_conversion_allows_plot_thread_resolved_by_its_only_beat() -> None:

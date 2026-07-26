@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-state-snapshot.schema.json",
+  "title": "Reviewed Story State Snapshot",
+  "type": "object",
+  "required": [
+    "snapshot_version",
+    "plot_id",
+    "semantic_fingerprint",
+    "completed_event_ids",
+    "state_change_ids",
+    "information_reveals",
+    "planned_decisions",
+    "causal_debt_queue",
+    "section_contracts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "snapshot_version": {"const": 1},
+    "plot_id": {"$ref": "story-plot.schema.json#/$defs/plotId"},
+    "semantic_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "completed_event_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}
+    },
+    "state_change_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^change-[a-z0-9][a-z0-9-]*$"}
+    },
+    "information_reveals": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+    },
+    "planned_decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["causal_debt_id", "source_beat_id", "decision"],
+        "additionalProperties": false,
+        "properties": {
+          "causal_debt_id": {"type": "string", "pattern": "^debt-[a-z0-9][a-z0-9-]*$"},
+          "source_beat_id": {"$ref": "story-beats.schema.json#/$defs/beatId"},
+          "decision": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }
+    },
+    "causal_debt_queue": {"$ref": "causal-debt-runtime.schema.json"},
+    "section_contracts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "chapter_no",
+          "section_no",
+          "section_title",
+          "structure_metrics",
+          "state_updates",
+          "block_contracts"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "chapter_no": {"$ref": "common.schema.json#/$defs/positiveInteger"},
+          "section_no": {"$ref": "common.schema.json#/$defs/positiveInteger"},
+          "section_title": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "structure_metrics": {
+            "anyOf": [
+              {"$ref": "scenario-sections.schema.json#/items/properties/structure_metrics"},
+              {"type": "null"}
+            ]
+          },
+          "state_updates": {"$ref": "scenario-sections.schema.json#/items/properties/state_updates"},
+          "block_contracts": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["block_id", "type", "speaker_id"],
+              "additionalProperties": false,
+              "properties": {
+                "block_id": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+                "type": {"enum": ["narration", "dialogue"]},
+                "speaker_id": {
+                  "oneOf": [
+                    {"type": "null"},
+                    {"$ref": "common.schema.json#/$defs/characterId"}
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

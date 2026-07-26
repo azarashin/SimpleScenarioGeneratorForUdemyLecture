@@ -1108,7 +1108,10 @@ class ReviewSectionsStep(Step):
                 "unique block IDs. Preserve all durable state_updates facts unless the repair explicitly makes "
                 "one invalid. Continue from PREVIOUS REVIEWED SECTION without resetting its outcome. Only "
                 "report this section's SECTION OUTLINE event IDs in completed_event_ids; never copy completed "
-                "event IDs from PREVIOUS REVIEWED SECTION. "
+                "event IDs from PREVIOUS REVIEWED SECTION. Preserve explained_concepts, "
+                "demonstrated_claims, and forbidden_restatements as an anti-repetition "
+                "ledger. Do not re-explain or restate an item recorded by the previous "
+                "reviewed section. "
                 "character IDs in the profiles may speak; render incidental NPC speech as "
                 "narration unless that NPC has a profile. Do not merely describe the repair."
             )
@@ -1399,6 +1402,12 @@ class ReviewSectionsStep(Step):
         state_updates_schema = deepcopy(
             section_schema["properties"]["state_updates"]
         )
+        state_updates_schema["required"] = [
+            field
+            for field in state_updates_schema["required"]
+            if field != "completed_event_ids"
+        ]
+        state_updates_schema["properties"].pop("completed_event_ids")
         return {
             "type": "object",
             "required": [
@@ -1502,20 +1511,28 @@ class ReviewSectionsStep(Step):
         if not replacements and patch_data["state_updates"] is None:
             raise ConsistencyCheckError("Section patch does not contain any repair")
 
-        replacements_by_id = {
-            item["block_id"]: deepcopy(item["replacement_blocks"])
-            for item in replacements
-        }
+        reserved_ids = set(original_ids)
+        replacements_by_id: dict[str, list[dict[str, Any]]] = {}
+        for item in replacements:
+            target_id = item["block_id"]
+            normalized = deepcopy(item["replacement_blocks"])
+            for index, block in enumerate(normalized):
+                if index == 0:
+                    block["block_id"] = target_id
+                    continue
+                suffix = index
+                candidate = f"{target_id}-r{suffix:03d}"
+                while candidate in reserved_ids:
+                    suffix += 1
+                    candidate = f"{target_id}-r{suffix:03d}"
+                block["block_id"] = candidate
+                reserved_ids.add(candidate)
+            replacements_by_id[target_id] = normalized
         patched = deepcopy(original_section)
         patched_blocks: list[dict[str, Any]] = []
         for block in original_section["narrative_blocks"]:
             patched_blocks.extend(
                 replacements_by_id.get(block["block_id"], [deepcopy(block)])
-            )
-        final_ids = [block["block_id"] for block in patched_blocks]
-        if len(final_ids) != len(set(final_ids)):
-            raise ConsistencyCheckError(
-                "Section patch produces duplicate narrative block IDs"
             )
         patched["narrative_blocks"] = patched_blocks
         if patch_data["state_updates"] is not None:
@@ -1675,9 +1692,23 @@ class ReviewSectionsStep(Step):
         restored["chapter_no"] = original_section["chapter_no"]
         restored["section_no"] = original_section["section_no"]
         restored["section_title"] = original_section["section_title"]
+        if "structure_metrics" in original_section:
+            restored["structure_metrics"] = deepcopy(
+                original_section["structure_metrics"]
+            )
         restored["state_updates"]["completed_event_ids"] = [
             event["event_id"] for event in outline_section["key_events"]
         ]
+        subsections = outline_section.get("subsections", [])
+        if subsections:
+            required_summary = subsections[-1]["planned_state_updates"][
+                "resulting_state_summary"
+            ]
+            reviewed_summary = restored["state_updates"]["continuity_summary"]
+            if required_summary not in reviewed_summary:
+                restored["state_updates"]["continuity_summary"] = (
+                    f"{reviewed_summary} {required_summary}".strip()
+                )
         return restored
 
     def requires_review_after_success(self, context: StepContext) -> bool:

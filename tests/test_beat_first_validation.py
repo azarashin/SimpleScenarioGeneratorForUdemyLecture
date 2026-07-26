@@ -67,6 +67,98 @@ def test_duplicate_beat_id_is_reported(
     assert "duplicate_id" in _codes(artifacts)
 
 
+def test_major_beat_cannot_have_parent(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    artifacts["beats"]["beats"][0]["parent_major_beat_id"] = (
+        "beat-collateral-signed"
+    )
+
+    assert "major_beat_has_parent" in _codes(artifacts)
+
+
+def test_supporting_beat_requires_parent(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    supporting = next(
+        beat
+        for beat in artifacts["beats"]["beats"]
+        if beat["beat_level"] == "supporting"
+    )
+    supporting["parent_major_beat_id"] = None
+
+    assert "supporting_beat_missing_parent" in _codes(artifacts)
+
+
+def test_supporting_beat_parent_must_be_major(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    supporting_beats = [
+        beat
+        for beat in artifacts["beats"]["beats"]
+        if beat["beat_level"] == "supporting"
+    ]
+    supporting_beats[0]["parent_major_beat_id"] = supporting_beats[1]["beat_id"]
+
+    assert "parent_beat_not_major" in _codes(artifacts)
+
+
+def test_supporting_beat_rejects_unknown_parent(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    supporting = next(
+        beat
+        for beat in artifacts["beats"]["beats"]
+        if beat["beat_level"] == "supporting"
+    )
+    supporting["parent_major_beat_id"] = "beat-unknown"
+
+    assert "unknown_parent_major_beat" in _codes(artifacts)
+
+
+def test_story_requires_at_least_one_major_beat(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    fallback_parent = artifacts["beats"]["beats"][0]["beat_id"]
+    for beat in artifacts["beats"]["beats"]:
+        beat["beat_level"] = "supporting"
+        beat["parent_major_beat_id"] = fallback_parent
+
+    assert "missing_major_beat" in _codes(artifacts)
+
+
+def test_every_participant_requires_character_moment_state(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    artifacts["beats"]["beats"][0]["character_states"].pop()
+
+    assert "missing_character_moment_state" in _codes(artifacts)
+
+
+def test_character_moment_state_rejects_non_participant(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    state = copy.deepcopy(
+        artifacts["beats"]["beats"][0]["character_states"][0]
+    )
+    state["character_id"] = "c-kamiya"
+    artifacts["beats"]["beats"][0]["character_states"].append(state)
+
+    assert "unexpected_character_moment_state" in _codes(artifacts)
+
+
+def test_character_moment_state_rejects_duplicate_character(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    artifacts["beats"]["beats"][0]["character_states"].append(
+        copy.deepcopy(
+            artifacts["beats"]["beats"][0]["character_states"][0]
+        )
+    )
+
+    assert "duplicate_character_moment_state" in _codes(artifacts)
+
+
 def test_causal_self_reference_is_reported(
     artifacts: dict[str, dict[str, Any]],
 ) -> None:

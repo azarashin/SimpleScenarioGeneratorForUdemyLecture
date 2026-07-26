@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
 from io import BytesIO
 import json
 from pathlib import Path
@@ -1473,7 +1474,13 @@ class GenerateSectionsStep(Step):
             profile["character_id"] for profile in character_profiles
         }
         rendered_prompts = []
-        previous_state = create_initial_scenario_state(valid_character_ids)
+        causal_debts = context.shared_data.get("story_causal_debts")
+        traceability = context.shared_data.get("scenario_outline_traceability")
+        previous_state = create_initial_scenario_state(
+            valid_character_ids,
+            causal_debts=causal_debts,
+            traceability=traceability if causal_debts is not None else None,
+        )
         sections_out: list[dict[str, Any]] = []
         input_tokens = 0
         output_tokens = 0
@@ -1483,6 +1490,11 @@ class GenerateSectionsStep(Step):
             for section in chapter["sections"]:
                 merged_blocks: list[dict[str, Any]] = []
                 merged_updates: dict[str, Any] | None = None
+                merged_structure_metrics = {
+                    "scene_count": 0,
+                    "state_change_count": 0,
+                    "major_decision_count": 0,
+                }
                 subsection_count = (
                     len(section.get("subsections", []))
                     if "story_chapters" in context.shared_data
@@ -1490,6 +1502,7 @@ class GenerateSectionsStep(Step):
                 )
                 subsections = self._subsections_for(section, subsection_count)
                 for subsection in subsections:
+                    self._reconcile_unresolved_element_budget(subsection)
                     subsection_no = int(subsection["subsection_no"])
                     target_section = {
                         "section_no": section["section_no"],
@@ -1598,11 +1611,6 @@ class GenerateSectionsStep(Step):
                             model=context.config.text_generation.model,
                             temperature=context.config.temperature_for(self.name),
                         )
-                        schema_validator.validate(
-                            schema_name=self.schema_name,
-                            section="output",
-                            instance=response.data,
-                        )
                         if len(response.data["scenario_sections"]) != 1:
                             raise ValueError(
                                 "Subsection generation must return exactly one section"
@@ -1629,11 +1637,24 @@ class GenerateSectionsStep(Step):
                                 }
                             )
                         self._validate_target(generated_section, chapter, section)
-                        self._normalize_block_ids(
+                        if isinstance(
+                            generated_section.get("narrative_blocks"), list
+                        ):
+                            self._normalize_block_ids(
+                                generated_section,
+                                chapter_no=chapter["chapter_no"],
+                                section_no=section["section_no"],
+                                subsection_no=subsection_no,
+                            )
+                        self._restore_generated_structure_contract(
                             generated_section,
-                            chapter_no=chapter["chapter_no"],
-                            section_no=section["section_no"],
-                            subsection_no=subsection_no,
+                            target_section=target_section,
+                            subsection=subsection,
+                        )
+                        schema_validator.validate(
+                            schema_name=self.schema_name,
+                            section="output",
+                            instance=response.data,
                         )
                         self._validate_forward_progress(
                             generated_section,
@@ -1704,11 +1725,6 @@ class GenerateSectionsStep(Step):
                                             ),
                                         )
                                     )
-                                    schema_validator.validate(
-                                        schema_name=self.schema_name,
-                                        section="output",
-                                        instance=repair_response.data,
-                                    )
                                     if len(repair_response.data["scenario_sections"]) != 1:
                                         raise ValueError(
                                             "Subsection supplement must return exactly one section"
@@ -1718,6 +1734,10 @@ class GenerateSectionsStep(Step):
                                     ][0]
                                     self._restore_target_identity(
                                         repaired_section, chapter, section
+                                    )
+                                    self._preserve_supplement_state_updates(
+                                        original_section=generated_section,
+                                        supplemented_section=repaired_section,
                                     )
                                     removed_character_ids = (
                                         self._normalize_character_state_updates(
@@ -1741,11 +1761,27 @@ class GenerateSectionsStep(Step):
                                     self._validate_target(
                                         repaired_section, chapter, section
                                     )
-                                    self._normalize_block_ids(
+                                    if isinstance(
+                                        repaired_section.get(
+                                            "narrative_blocks"
+                                        ),
+                                        list,
+                                    ):
+                                        self._normalize_block_ids(
+                                            repaired_section,
+                                            chapter_no=chapter["chapter_no"],
+                                            section_no=section["section_no"],
+                                            subsection_no=subsection_no,
+                                        )
+                                    self._restore_generated_structure_contract(
                                         repaired_section,
-                                        chapter_no=chapter["chapter_no"],
-                                        section_no=section["section_no"],
-                                        subsection_no=subsection_no,
+                                        target_section=target_section,
+                                        subsection=subsection,
+                                    )
+                                    schema_validator.validate(
+                                        schema_name=self.schema_name,
+                                        section="output",
+                                        instance=repair_response.data,
                                     )
                                     self._validate_forward_progress(
                                         repaired_section,
@@ -1865,6 +1901,10 @@ class GenerateSectionsStep(Step):
                         merged_updates,
                         generated_section["state_updates"],
                     )
+                    metrics = generated_section.get("structure_metrics")
+                    if metrics is not None:
+                        for field in merged_structure_metrics:
+                            merged_structure_metrics[field] += metrics[field]
                     previous_state = state_after
                 if merged_updates is None:
                     raise ValueError("Section generation produced no subsection updates")
@@ -1874,6 +1914,7 @@ class GenerateSectionsStep(Step):
                         "section_no": section["section_no"],
                         "section_title": section["section_title"],
                         "narrative_blocks": merged_blocks,
+                        "structure_metrics": merged_structure_metrics,
                         "state_updates": merged_updates,
                     }
                 )
@@ -1893,7 +1934,10 @@ class GenerateSectionsStep(Step):
         prompt = rendered_prompts[0]
 
         return StepResult(
-            output={"scenario_sections": sections_out},
+            output={
+                "scenario_sections": sections_out,
+                "causal_debt_queue": previous_state["causal_debt_queue"],
+            },
             prompt=prompt.text,
             prompt_version=prompt.version,
             prompt_hash=prompt.template_hash,
@@ -1933,6 +1977,22 @@ class GenerateSectionsStep(Step):
             raise ValueError(
                 "Generated prose event completion differs from beat-first "
                 "traceability order or coverage"
+            )
+
+    @staticmethod
+    def _reconcile_unresolved_element_budget(
+        subsection: dict[str, Any],
+    ) -> None:
+        """Derive the unresolved-element budget from this realization's plan.
+
+        This also repairs outlines persisted before multi-scene beat budgets were
+        scoped to the first realization.
+        """
+        budget = subsection.get("structural_budget")
+        planned = subsection.get("planned_state_updates")
+        if budget is not None and planned is not None:
+            budget["unresolved_elements_required"] = len(
+                planned.get("opened_thread_ids", [])
             )
 
     @staticmethod
@@ -2012,6 +2072,28 @@ class GenerateSectionsStep(Step):
             )
 
     @staticmethod
+    def _restore_generated_structure_contract(
+        generated: dict[str, Any],
+        *,
+        target_section: dict[str, Any],
+        subsection: dict[str, Any],
+    ) -> None:
+        """Keep plan-derived identifiers and metrics out of model responsibility."""
+        if isinstance(generated.get("state_updates"), dict):
+            generated["state_updates"]["completed_event_ids"] = [
+                event["event_id"] for event in target_section["key_events"]
+            ]
+        budget = subsection.get("structural_budget")
+        if budget:
+            generated["structure_metrics"] = {
+                "scene_count": budget["scene_count"],
+                "state_change_count": budget["state_changes_required"],
+                "major_decision_count": budget[
+                    "major_decisions_required"
+                ],
+            }
+
+    @staticmethod
     def _merge_state_updates(
         accumulated: dict[str, Any] | None,
         updates: dict[str, Any],
@@ -2021,10 +2103,14 @@ class GenerateSectionsStep(Step):
                 "character_locations": [],
                 "possessions": [],
                 "known_information": [],
+                "explained_concepts": [],
+                "demonstrated_claims": [],
+                "forbidden_restatements": [],
                 "relationship_changes": [],
                 "introduced_entities": [],
                 "unresolved_plot_threads": [],
                 "resolved_plot_threads": [],
+                "state_change_evidence": [],
                 "completed_event_ids": [],
                 "continuity_summary": updates["continuity_summary"],
             }
@@ -2033,22 +2119,37 @@ class GenerateSectionsStep(Step):
             ("character_locations", "character_id"),
             ("possessions", "character_id"),
             ("introduced_entities", "entity_id"),
+            ("state_change_evidence", "state_change_id"),
         ):
             by_identity = {
                 item[identity_key]: item for item in accumulated[field]
             }
-            by_identity.update({item[identity_key]: item for item in updates[field]})
+            for item in updates[field]:
+                identity = item[identity_key]
+                if (
+                    field == "state_change_evidence"
+                    and identity in by_identity
+                    and by_identity[identity] != item
+                ):
+                    raise ValueError(
+                        f"State change evidence ID {identity!r} was reused "
+                        "with different data"
+                    )
+                by_identity[identity] = item
             accumulated[field] = list(by_identity.values())
 
         for field in (
             "known_information",
+            "explained_concepts",
+            "demonstrated_claims",
+            "forbidden_restatements",
             "relationship_changes",
             "unresolved_plot_threads",
             "resolved_plot_threads",
             "completed_event_ids",
         ):
             accumulated[field] = list(
-                dict.fromkeys([*accumulated[field], *updates[field]])
+                dict.fromkeys([*accumulated[field], *updates.get(field, [])])
             )
         accumulated["continuity_summary"] = updates["continuity_summary"]
         return accumulated
@@ -2115,6 +2216,11 @@ class GenerateSectionsStep(Step):
             self._restore_target_identity(section, chapter, target_section)
             self._normalize_character_state_updates(
                 section, valid_character_ids
+            )
+            self._restore_generated_structure_contract(
+                section,
+                target_section=target_section,
+                subsection=target_section["subsections"][0],
             )
             validator.validate(
                 schema_name=self.schema_name,
@@ -2204,6 +2310,54 @@ class GenerateSectionsStep(Step):
                 f"{sorted(leaked_event_ids)}"
             )
 
+        ledger = previous_state.get("explanation_ledger", {})
+        explained_before = {
+            cls._normalize_ledger_text(item)
+            for item in ledger.get("explained_concepts", [])
+        }
+        demonstrated_before = {
+            cls._normalize_ledger_text(item)
+            for item in ledger.get("demonstrated_claims", [])
+        }
+        forbidden_before = {
+            cls._normalize_ledger_text(item)
+            for item in ledger.get("forbidden_restatements", [])
+        }
+        updates = generated_section["state_updates"]
+        repeated_explanations = {
+            item
+            for item in updates.get("explained_concepts", [])
+            if cls._normalize_ledger_text(item)
+            in explained_before | demonstrated_before | forbidden_before
+        }
+        if repeated_explanations:
+            raise ValueError(
+                "Subsection repeats concepts already explained or closed: "
+                f"{sorted(repeated_explanations)}"
+            )
+        repeated_demonstrations = {
+            item
+            for item in updates.get("demonstrated_claims", [])
+            if cls._normalize_ledger_text(item)
+            in demonstrated_before | forbidden_before
+        }
+        if repeated_demonstrations:
+            raise ValueError(
+                "Subsection repeats claims already demonstrated or closed: "
+                f"{sorted(repeated_demonstrations)}"
+            )
+        restated_forbidden = {
+            item
+            for item in ledger.get("forbidden_restatements", [])
+            if cls._normalize_ledger_text(item)
+            and cls._normalize_ledger_text(item) in normalized_body
+        }
+        if restated_forbidden:
+            raise ValueError(
+                "Subsection restates forbidden prior conclusions: "
+                f"{sorted(restated_forbidden)}"
+            )
+
         previous_summary = previous_state.get("recent_context")
         current_summary = generated_section["state_updates"]["continuity_summary"]
         if previous_summary and cls._text_similarity(
@@ -2213,6 +2367,10 @@ class GenerateSectionsStep(Step):
                 "Continuity summary is too similar to the previous scene; the "
                 "subsection must create a new state instead of replaying it"
             )
+
+    @staticmethod
+    def _normalize_ledger_text(value: str) -> str:
+        return re.sub(r"\s+", "", value).casefold()
 
     @staticmethod
     def _text_similarity(left: str, right: str) -> float:
@@ -2246,6 +2404,17 @@ class GenerateSectionsStep(Step):
         return isinstance(error, ValueError)
 
     @staticmethod
+    def _preserve_supplement_state_updates(
+        *,
+        original_section: dict[str, Any],
+        supplemented_section: dict[str, Any],
+    ) -> None:
+        """Keep a prose-only supplement from rewriting story state."""
+        supplemented_section["state_updates"] = deepcopy(
+            original_section["state_updates"]
+        )
+
+    @staticmethod
     def _supplement_prompt(
         original_prompt: str,
         generated_section: dict[str, Any],
@@ -2273,6 +2442,8 @@ class GenerateSectionsStep(Step):
             "and the intent of existing dialogue. Add useful reactions, actions, "
             "causal consequences, and transition details; do not pad with repetition "
             "or one long monologue.\n"
+            "This is a prose-only expansion. The application preserves state_updates "
+            "from the previous JSON, so do not introduce new events or state changes.\n"
             f"Validation failure: {failure_reason}\n"
             f"Current length: {current_characters} non-whitespace characters.\n"
             f"At least {minimum_addition} additional characters are required.\n"
@@ -2603,6 +2774,24 @@ def build_minimal_steps(
                 if step.name == "step-04-generate-sections"
             )
             steps.insert(sections_index + 1, ReviewSectionsStep())
+        from .causal_debt_ending_review import ReviewCausalDebtEndingsStep
+        from .final_polish import FinalPolishStep, ValidateFinalPolishStateStep
+        from .story_state_snapshot import SnapshotStoryStateStep
+
+        content_anchor_name = (
+            "step-04-review-sections"
+            if any(step.name == "step-04-review-sections" for step in steps)
+            else "step-04-generate-sections"
+        )
+        content_anchor_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.name == content_anchor_name
+        )
+        steps.insert(content_anchor_index + 1, SnapshotStoryStateStep())
+        steps.insert(content_anchor_index + 2, ReviewCausalDebtEndingsStep())
+        steps.insert(content_anchor_index + 3, FinalPolishStep())
+        steps.insert(content_anchor_index + 4, ValidateFinalPolishStateStep())
         if include_planning_input_generation:
             steps.insert(0, GeneratePlanningInputStep())
         return steps

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/step-02e1-plan-causal-debts.schema.json",
+  "type": "object",
+  "required": ["input", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "input": {
+      "type": "object",
+      "required": ["story_beats", "story_plot"],
+      "additionalProperties": false,
+      "properties": {
+        "story_beats": {"$ref": "story-beats.schema.json"},
+        "story_plot": {"$ref": "story-plot.schema.json"}
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["story_causal_debts"],
+      "additionalProperties": false,
+      "properties": {
+        "story_causal_debts": {"$ref": "story-causal-debts.schema.json"}
+      }
+    }
+  }
+}

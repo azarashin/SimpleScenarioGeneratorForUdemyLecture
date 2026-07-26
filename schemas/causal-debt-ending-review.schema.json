@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/causal-debt-ending-review.schema.json",
+  "title": "Causal Debt Ending Review",
+  "type": "object",
+  "required": ["plot_id", "passed", "summary", "debt_outcomes"],
+  "additionalProperties": false,
+  "properties": {
+    "plot_id": {"$ref": "story-plot.schema.json#/$defs/plotId"},
+    "passed": {"type": "boolean"},
+    "summary": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+    "debt_outcomes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "causal_debt_id",
+          "runtime_status",
+          "ending_classification",
+          "summary",
+          "narrative_effect",
+          "supporting_event_ids",
+          "schedule_deviations"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "causal_debt_id": {"type": "string", "pattern": "^debt-[a-z0-9][a-z0-9-]*$"},
+          "runtime_status": {"enum": ["scheduled", "pending", "manifested", "resolved"]},
+          "ending_classification": {
+            "enum": [
+              "resolved",
+              "intentionally_open",
+              "expired_unrealized",
+              "superseded",
+              "unplanned_open"
+            ]
+          },
+          "summary": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "narrative_effect": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "supporting_event_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}
+          },
+          "schedule_deviations": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+          }
+        }
+      }
+    }
+  }
+}

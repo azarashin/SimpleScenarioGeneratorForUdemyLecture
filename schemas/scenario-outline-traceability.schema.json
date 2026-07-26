@@ -32,10 +32,16 @@
                   "minItems": 1,
                   "items": {
                     "type": "object",
-                    "required": ["beat_id", "event_id"],
+                    "required": ["beat_id", "scene_functions", "event_id"],
                     "additionalProperties": false,
                     "properties": {
                       "beat_id": {"$ref": "story-beats.schema.json#/$defs/beatId"},
+                      "scene_functions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "uniqueItems": true,
+                        "items": {"$ref": "story-beats.schema.json#/$defs/sceneFunction"}
+                      },
                       "event_id": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}
                     }
                   }

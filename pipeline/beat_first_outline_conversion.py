@@ -15,6 +15,7 @@ def convert_beat_first_outline(
     design: dict[str, Any],
     scenes: dict[str, Any],
     chapters: dict[str, Any],
+    target_characters: int = 1200,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Convert reviewed beat-first artifacts to the legacy prose outline shape."""
     beat_by_id = {item["beat_id"]: item for item in beats["beats"]}
@@ -24,21 +25,34 @@ def convert_beat_first_outline(
         for chapter in chapters["chapters"]
         for scene_id in chapter["included_scene_ids"]
     ]
-    event_id_by_beat_id: dict[str, str] = {}
+    event_id_by_realization: dict[tuple[str, str], str] = {}
+    first_event_id_by_beat: dict[str, str] = {}
+    last_event_id_by_beat: dict[str, str] = {}
+    previous_event_id_by_realization: dict[tuple[str, str], str | None] = {}
     scene_number_by_id = {
         scene_id: index for index, scene_id in enumerate(ordered_scene_ids, start=1)
     }
     for scene_id in ordered_scene_ids:
         scene = scene_by_id[scene_id]
         phase = scene_number_by_id[scene_id]
-        for beat_index, beat_id in enumerate(scene["included_beat_ids"], start=1):
-            event_id_by_beat_id[beat_id] = f"phase-{phase}-beat-{beat_index}"
+        for beat_index, realization in enumerate(
+            scene["beat_realizations"], start=1
+        ):
+            beat_id = realization["beat_id"]
+            event_id = f"phase-{phase}-beat-{beat_index}"
+            realization_key = (scene_id, beat_id)
+            previous_event_id_by_realization[realization_key] = (
+                last_event_id_by_beat.get(beat_id)
+            )
+            event_id_by_realization[realization_key] = event_id
+            first_event_id_by_beat.setdefault(beat_id, event_id)
+            last_event_id_by_beat[beat_id] = event_id
 
     _validate_inputs(
         beat_by_id=beat_by_id,
         scene_by_id=scene_by_id,
         chapters=chapters,
-        event_id_by_beat_id=event_id_by_beat_id,
+        event_id_by_realization=event_id_by_realization,
     )
 
     locations: dict[str, dict[str, Any]] = {}
@@ -64,12 +78,12 @@ def convert_beat_first_outline(
         resolve_event_id = None
         if thread["status"] == "resolved":
             thread_resolve.setdefault(last_beat, []).append(thread["thread_id"])
-            resolve_event_id = event_id_by_beat_id[last_beat]
+            resolve_event_id = last_event_id_by_beat[last_beat]
         story_threads.append(
             {
                 "thread_id": thread["thread_id"],
                 "description": thread["question"],
-                "open_event_id": event_id_by_beat_id[first_beat],
+                "open_event_id": first_event_id_by_beat[first_beat],
                 "resolve_event_id": resolve_event_id,
             }
         )
@@ -119,25 +133,37 @@ def convert_beat_first_outline(
             scene = scene_by_id[scene_id]
             events = [
                 {
-                    "event_id": event_id_by_beat_id[beat_id],
-                    "description": beat_by_id[beat_id]["turning_action"],
+                    "event_id": event_id_by_realization[(scene_id, realization["beat_id"])],
+                    "description": (
+                        f"{beat_by_id[realization['beat_id']]['turning_action']} "
+                        f"({' / '.join(realization['scene_functions'])})"
+                    ),
                 }
-                for beat_id in scene["included_beat_ids"]
+                for realization in scene["beat_realizations"]
             ]
             subsections = []
-            for beat_index, beat_id in enumerate(
-                scene["included_beat_ids"], start=1
+            for beat_index, realization in enumerate(
+                scene["beat_realizations"], start=1
             ):
+                beat_id = realization["beat_id"]
                 beat = beat_by_id[beat_id]
                 event = events[beat_index - 1]
+                is_final_realization = (
+                    event["event_id"] == last_event_id_by_beat[beat_id]
+                )
                 known_information = []
-                if beat.get("new_information"):
+                if is_final_realization and beat.get("new_information"):
                     known_information.append(beat["new_information"])
-                if beat_id in reveal_by_beat:
+                if is_final_realization and beat_id in reveal_by_beat:
                     known_information.append(reveal_by_beat[beat_id])
                 relationship_changes = (
                     [beat["relationship_change"]]
-                    if beat.get("relationship_change")
+                    if is_final_realization and beat.get("relationship_change")
+                    else []
+                )
+                opened_thread_ids = (
+                    thread_open.get(beat_id, [])
+                    if event["event_id"] == first_event_id_by_beat[beat_id]
                     else []
                 )
                 subsections.append(
@@ -150,21 +176,73 @@ def convert_beat_first_outline(
                         ),
                         "subsection_purpose": beat["goal"],
                         "key_events": [event],
-                        "start_state": beat["state_before"],
+                        "start_state": (
+                            beat["state_before"]
+                            if event["event_id"] == first_event_id_by_beat[beat_id]
+                            else scene["state_before"]
+                        ),
                         "state_change": event,
-                        "end_state": beat["state_after"],
+                        "end_state": (
+                            beat["state_after"]
+                            if is_final_realization
+                            else scene["state_after"]
+                        ),
+                        "character_states": [
+                            state
+                            for state in beat["character_states"]
+                            if state["character_id"]
+                            in scene["participating_character_ids"]
+                        ],
                         "planned_state_updates": {
                             "character_locations": [],
                             "possessions": [],
                             "known_information": known_information,
                             "relationship_changes": relationship_changes,
                             "introduced_entities": [],
-                            "opened_thread_ids": thread_open.get(beat_id, []),
-                            "resolved_thread_ids": thread_resolve.get(beat_id, []),
-                            "planted_clue_ids": clue_plant.get(beat_id, []),
-                            "paid_off_clue_ids": clue_payoff.get(beat_id, []),
-                            "character_arc_changes": arc_changes.get(beat_id, []),
-                            "resulting_state_summary": beat["state_after"],
+                            "opened_thread_ids": opened_thread_ids,
+                            "resolved_thread_ids": (
+                                thread_resolve.get(beat_id, [])
+                                if is_final_realization
+                                else []
+                            ),
+                            "planted_clue_ids": (
+                                clue_plant.get(beat_id, [])
+                                if event["event_id"]
+                                == first_event_id_by_beat[beat_id]
+                                else []
+                            ),
+                            "paid_off_clue_ids": (
+                                clue_payoff.get(beat_id, [])
+                                if is_final_realization
+                                else []
+                            ),
+                            "character_arc_changes": (
+                                arc_changes.get(beat_id, [])
+                                if is_final_realization
+                                else []
+                            ),
+                            "resulting_state_summary": (
+                                beat["state_after"]
+                                if is_final_realization
+                                else scene["state_after"]
+                            ),
+                        },
+                        "structural_budget": {
+                            "target_characters": target_characters,
+                            "beat_count": 1,
+                            "scene_count": 1,
+                            "dialogue_ratio": 0.55,
+                            "narration_ratio": 0.45,
+                            "state_changes_required": 1,
+                            "major_decisions_required": int(
+                                any(
+                                    function in {"choice", "decision"}
+                                    for function in realization["scene_functions"]
+                                )
+                            ),
+                            "unresolved_elements_required": len(
+                                opened_thread_ids
+                            ),
                         },
                         "must_not_repeat": [
                             f"完了済みの開始状態を再説明しない: {beat['state_before']}",
@@ -208,12 +286,20 @@ def convert_beat_first_outline(
                 )
 
             causal_links = []
-            for beat_id, event in zip(scene["included_beat_ids"], events):
+            for realization, event in zip(scene["beat_realizations"], events):
+                beat_id = realization["beat_id"]
                 beat = beat_by_id[beat_id]
-                causes = [
-                    event_id_by_beat_id[cause]
-                    for cause in incoming_causes.get(beat_id, [])
+                previous_realization_event = previous_event_id_by_realization[
+                    (scene_id, beat_id)
                 ]
+                causes = (
+                    [previous_realization_event]
+                    if previous_realization_event is not None
+                    else [
+                        last_event_id_by_beat[cause]
+                        for cause in incoming_causes.get(beat_id, [])
+                    ]
+                )
                 participants = scene["participating_character_ids"]
                 actor_ids = participants[:1]
                 causal_links.append(
@@ -281,10 +367,13 @@ def convert_beat_first_outline(
                     "scene_id": scene_id,
                     "beat_event_mappings": [
                         {
-                            "beat_id": beat_id,
-                            "event_id": event_id_by_beat_id[beat_id],
+                            "beat_id": realization["beat_id"],
+                            "scene_functions": realization["scene_functions"],
+                            "event_id": event_id_by_realization[
+                                (scene_id, realization["beat_id"])
+                            ],
                         }
-                        for beat_id in scene["included_beat_ids"]
+                        for realization in scene["beat_realizations"]
                     ],
                 }
             )
@@ -315,8 +404,12 @@ def convert_beat_first_outline(
                 {
                     "clue_id": item["foreshadow_id"],
                     "description": item["description"],
-                    "plant_event_id": event_id_by_beat_id[item["plant_beat_id"]],
-                    "payoff_event_id": event_id_by_beat_id[item["payoff_beat_id"]],
+                    "plant_event_id": first_event_id_by_beat[
+                        item["plant_beat_id"]
+                    ],
+                    "payoff_event_id": last_event_id_by_beat[
+                        item["payoff_beat_id"]
+                    ],
                 }
                 for item in design["foreshadowing"]
             ],
@@ -325,7 +418,7 @@ def convert_beat_first_outline(
                     "character_id": item["character_id"],
                     "initial_state": item["initial_state"],
                     "turning_event_ids": [
-                        event_id_by_beat_id[beat_id]
+                        last_event_id_by_beat[beat_id]
                         for beat_id in item["turning_beat_ids"]
                     ],
                     "final_state": item["final_state"],
@@ -345,7 +438,7 @@ def _validate_inputs(
     beat_by_id: dict[str, Any],
     scene_by_id: dict[str, Any],
     chapters: dict[str, Any],
-    event_id_by_beat_id: dict[str, str],
+    event_id_by_realization: dict[tuple[str, str], str],
 ) -> None:
     referenced_scenes = [
         scene_id
@@ -360,7 +453,10 @@ def _validate_inputs(
         raise BeatFirstOutlineConversionError(
             "Reviewed chapters must cover every reviewed scene exactly once"
         )
-    if set(event_id_by_beat_id) != set(beat_by_id):
+    realized_beat_ids = {
+        beat_id for _scene_id, beat_id in event_id_by_realization
+    }
+    if realized_beat_ids != set(beat_by_id):
         raise BeatFirstOutlineConversionError(
-            "Reviewed scenes must cover every reviewed beat exactly once"
+            "Reviewed scenes must cover every reviewed beat at least once"
         )

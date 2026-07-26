@@ -34,6 +34,9 @@
             "properties": {
                 "scenario_sections": {
                     "$ref": "scenario-sections.schema.json"
+                },
+                "causal_debt_queue": {
+                    "$ref": "causal-debt-runtime.schema.json"
                 }
             }
         }

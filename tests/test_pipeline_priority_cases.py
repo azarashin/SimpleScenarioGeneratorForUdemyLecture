@@ -1079,12 +1079,20 @@ def test_section_patch_changes_only_audit_cited_blocks() -> None:
     assert [block["block_id"] for block in result["narrative_blocks"]] == [
         "b-5-2-1-001",
         "b-5-2-1-002",
-        "b-5-2-1-002a",
+        "b-5-2-1-002-r001",
     ]
     assert result["state_updates"] == original["state_updates"]
 
 
-def test_section_patch_rejects_uncited_and_duplicate_block_ids() -> None:
+def test_section_patch_schema_excludes_plan_owned_completed_events() -> None:
+    schema = ReviewSectionsStep._section_patch_response_schema()
+    state_schema = schema["properties"]["state_updates"]["anyOf"][0]
+
+    assert "completed_event_ids" not in state_schema["required"]
+    assert "completed_event_ids" not in state_schema["properties"]
+
+
+def test_section_patch_rejects_uncited_and_normalizes_replacement_ids() -> None:
     original = {
         "narrative_blocks": [
             {
@@ -1127,15 +1135,15 @@ def test_section_patch_rejects_uncited_and_duplicate_block_ids() -> None:
         ],
         "state_updates": None,
     }
-    with pytest.raises(
-        ConsistencyCheckError,
-        match="duplicate narrative block IDs",
-    ):
-        ReviewSectionsStep._apply_section_patch(
-            original_section=original,
-            patch_data=duplicate_result_patch,
-            audit_report=audit_report,
-        )
+    normalized = ReviewSectionsStep._apply_section_patch(
+        original_section=original,
+        patch_data=duplicate_result_patch,
+        audit_report=audit_report,
+    )
+    assert [block["block_id"] for block in normalized["narrative_blocks"]] == [
+        "b-1",
+        "b-2",
+    ]
 
 
 def test_insufficient_quota_is_non_retryable_but_rate_limit_is_retryable() -> None:
@@ -1168,7 +1176,8 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
                 "phase-1-beat-1",
                 "phase-1-beat-2",
                 "phase-1-beat-3",
-            ]
+            ],
+            "continuity_summary": "Reviewer summary.",
         },
     }
     outline = {
@@ -1176,7 +1185,14 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
             {"event_id": "phase-2-beat-1"},
             {"event_id": "phase-2-beat-2"},
             {"event_id": "phase-2-beat-3"},
-        ]
+        ],
+        "subsections": [
+            {
+                "planned_state_updates": {
+                    "resulting_state_summary": "Required final state."
+                }
+            }
+        ],
     }
 
     restored = ReviewSectionsStep._restore_section_contract(
@@ -1191,6 +1207,9 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
         "phase-2-beat-2",
         "phase-2-beat-3",
     ]
+    assert restored["state_updates"]["continuity_summary"] == (
+        "Reviewer summary. Required final state."
+    )
 
 
 def test_outline_review_aligns_thread_lifecycle_to_ledger_events() -> None:

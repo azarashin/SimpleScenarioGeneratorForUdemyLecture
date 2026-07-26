@@ -26,10 +26,13 @@
 `sections_per_chapter`が必須です。
 
 - `step-02a-organize-story-requirements`: 入力由来の物語要件を整理
-- `step-02b-generate-story-beats`: 章節番号のないビート候補を生成
+- `step-02b-generate-story-beats`: 章節番号のない主要ビートの骨格を生成
+- `step-02b1-detect-causal-gaps`: 隣接する主要ビート間の不足前提を監査
+- `step-02b2-interpolate-story-beats`: ギャップを根拠に必要最小限の補助ビートを補間
 - `step-02c-review-story-beats`: ビート候補を意味監査し、統合・削除・追加・修正
 - `step-02d-build-story-plot`: 監査済みビートから因果構造とプロットスレッドを構築
 - `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
+- `step-02e1-plan-causal-debts`: 判断と不可逆結果から遅延結果・顕在化条件・回収先を計画
 - `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
 - `step-02g-assemble-story-scenes`: 監査済みビートを描写可能なシーンへ集約
 - `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
@@ -39,17 +42,91 @@
 
 02kの変換後は、既存のStep 03画像生成、Step 04本文生成、Step 05会話タグ、
 Step 06 HTML出力へ接続します。`scenario_review.enabled=true`の場合は、
-Step 04直後の本文レビューも実行します。移行期間中は一シーンを一節、
-シーン内の各ビートを一サブセクションとして扱います。本文生成完了時には
-追跡表と照合し、全ビート由来イベントが順番どおり一度ずつ完了したことを
+Step 04直後の本文レビューも実行します。一シーンを一節、
+シーン内の各ビート実現を一サブセクションとして扱います。一つのビートは
+`scene_functions`を分担する複数シーンへ展開できますが、同じ機能を複数回
+実現することはできません。各ビートの`character_states`には、参加人物ごとの
+目的、恐れ、信念、盲点、既知情報、誤認、支持選択、個人的代償、判断の合理的
+根拠を保持し、本文生成時の局面別拘束条件として使用します。本文生成完了時には
+追跡表と照合し、全ビート実現イベントが順番どおり一度ずつ完了したことを
 検証します。さらに各サブセクションの`planned_state_updates`について、
 情報開示、関係変化、プロットスレッドの開始・解決、結果状態の要約が本文の
 `state_updates`へ反映されたことを検証します。節結合後や本文レビュー後にも
 同じ契約を再検証し、最終累積状態ではイベント、伏線、人物アーク、未解決
 スレッドを物語全体設計と照合します。
 
+ビートファースト方式では、Step 04本文生成と任意の本文内容レビューが完了した後に
+`step-04a-snapshot-story-state` で物語状態を固定し、その後
+`step-04b-review-causal-debt-endings` を実行します。これらの工程は本文や状態を変更せず、
+最終 `causal_debt_queue` と完了イベントIDを監査して
+`causal-debt-ending-review.json` を出力します。各債務には最終実行状態、終了分類、
+要約、物語上の残存効果、根拠イベントID、スケジュール逸脱を記録します。
+
+`story-state-snapshot.json` は、内容レビュー後の次の意味契約を固定します。
+
+- 完了イベントIDと順序
+- 状態変化IDおよび各節の完全な `state_updates`
+- 判明済み情報
+- 因果債務に対応する計画判断
+- 最終 `causal_debt_queue`
+- `structure_metrics`
+- ブロックID、種別、話者
+
+本文テキスト自体はスナップショットに含めないため、表現だけの推敲は可能です。
+固定対象を正規化したSHA-256 `semantic_fingerprint` を保存し、改ざんされた
+スナップショットも検出します。将来の最終推敲後は同じ入力から再構築した状態と比較し、
+イベント、判断、情報開示、状態差分、因果債務、話者、ブロック構造の変更を失敗にできます。
+
+因果債務終了レビューの後に、独立した
+`step-04c-final-polish` を実行します。この工程がモデルへ渡す変更対象は
+各ブロックの本文だけです。ブロックの追加、削除、統合、分割、並べ替え、
+話者変更は許可せず、読みやすさ、リズム、人物の話し方、説明重複だけを調整します。
+推敲済み本文は `scenario-sections.final.json` に保存します。
+
+直後の `step-04d-validate-final-polish-state` は、推敲済み本文から意味状態を
+再構築して `story-state-snapshot.json` と比較します。イベント、判断、情報開示、
+状態差分、因果債務キュー、構造メトリクス、話者・ブロック構造のいずれかが
+変化していればパイプラインを停止します。本文テキストだけの変更は許可し、
+成功結果を `final-polish-state-validation.json` に保存します。
+
+未払い債務は失敗ではありません。計画どおりの `intentionally_open`、
+`expired_unrealized`、`superseded`、または計画外の `unplanned_open` として記録できます。
+全債務IDの網羅、最終キューとの実行状態一致、完了済み根拠イベントだけの参照、
+回収済み債務の回収イベント記録を満たさない場合だけ終了レビューを失敗させます。
+
+`story-causal-debts.json` は、各判断または不可逆結果について、即時結果と遅延結果、
+最早顕在化ビート、期限、構造化された顕在化条件、予定回収ビート、影響する状態、
+終了時の予定状態を保持します。回収予定がない債務は
+`planned_ending_status=intentionally_open` として正常に計画できます。Validatorは未払い自体を
+失敗にせず、債務源の欠落、未知ビート参照、発生元より早い顕在化、最早時点より早い回収、
+期限後の回収、終了予定と回収先の矛盾を拒否します。因果債務計画は物語全体設計と
+シーン生成・レビューへ渡され、場面化による早すぎる回収や回収先の忘却を防ぎます。
+
+構造化出力の停止リスクを抑えるため、機械的に決まる構造はアプリケーションが所有します。
+因果ギャップ補間では、モデルは各`gap_id`に必要な補助ビート内容だけを生成します。
+主要ビートはモデルに再出力させず、元のオブジェクトをそのまま保持して、アプリケーションが
+対象となる主要ビート間へ補助ビートを挿入します。補助ビートのID、階層、親主要ビート、
+原因ギャップIDもアプリケーションが設定します。
+後続のビートレビューも同じ境界を使用します。モデルは`gap_id`別の修正済み補助ビートと
+レビュー報告だけを返し、主要ビートの再出力・修正は行いません。修正を適用した成果物に
+blocking issueが残らない場合は`passed=true`とし、アプリケーションが主要ビートと再結合して
+完全な`story-beats`を検証します。
+本文生成では計画由来の完了イベントID、構造メトリクス、block IDを復元し、
+内容レビューでは指摘ブロックへの差分だけを適用して追加block IDを採番します。
+因果債務終了レビューでは、債務ID、実行状態、終了分類、根拠イベントID、
+スケジュール逸脱を計画と最終キューから組み立て、モデルは各債務の要約と
+物語上の残存効果だけを評価します。最終推敲では節ごとのblock IDを
+レスポンススキーマの必須固定キーにして、モデルによるID転記を不要にします。
+
 ```text
 output/<run-id>/artifacts/story-requirements.json
+output/<run-id>/artifacts/story-beats.major.json
+output/<run-id>/artifacts/story-causal-gaps.json
+output/<run-id>/artifacts/story-causal-debts.json
+output/<run-id>/artifacts/story-state-snapshot.json
+output/<run-id>/artifacts/causal-debt-ending-review.json
+output/<run-id>/artifacts/scenario-sections.final.json
+output/<run-id>/artifacts/final-polish-state-validation.json
 output/<run-id>/artifacts/story-beats.draft.json
 output/<run-id>/artifacts/story-beat-review.json
 output/<run-id>/artifacts/story-beats.reviewed.json
@@ -270,6 +347,9 @@ Step 02 Reviewは巨大なアウトラインを一括再出力せず、全体台
 関係変化、新しく登場した人物・場所・組織・物・概念、未解決／解決済みの伏線、次の生成に
 必要な短い要約を累積状態へ反映します。次のプロンプトには全本文ではなく、この累積状態と
 直近状況の要約を渡すため、過去の設定を維持しながらコンテキスト増大を抑えます。
+累積状態v6の `explanation_ledger` は、明示済み概念、出来事で提示済みの主張、以後の
+明言を禁止する結論を区別して保持します。各サブセクションは新規項目だけを
+`state_updates`へ返し、既登録概念の再説明や禁止済み結論の本文中での再言及を検証で拒否します。
 
 アウトラインはサブセクション数と同数の固有イベントを持ち、イベントの循環再利用を禁止します。
 イベントは内部管理用の`event_id`と物語内容を表す`description`に分離します。本文では
@@ -279,6 +359,53 @@ Step 02 Reviewは巨大なアウトラインを一括再出力せず、全体台
 完了状態から新しい変化を起こすことを要求します。累積状態v3は`current_subsection`も保持します。
 完了済みイベントを再び対象にした場合や、直前とほぼ同じ`continuity_summary`を返した場合は
 進行不足として再生成します。
+
+ビートファースト変換では、各サブセクションへ `structural_budget` を設定します。文字数に加えて、
+ビート数、シーン数、会話／叙述比率、必要な状態変化数、主要判断数、残す未解決要素数を
+本文生成契約として渡します。本文は `structure_metrics` で実現したシーン数・状態変化数・
+主要判断数を報告し、完了イベント、状態差分、未解決要素、本文ブロックから算出した比率と
+合わせて検証されます。会話／叙述比率には文字数比で ±0.15 の許容幅を設けています。
+
+本文検証は責務別Validatorへ分割されています。
+
+- `StateContinuityValidator`: 登場人物の現在地、参加範囲、発話可能状態
+- `ProseQualityValidator`: 文字数、会話ブロック数、会話と叙述の存在
+- `StructuralBudgetValidator`: ビート、シーン、状態変化、判断、未解決要素、文章比率
+- `EventRealizationValidator`: 計画イベントの完了、予定外イベント、内部IDの本文混入
+- `StateChangeEvidenceValidator`: 状態差分の根拠イベント、実効イベント、対象フィールド
+
+`ScenarioBodyQualityChecker` は互換性のある統合窓口としてこれらを順番に実行します。
+因果ギャップとビート階層は `beat_first_validation`、計画状態差分の実現は
+`beat_first_state_validation` が独立して担当します。生成直後、補修後、チェックポイント復元時、
+レビュー後のすべてで同じ責務別Validator群を使用します。
+
+各本文生成単位の `state_updates.state_change_evidence` は必須です。各記録は一意な
+`state_change_id`、`affected_state_fields`、変化内容、`evidence_event_ids`、
+`effective_event_id` を持ちます。根拠にはその生成単位で完了したイベントだけを指定でき、
+実効イベントは根拠イベントの一つでなければなりません。所持品、判明事項、関係変化、
+登場要素、未解決／解決済みスレッドに差分がある場合、対応する対象フィールドを根拠台帳で
+カバーする必要があります。検証後の記録は累積状態v7の `state_change_history` に統合され、
+同じIDを異なる内容で再利用した場合や、`occurred_events` にない根拠を持つ場合は失敗します。
+
+累積状態v8は `story-causal-debts.json` と `scenario-outline-traceability` から
+`causal_debt_queue` を初期化します。一つのビートが複数シーンへ展開された場合は、そのビートの
+全実現イベント完了をもって発生元・顕在化・回収の各時点を通過したと判定します。
+キューは完了イベントIDだけから決定的に次の状態へ進みます。
+
+```text
+scheduled → pending → manifested → resolved
+```
+
+- 発生元ビートの全イベント完了: `pending` として登録
+- 最早顕在化ビートと全 `beat_completed` 条件の完了: `manifested`
+- 予定回収ビートの全イベント完了: `resolved`
+- 期限ビート完了時に未回収: 停止せず `deadline_passed_unresolved` を記録
+
+ビートに対応する実行時イベントがない、イベントIDが重複する、実行済み状態が
+`occurred_events` に存在しないイベントを参照する、といったID整合性違反だけをエラーにします。
+`state_change_recorded` と `information_revealed` の条件は自然言語で推測せず、
+`manual_manifestation_conditions` として保持します。未払いまたは期限超過だけを理由に
+本文生成を停止することはありません。
 
 設定値の詳しい考え方は `SCENARIO_GENERATION_KNOWHOW.md` を参照してください。
 

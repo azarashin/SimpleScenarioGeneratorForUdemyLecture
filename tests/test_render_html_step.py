@@ -14,7 +14,16 @@ def _state_updates():
         "introduced_entities": [],
         "unresolved_plot_threads": [],
         "resolved_plot_threads": [],
-        "completed_event_ids": [],
+        "state_change_evidence": [
+            {
+                "state_change_id": "change-departure",
+                "affected_state_fields": ["character_state"],
+                "description": "葵が出発を決める。",
+                "evidence_event_ids": ["phase-1-beat-1"],
+                "effective_event_id": "phase-1-beat-1",
+            }
+        ],
+        "completed_event_ids": ["phase-1-beat-1"],
         "continuity_summary": "葵が雨の中で出発を決めた。",
     }
 

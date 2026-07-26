@@ -45,7 +45,16 @@ def _state_updates():
         "introduced_entities": [],
         "unresolved_plot_threads": [],
         "resolved_plot_threads": [],
-        "completed_event_ids": [],
+        "state_change_evidence": [
+            {
+                "state_change_id": "change-dialogue",
+                "affected_state_fields": ["character_state"],
+                "description": "葵が対話を続ける。",
+                "evidence_event_ids": ["phase-1-beat-1"],
+                "effective_event_id": "phase-1-beat-1",
+            }
+        ],
+        "completed_event_ids": ["phase-1-beat-1"],
         "continuity_summary": "葵が立ち上がり、対話を続けた。",
     }
 

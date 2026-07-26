@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/causal-debt-runtime.schema.json",
+  "title": "Causal Debt Runtime Queue",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "causal_debt_id",
+      "delayed_consequence",
+      "planned_ending_status",
+      "runtime_status",
+      "source_event_ids",
+      "earliest_manifestation_event_ids",
+      "manifestation_condition_event_ids",
+      "manual_manifestation_conditions",
+      "deadline_event_ids",
+      "payoff_event_ids",
+      "registered_event_id",
+      "manifested_event_id",
+      "resolved_event_id",
+      "deadline_passed",
+      "schedule_deviations"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "causal_debt_id": {"type": "string", "pattern": "^debt-[a-z0-9][a-z0-9-]*$"},
+      "delayed_consequence": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+      "planned_ending_status": {"enum": ["resolved", "intentionally_open", "expired_unrealized", "superseded"]},
+      "runtime_status": {"enum": ["scheduled", "pending", "manifested", "resolved"]},
+      "source_event_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}},
+      "earliest_manifestation_event_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}},
+      "manifestation_condition_event_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}},
+      "manual_manifestation_conditions": {"type": "array", "items": {
+        "type": "object",
+        "required": ["condition_type", "reference_id", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "condition_type": {"enum": ["state_change_recorded", "information_revealed"]},
+          "reference_id": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "description": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }},
+      "deadline_event_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}},
+      "payoff_event_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}},
+      "registered_event_id": {"anyOf": [{"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}, {"type": "null"}]},
+      "manifested_event_id": {"anyOf": [{"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}, {"type": "null"}]},
+      "resolved_event_id": {"anyOf": [{"type": "string", "pattern": "^phase-[0-9]+-beat-[0-9]+$"}, {"type": "null"}]},
+      "deadline_passed": {"type": "boolean"},
+      "schedule_deviations": {"type": "array", "uniqueItems": true, "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}}
+    }
+  }
+}
