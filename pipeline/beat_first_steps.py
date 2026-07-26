@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -268,37 +269,137 @@ class InterpolateStoryBeatsStep(_BeatFirstGenerationStep):
     artifact_schema_name = "story-beats.schema.json"
     canonical_filename = "story-beats.draft.json"
     mock_filename = "story-beats.reviewed.json"
-    response_name = "story_beats_draft"
+    response_name = "supporting_beats_by_gap"
+
+    def run(self, context: StepContext) -> StepResult:
+        return self._run_supporting_only(context, retry_feedback=None)
+
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_supporting_only(
+            context,
+            retry_feedback=failure_reason,
+        )
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_supporting_only(
+            context,
+            retry_feedback=failure_reason,
+        )
+
+    def _run_supporting_only(
+        self,
+        context: StepContext,
+        *,
+        retry_feedback: str | None,
+    ) -> StepResult:
+        prompt = self._build_prompt(context)
+        if retry_feedback:
+            prompt += (
+                "\n\nPREVIOUS ATTEMPT VALIDATION FAILURE\n"
+                f"{retry_feedback}\n\n"
+                "Correct this exact failure in the supporting beats only. "
+                "Do not return any major beat."
+            )
+        temperature = context.config.temperature_for(self.name)
+        if not _gap_assessments(context.shared_data["story_causal_gaps"]):
+            groups: dict[str, list[dict[str, Any]]] = {}
+            model = "deterministic-no-causal-gaps"
+            input_tokens = 0
+            output_tokens = 0
+        elif isinstance(
+            context.text_generation_provider,
+            ScenarioBodyMockTextGenerationProvider,
+        ):
+            groups = _mock_supporting_beats_by_gap(
+                self._load_mock_artifact(),
+                context.shared_data["story_causal_gaps"],
+            )
+            model = "beat-first-golden-mock"
+            input_tokens = max(1, len(prompt) // 4)
+            output_tokens = max(
+                1, len(json.dumps(groups, ensure_ascii=False)) // 4
+            )
+        else:
+            response_schema = _supporting_beats_response_schema(
+                context.shared_data["story_causal_gaps"]
+            )
+            response = context.text_generation_provider.generate_json(
+                prompt=prompt,
+                model=context.config.text_generation.model,
+                temperature=temperature,
+                response_schema=_strict_api_schema(response_schema),
+                response_name=self.response_name,
+            )
+            stripped = _strip_optional_nulls(
+                response.data,
+                response_schema,
+            )
+            groups = stripped["supporting_beats_by_gap"]
+            model = response.model
+            input_tokens = response.input_tokens
+            output_tokens = response.output_tokens
+
+        artifact = assemble_interpolated_story_beats(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+            supporting_beats_by_gap=groups,
+        )
+        self._validate_semantics(context, artifact)
+        return StepResult(
+            output={self.artifact_key: artifact},
+            prompt=prompt,
+            prompt_version=self.prompt_version,
+            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            model=model,
+            temperature=temperature,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            metadata={
+                "canonical_artifact": self.canonical_filename,
+                "major_beat_count": len(
+                    context.shared_data["story_major_beats"]["beats"]
+                ),
+                "supporting_beat_count": sum(
+                    len(items) for items in groups.values()
+                ),
+            },
+        )
 
     def _build_prompt(self, context: StepContext) -> str:
+        gap_contexts = _causal_gap_contexts(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+        )
         return (
-            "Insert the minimum supporting beats required by the causal-gap audit.\n\n"
-            "MAJOR BEAT SPINE\n"
-            f"{self._json(context.shared_data['story_major_beats'])}\n\n"
-            "CAUSAL GAP AUDIT\n"
-            f"{self._json(context.shared_data['story_causal_gaps'])}\n\n"
+            "Generate only the minimum supporting beat content required by each "
+            "causal gap. The application preserves and inserts the major beats; "
+            "never return a major beat.\n\n"
+            "READ-ONLY GAP CONTEXTS\n"
+            f"{self._json(gap_contexts)}\n\n"
             "CHARACTER PROFILES\n"
             f"{self._json(context.shared_data['character_profiles'])}\n\n"
             "Rules:\n"
-            "- Preserve every major beat byte-for-byte and in the same order.\n"
-            "- Add supporting beats only for assessments with status=gap.\n"
-            "- Place each supporting beat where its state change causally connects "
-            "the assessed adjacent major beats.\n"
-            "- Use beat_level=supporting, reference the major beat it prepares or "
-            "complicates in parent_major_beat_id, and record every causal source in "
-            "source_gap_ids.\n"
+            "- Return one required object key for every supplied gap_id and no "
+            "other keys.\n"
+            "- Return only supporting beat content. The application assigns beat_id, "
+            "beat_level, parent_major_beat_id, and source_gap_ids.\n"
+            "- Each gap must contain at least one supporting beat.\n"
             "- Declare the minimal scene_functions required to show each supporting "
             "state change rather than explain it.\n"
             "- Add one character_states entry for every participating character. Base "
             "their knowledge and misunderstanding on what is available at this point, "
             "not on later outcomes.\n"
             "- Every gap_id must be covered by at least one supporting beat. Do not "
-            "reference sufficient assessments or invent gap IDs.\n"
+            "invent gap IDs.\n"
             "- Do not turn proposals into one beat each when one state-changing beat "
             "can satisfy several preconditions.\n"
             "- Do not add description-only, repeated-warning, or recap beats.\n"
-            "- Return the complete ordered major and supporting beat list matching "
-            "story-beats.schema.json."
+            "- Do not copy the read-only from_major_beat or to_major_beat into the "
+            "response."
         )
 
     def _validate_semantics(
@@ -311,6 +412,174 @@ class InterpolateStoryBeatsStep(_BeatFirstGenerationStep):
             causal_gaps=context.shared_data["story_causal_gaps"],
             interpolated_beats=artifact,
         )
+
+
+def _gap_assessments(
+    causal_gaps: dict[str, Any],
+) -> list[dict[str, Any]]:
+    return [
+        assessment
+        for assessment in causal_gaps["transition_assessments"]
+        if assessment["status"] == "gap"
+    ]
+
+
+def _causal_gap_contexts(
+    *,
+    major_beats: dict[str, Any],
+    causal_gaps: dict[str, Any],
+) -> list[dict[str, Any]]:
+    major_by_id = {
+        beat["beat_id"]: beat for beat in major_beats["beats"]
+    }
+    return [
+        {
+            "gap_id": assessment["gap_id"],
+            "assessment": assessment,
+            "from_major_beat": major_by_id[
+                assessment["from_major_beat_id"]
+            ],
+            "to_major_beat": major_by_id[
+                assessment["to_major_beat_id"]
+            ],
+        }
+        for assessment in _gap_assessments(causal_gaps)
+    ]
+
+
+def _supporting_beats_response_schema(
+    causal_gaps: dict[str, Any],
+) -> dict[str, Any]:
+    beat_schema = deepcopy(
+        _dereference_schema(
+            {"$ref": "story-beats.schema.json#/$defs/beat"},
+            {},
+        )
+    )
+    application_owned = {
+        "beat_id",
+        "beat_level",
+        "parent_major_beat_id",
+        "source_gap_ids",
+    }
+    beat_schema["required"] = [
+        field
+        for field in beat_schema["required"]
+        if field not in application_owned
+    ]
+    for field in application_owned:
+        beat_schema["properties"].pop(field)
+    gap_ids = [
+        assessment["gap_id"]
+        for assessment in _gap_assessments(causal_gaps)
+    ]
+    return {
+        "type": "object",
+        "required": ["supporting_beats_by_gap"],
+        "additionalProperties": False,
+        "properties": {
+            "supporting_beats_by_gap": {
+                "type": "object",
+                "required": gap_ids,
+                "additionalProperties": False,
+                "properties": {
+                    gap_id: {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": beat_schema,
+                    }
+                    for gap_id in gap_ids
+                },
+            }
+        },
+    }
+
+
+def _mock_supporting_beats_by_gap(
+    artifact: dict[str, Any],
+    causal_gaps: dict[str, Any],
+) -> dict[str, list[dict[str, Any]]]:
+    groups = {
+        assessment["gap_id"]: []
+        for assessment in _gap_assessments(causal_gaps)
+    }
+    application_owned = {
+        "beat_id",
+        "beat_level",
+        "parent_major_beat_id",
+        "source_gap_ids",
+    }
+    for beat in artifact["beats"]:
+        if beat["beat_level"] != "supporting":
+            continue
+        for gap_id in beat["source_gap_ids"]:
+            if gap_id in groups:
+                groups[gap_id].append(
+                    {
+                        key: deepcopy(value)
+                        for key, value in beat.items()
+                        if key not in application_owned
+                    }
+                )
+    return groups
+
+
+def assemble_interpolated_story_beats(
+    *,
+    major_beats: dict[str, Any],
+    causal_gaps: dict[str, Any],
+    supporting_beats_by_gap: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    assessments_by_from = {
+        assessment["from_major_beat_id"]: assessment
+        for assessment in _gap_assessments(causal_gaps)
+    }
+    expected_gap_ids = {
+        assessment["gap_id"]
+        for assessment in _gap_assessments(causal_gaps)
+    }
+    if set(supporting_beats_by_gap) != expected_gap_ids:
+        raise ValueError(
+            "supporting beats must cover exactly the audited causal gap IDs"
+        )
+
+    combined: list[dict[str, Any]] = []
+    used_ids = {
+        beat["beat_id"] for beat in major_beats["beats"]
+    }
+    for major in major_beats["beats"]:
+        combined.append(deepcopy(major))
+        assessment = assessments_by_from.get(major["beat_id"])
+        if assessment is None:
+            continue
+        gap_id = assessment["gap_id"]
+        supporting = supporting_beats_by_gap[gap_id]
+        if not supporting:
+            raise ValueError(
+                f"causal gap {gap_id} has no supporting beat content"
+            )
+        for index, content in enumerate(supporting, start=1):
+            beat_id = f"beat-{gap_id}-support-{index:03d}"
+            suffix = index
+            while beat_id in used_ids:
+                suffix += 1
+                beat_id = f"beat-{gap_id}-support-{suffix:03d}"
+            used_ids.add(beat_id)
+            combined.append(
+                {
+                    **deepcopy(content),
+                    "beat_id": beat_id,
+                    "beat_level": "supporting",
+                    "parent_major_beat_id": assessment[
+                        "to_major_beat_id"
+                    ],
+                    "source_gap_ids": [gap_id],
+                }
+            )
+    return {
+        "requirements_title": major_beats["requirements_title"],
+        "beats": combined,
+    }
 
 
 class BuildStoryPlotStep(_BeatFirstGenerationStep):
