@@ -2694,20 +2694,20 @@ def build_minimal_steps(
             )
             steps.insert(sections_index + 1, ReviewSectionsStep())
         from .causal_debt_ending_review import ReviewCausalDebtEndingsStep
+        from .story_state_snapshot import SnapshotStoryStateStep
 
-        ending_review_index = next(
+        content_anchor_name = (
+            "step-04-review-sections"
+            if any(step.name == "step-04-review-sections" for step in steps)
+            else "step-04-generate-sections"
+        )
+        content_anchor_index = next(
             index
             for index, step in enumerate(steps)
-            if step.name
-            in {"step-04-review-sections", "step-04-generate-sections"}
+            if step.name == content_anchor_name
         )
-        if any(step.name == "step-04-review-sections" for step in steps):
-            ending_review_index = next(
-                index
-                for index, step in enumerate(steps)
-                if step.name == "step-04-review-sections"
-            )
-        steps.insert(ending_review_index + 1, ReviewCausalDebtEndingsStep())
+        steps.insert(content_anchor_index + 1, SnapshotStoryStateStep())
+        steps.insert(content_anchor_index + 2, ReviewCausalDebtEndingsStep())
         if include_planning_input_generation:
             steps.insert(0, GeneratePlanningInputStep())
         return steps

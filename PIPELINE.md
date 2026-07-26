@@ -56,10 +56,26 @@ Step 04直後の本文レビューも実行します。一シーンを一節、
 スレッドを物語全体設計と照合します。
 
 ビートファースト方式では、Step 04本文生成と任意の本文内容レビューが完了した後に
-`step-04b-review-causal-debt-endings` を実行します。この工程は本文や状態を変更せず、
+`step-04a-snapshot-story-state` で物語状態を固定し、その後
+`step-04b-review-causal-debt-endings` を実行します。これらの工程は本文や状態を変更せず、
 最終 `causal_debt_queue` と完了イベントIDを監査して
 `causal-debt-ending-review.json` を出力します。各債務には最終実行状態、終了分類、
 要約、物語上の残存効果、根拠イベントID、スケジュール逸脱を記録します。
+
+`story-state-snapshot.json` は、内容レビュー後の次の意味契約を固定します。
+
+- 完了イベントIDと順序
+- 状態変化IDおよび各節の完全な `state_updates`
+- 判明済み情報
+- 因果債務に対応する計画判断
+- 最終 `causal_debt_queue`
+- `structure_metrics`
+- ブロックID、種別、話者
+
+本文テキスト自体はスナップショットに含めないため、表現だけの推敲は可能です。
+固定対象を正規化したSHA-256 `semantic_fingerprint` を保存し、改ざんされた
+スナップショットも検出します。将来の最終推敲後は同じ入力から再構築した状態と比較し、
+イベント、判断、情報開示、状態差分、因果債務、話者、ブロック構造の変更を失敗にできます。
 
 未払い債務は失敗ではありません。計画どおりの `intentionally_open`、
 `expired_unrealized`、`superseded`、または計画外の `unplanned_open` として記録できます。
@@ -79,6 +95,7 @@ output/<run-id>/artifacts/story-requirements.json
 output/<run-id>/artifacts/story-beats.major.json
 output/<run-id>/artifacts/story-causal-gaps.json
 output/<run-id>/artifacts/story-causal-debts.json
+output/<run-id>/artifacts/story-state-snapshot.json
 output/<run-id>/artifacts/causal-debt-ending-review.json
 output/<run-id>/artifacts/story-beats.draft.json
 output/<run-id>/artifacts/story-beat-review.json

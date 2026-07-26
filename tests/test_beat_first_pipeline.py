@@ -76,6 +76,13 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
         item["ending_classification"]
         for item in ending_review["debt_outcomes"]
     } == {"resolved", "intentionally_open"}
+    state_snapshot_path = artifacts_dir / "story-state-snapshot.json"
+    assert state_snapshot_path.is_file()
+    state_snapshot = json.loads(
+        state_snapshot_path.read_text(encoding="utf-8")
+    )
+    assert state_snapshot["snapshot_version"] == 1
+    assert len(state_snapshot["semantic_fingerprint"]) == 64
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
     assert len(output["scenario_sections"]) == 9
     assert len(output["rendered_html_pages"]["section_pages"]) == 9
