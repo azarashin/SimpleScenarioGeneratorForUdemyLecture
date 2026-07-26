@@ -48,18 +48,57 @@
       "next_cause": "高瀬が担保案を水野へ説明する",
       "dramatic_function": "会社存続と作品保全を二者択一にする",
       "interaction_guidance": {
-        "interaction_mode": "none",
-        "source_dynamic_ids": [],
-        "reason": "このシーンは融資条件の提示を担い、創業者間の心理力学は次のシーンで実現する。",
-        "psychological_pressures": [],
-        "conversation_onset": null,
-        "exposure_boundary": {
-          "may_be_spoken_directly": [],
-          "may_be_implied_only": [],
-          "must_remain_unspoken": []
+        "interaction_mode": "practical_exchange",
+        "source_dynamic_ids": [
+          "interaction-dynamic-bank-terms"
+        ],
+        "reason": "拒否済みの資金繰り表を起点に、融資の可否を具体的な条件と代償へ変える実務交換を行う。",
+        "psychological_pressures": [
+          {
+            "pressure_type": "time",
+            "description": "The payroll deadline makes every financing condition immediately consequential.",
+            "affected_character_ids": ["c-takase", "c-kamiya"],
+            "dramatic_effect": "They must leave the meeting with usable terms rather than general reassurance."
+          }
+        ],
+        "conversation_onset": {
+          "pre_conversation_activity": "Kamiya has marked the cash-flow lines that fail the unsecured-loan criteria.",
+          "shared_immediate_context": "The rejection sheet and payroll deadline are visible to both men.",
+          "initiator_character_id": "c-takase",
+          "onset_source": {
+            "source_type": "current_observation",
+            "description": "Kamiya closes the unsecured-loan file while leaving a second terms sheet on the table."
+          },
+          "reason_to_speak_now": "If the meeting ends now, Takase loses the time needed to act on any alternative.",
+          "reason_not_to_speak": "Asking about the second sheet concedes that ordinary financing has failed.",
+          "opening_intent": "Identify the remaining financeable option without accepting it.",
+          "entry_topic": "The second terms sheet Kamiya has not put away.",
+          "underlying_topic": "What Takase will risk when the company cannot borrow on trust alone.",
+          "topic_bridge": "Takase asks why the second sheet remains, leading Kamiya to identify the collateral scope and enforcement trigger.",
+          "direct_opening_justification": null
         },
-        "observable_nonverbal_behavior": [],
-        "intended_change": null
+        "exposure_boundary": {
+          "may_be_spoken_directly": [
+            "Unsecured financing is unavailable.",
+            "The intellectual-property rights are the proposed collateral."
+          ],
+          "may_be_implied_only": [
+            "Takase has no credible financing alternative left.",
+            "Kamiya doubts that the repayment forecast is realistic."
+          ],
+          "must_remain_unspoken": [
+            "Kamiya suspects Takase wants reassurance about his leadership."
+          ]
+        },
+        "observable_nonverbal_behavior": [
+          "Kamiya turns the second terms sheet so both men can mark the same clauses."
+        ],
+        "intended_change": {
+          "psychological_change": "Takase recognizes that every remaining financing option carries a concrete loss.",
+          "relationship_change": "The men become reluctant counterparts working from the same explicit risk terms.",
+          "observable_evidence": "Takase stops arguing for unsecured credit and asks for the exact enforcement trigger.",
+          "remaining_tension": "Understanding the terms does not make the collateral acceptable."
+        }
       }
     },
     {
@@ -217,18 +256,43 @@
       "next_cause": "銀行が担保権実行手続を開始する",
       "dramatic_function": "主人公の投資判断を現実の失敗として描く",
       "interaction_guidance": {
-        "interaction_mode": "none",
-        "source_dynamic_ids": [],
-        "reason": "このシーンはイベント失敗という行動結果を扱い、人物間心理力学の転換を新規に追加しない。",
-        "psychological_pressures": [],
+        "interaction_mode": "nonverbal",
+        "source_dynamic_ids": [
+          "interaction-dynamic-failure-silence"
+        ],
+        "reason": "空の会場と確定した損失が結論を示しているため、説明や応酬ではなく行動で責任受容を表す。",
+        "psychological_pressures": [
+          {
+            "pressure_type": "emotional",
+            "description": "Both can see the failed event and know that explanation would easily become blame.",
+            "affected_character_ids": ["c-takase", "c-saeki"],
+            "dramatic_effect": "How they handle the evidence shows whether responsibility will be shared or displaced."
+          }
+        ],
         "conversation_onset": null,
         "exposure_boundary": {
-          "may_be_spoken_directly": [],
-          "may_be_implied_only": [],
-          "must_remain_unspoken": []
+          "may_be_spoken_directly": [
+            "The inventory and loss count are final."
+          ],
+          "may_be_implied_only": [
+            "Takase recognizes that his expansion decision caused the loss.",
+            "Saeki is waiting to see whether he will blame staff."
+          ],
+          "must_remain_unspoken": [
+            "Takase knows Mizuno's warning was justified.",
+            "Saeki believes Takase needed the risky decision to appear decisive."
+          ]
         },
-        "observable_nonverbal_behavior": [],
-        "intended_change": null
+        "observable_nonverbal_behavior": [
+          "Saeki places the final inventory sheet beside an untouched stack of products.",
+          "Takase signs the count and lifts a box without asking her to revise the figure."
+        ],
+        "intended_change": {
+          "psychological_change": "Takase begins accepting the failure as the result of his own choice.",
+          "relationship_change": "Saeki gains evidence that she can present an unwelcome result without punishment.",
+          "observable_evidence": "Takase signs the count and carries the unsold material while Saeki leaves the figure unchanged.",
+          "remaining_tension": "Takase has not admitted the larger consequence to Mizuno."
+        }
       }
     },
     {
@@ -275,18 +339,64 @@
       "next_cause": "二人が限定的権利移転案を銀行へ提示する",
       "dramatic_function": "謝罪ではなく共同行動で関係を変化させる",
       "interaction_guidance": {
-        "interaction_mode": "none",
-        "source_dynamic_ids": [],
-        "reason": "この関係回復は既存ビートと関係アークに含まれるが、現在の02f1ゴールデン成果物では独立した心理力学として計画されていない。",
-        "psychological_pressures": [],
-        "conversation_onset": null,
-        "exposure_boundary": {
-          "may_be_spoken_directly": [],
-          "may_be_implied_only": [],
-          "must_remain_unspoken": []
+        "interaction_mode": "emotional_exchange",
+        "source_dynamic_ids": [
+          "interaction-dynamic-founders-repair"
+        ],
+        "reason": "抽象的な謝罪ではなく共同承認案の修正を通じて、信頼を再開できるかを試す感情交換を行う。",
+        "psychological_pressures": [
+          {
+            "pressure_type": "mutual_dependency",
+            "description": "Takase needs Mizuno's judgment and Mizuno needs Takase's authority to enact a recovery plan.",
+            "affected_character_ids": ["c-takase", "c-mizuno"],
+            "dramatic_effect": "Neither apology nor refusal can solve the problem without a shared rule."
+          },
+          {
+            "pressure_type": "emotional",
+            "description": "Both want the partnership back but fear that saying so will erase the breach.",
+            "affected_character_ids": ["c-takase", "c-mizuno"],
+            "dramatic_effect": "They express trust through the authority each is willing to give and accept."
+          }
+        ],
+        "conversation_onset": {
+          "pre_conversation_activity": "Saeki has placed the recovery figures beside Takase's shared-approval draft.",
+          "shared_immediate_context": "No recovery plan works unless Takase and Mizuno both authorize it.",
+          "initiator_character_id": "c-takase",
+          "onset_source": {
+            "source_type": "preceding_action",
+            "description": "Takase moves the draft to the center and leaves his signature line blank."
+          },
+          "reason_to_speak_now": "The bank deadline requires an authorized proposal before they can postpone the trust question again.",
+          "reason_not_to_speak": "Explaining the proposal may sound like another attempt to control the outcome.",
+          "opening_intent": "Ask Mizuno to revise a binding shared-approval rule rather than ask for forgiveness.",
+          "entry_topic": "Which recovery decisions require both founders' signatures.",
+          "underlying_topic": "Whether Mizuno can trust Takase to share authority.",
+          "topic_bridge": "Mizuno's amendment forces Takase to demonstrate whether the offer of shared control is real.",
+          "direct_opening_justification": null
         },
-        "observable_nonverbal_behavior": [],
-        "intended_change": null
+        "exposure_boundary": {
+          "may_be_spoken_directly": [
+            "Either founder may stop a decision affecting the rights.",
+            "The recovery proposal requires both signatures."
+          ],
+          "may_be_implied_only": [
+            "Takase wants confirmation that the partnership still exists.",
+            "Mizuno wants to trust Takase before he has enough evidence."
+          ],
+          "must_remain_unspoken": [
+            "Takase fears the company may be safer without him making final decisions."
+          ]
+        },
+        "observable_nonverbal_behavior": [
+          "Takase places the unsigned draft at the center rather than pushing it toward Mizuno.",
+          "Mizuno writes his veto amendment and leaves the pen between them."
+        ],
+        "intended_change": {
+          "psychological_change": "Takase accepts shared authority while Mizuno accepts that cooperation need not erase accountability.",
+          "relationship_change": "They become partners who bind themselves to a shared decision rule.",
+          "observable_evidence": "Mizuno edits the rule, Takase accepts it without qualification, and both sign the proposal.",
+          "remaining_tension": "They still must carry the final rights-transfer cost together."
+        }
       }
     },
     {

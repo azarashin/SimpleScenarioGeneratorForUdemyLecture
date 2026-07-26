@@ -111,14 +111,58 @@ def test_conversion_localizes_scene_interaction_into_matching_subsection() -> No
         if subsection["psychological_focus"]["source_dynamic_ids"]
     ]
 
-    assert len(active) == 1
-    assert active[0]["source_dynamic_ids"] == [
+    by_dynamic_id = {
+        focus["source_dynamic_ids"][0]: focus for focus in active
+    }
+    assert set(by_dynamic_id) == {
+        "interaction-dynamic-bank-terms",
+        "interaction-dynamic-founders-collateral",
+        "interaction-dynamic-failure-silence",
+        "interaction-dynamic-founders-repair",
+    }
+    assert by_dynamic_id[
         "interaction-dynamic-founders-collateral"
-    ]
-    assert active[0]["active_character_ids"] == ["c-takase", "c-mizuno"]
-    assert active[0]["expression_channel"] == "mixed"
-    assert active[0]["conversation_onset"] is not None
-    assert active[0]["intended_change"] is not None
+    ]["active_character_ids"] == ["c-takase", "c-mizuno"]
+    assert by_dynamic_id[
+        "interaction-dynamic-founders-collateral"
+    ]["expression_channel"] == "mixed"
+    assert by_dynamic_id[
+        "interaction-dynamic-failure-silence"
+    ]["expression_channel"] == "nonverbal"
+    assert by_dynamic_id[
+        "interaction-dynamic-failure-silence"
+    ]["conversation_onset"] is None
+    assert by_dynamic_id[
+        "interaction-dynamic-founders-repair"
+    ]["conversation_onset"] is not None
+
+
+def test_multibeat_practical_exchange_places_onset_and_change_once() -> None:
+    outline, _traceability = _convert()
+    bank_section = outline["chapters"][0]["sections"][1]
+    first_focus = bank_section["subsections"][0]["psychological_focus"]
+    second_focus = bank_section["subsections"][1]["psychological_focus"]
+
+    assert first_focus["expression_channel"] == "dialogue"
+    assert first_focus["conversation_onset"] is not None
+    assert first_focus["intended_change"] is None
+    assert second_focus["conversation_onset"] is None
+    assert second_focus["intended_change"] is not None
+
+
+def test_nonverbal_focus_sets_a_narration_only_structural_budget() -> None:
+    outline, _traceability = _convert()
+    focus_subsection = next(
+        subsection
+        for chapter in outline["chapters"]
+        for section in chapter["sections"]
+        for subsection in section["subsections"]
+        if subsection["psychological_focus"]["expression_channel"]
+        == "nonverbal"
+    )
+
+    assert focus_subsection["structural_budget"]["dialogue_ratio"] == 0
+    assert focus_subsection["structural_budget"]["narration_ratio"] == 1
 
 
 def test_conversion_uses_empty_focus_outside_planned_interactions() -> None:

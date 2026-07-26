@@ -194,3 +194,17 @@ JSON Schemaだけでは配列間のID一致や物語上の時系列を検証で�
   キャッシュから復元された最終本文も検証を迂回できない。
 - 非停止警告は`final-polish-state-validation.json`の
   `interaction_warnings`へ記録する。
+
+## 参照シナリオの表現モード
+
+`examples/beat-first`は次の人物間力学をE2E例として保持する。
+
+- `practical_exchange`: 融資拒否後、机上の資料から担保条件へ入る実務交換
+- `negotiation`: 共同創業者が相互依存と権限差の中で担保判断を争う交渉
+- `nonverbal`: 失敗した会場と損失表の扱いだけで責任受容を示す非言語場面
+- `emotional_exchange`: 共同承認規則の修正を通じて信頼回復を試す感情交換
+
+実務交換が複数ビートにまたがる場合、会話導入は最初のSubsectionにだけ、
+期待変化は最後のSubsectionにだけ転記する。非言語Subsectionの構造予算は
+`dialogue_ratio=0`、`narration_ratio=1`とし、本文生成から最終推敲まで
+台詞を追加しない。

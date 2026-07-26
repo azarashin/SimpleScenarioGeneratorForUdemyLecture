@@ -50,6 +50,16 @@ def _active_focus(artifacts: dict) -> dict:
     )
 
 
+def _change_focus(artifacts: dict) -> dict:
+    return next(
+        subsection["psychological_focus"]
+        for chapter in artifacts["outline"]["chapters"]
+        for section in chapter["sections"]
+        for subsection in section["subsections"]
+        if subsection["psychological_focus"]["intended_change"] is not None
+    )
+
+
 def _codes(artifacts: dict) -> set[str]:
     return {
         issue.code
@@ -112,11 +122,11 @@ def test_nonverbal_scene_cannot_be_converted_to_dialogue() -> None:
 
 def test_parent_change_must_be_realized_once_without_rewriting() -> None:
     artifacts = _artifacts()
-    _active_focus(artifacts)["intended_change"] = None
+    _change_focus(artifacts)["intended_change"] = None
     assert "psychological_change_realization_count" in _codes(artifacts)
 
     artifacts = _artifacts()
-    _active_focus(artifacts)["intended_change"]["relationship_change"] = (
+    _change_focus(artifacts)["intended_change"]["relationship_change"] = (
         "A different relationship change."
     )
     assert "psychological_focus_change_mismatch" in _codes(artifacts)

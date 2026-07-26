@@ -172,6 +172,12 @@ def convert_beat_first_outline(
                     if event["event_id"] == first_event_id_by_beat[beat_id]
                     else []
                 )
+                psychological_focus = _psychological_focus_for(
+                    scene=scene,
+                    beat_id=beat_id,
+                    is_final_realization=is_final_realization,
+                    dynamic_by_id=dynamic_by_id,
+                )
                 subsections.append(
                     {
                         "subsection_no": beat_index,
@@ -199,12 +205,7 @@ def convert_beat_first_outline(
                             if state["character_id"]
                             in scene["participating_character_ids"]
                         ],
-                        "psychological_focus": _psychological_focus_for(
-                            scene=scene,
-                            beat_id=beat_id,
-                            is_final_realization=is_final_realization,
-                            dynamic_by_id=dynamic_by_id,
-                        ),
+                        "psychological_focus": psychological_focus,
                         "planned_state_updates": {
                             "character_locations": [],
                             "possessions": [],
@@ -243,8 +244,18 @@ def convert_beat_first_outline(
                             "target_characters": target_characters,
                             "beat_count": 1,
                             "scene_count": 1,
-                            "dialogue_ratio": 0.55,
-                            "narration_ratio": 0.45,
+                            "dialogue_ratio": (
+                                0.0
+                                if psychological_focus["expression_channel"]
+                                == "nonverbal"
+                                else 0.55
+                            ),
+                            "narration_ratio": (
+                                1.0
+                                if psychological_focus["expression_channel"]
+                                == "nonverbal"
+                                else 0.45
+                            ),
                             "state_changes_required": 1,
                             "major_decisions_required": int(
                                 any(

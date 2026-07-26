@@ -159,6 +159,393 @@
         "高瀬が単独署名できる権限と、水野が代替案をまだ持たない弱みの両方を観察可能にする。",
         "対立の結論を即時の和解にせず、保留期限または次の行動を決めた状態で次ビートへ渡す。"
       ]
+    },
+    {
+      "interaction_dynamic_id": "interaction-dynamic-bank-terms",
+      "relationship_arc_id": null,
+      "source_beat_ids": [
+        "beat-unsecured-loan-refused",
+        "beat-collateral-offer"
+      ],
+      "participant_character_ids": [
+        "c-takase",
+        "c-kamiya"
+      ],
+      "recommended_interaction_mode": "practical_exchange",
+      "dramatic_pressure": "Takase needs a viable loan path while Kamiya must make the bank's refusal and collateral alternative operationally explicit.",
+      "participant_psychologies": [
+        {
+          "character_id": "c-takase",
+          "surface_goal": "Identify financing the company can still obtain.",
+          "private_goal": "Keep the cost of borrowing from becoming a judgment on his leadership.",
+          "unacknowledged_desire": "Have Kamiya confirm that the company remains worthy of trust.",
+          "fear": "Every practical question will narrow the choices to sacrificing the work.",
+          "self_image_to_protect": "A president who can solve a cash crisis without panic.",
+          "relationship_need": "Be treated as a decision maker rather than a desperate applicant.",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-kamiya",
+              "interpretation": "Kamiya is constrained by policy but is still offering the only available route."
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-kamiya",
+              "interpretation": "Kamiya is using the crisis to seize valuable rights cheaply."
+            }
+          ],
+          "unspeakable_material": [
+            "Takase has no credible financing alternative left."
+          ],
+          "likely_displacement": "He turns fear about losing the work into detailed questions about valuation and deadlines.",
+          "impulse": "Reject the collateral demand as an insult.",
+          "inhibition": "Walking away would leave the company without payroll funds.",
+          "chosen_behavior": "Ask for exact terms and test whether any narrower collateral is acceptable.",
+          "stake": {
+            "desired_outcome": "Obtain financing without pledging the core rights.",
+            "minimum_acceptable_outcome": "Learn the exact collateral and enforcement conditions before deciding.",
+            "walk_away_option": "End the meeting and seek another lender.",
+            "walk_away_cost": "Lose time the company does not have.",
+            "cannot_concede": [
+              "Pretend that the collateral has no creative or personal value."
+            ]
+          }
+        },
+        {
+          "character_id": "c-kamiya",
+          "surface_goal": "Explain why unsecured financing is unavailable and present a compliant alternative.",
+          "private_goal": "Avoid approving a loan whose risk cannot be defended internally.",
+          "unacknowledged_desire": "Be seen as a professional offering a difficult option, not as an opportunist.",
+          "fear": "Takase will hear the collateral condition as a threat and stop listening.",
+          "self_image_to_protect": "A banker who states consequences plainly and does not exploit distress.",
+          "relationship_need": "Have Takase distinguish institutional limits from personal hostility.",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "Takase understands the numbers but is postponing the emotional meaning of the collateral."
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "Takase is concealing other assets to improve his bargaining position."
+            }
+          ],
+          "unspeakable_material": [
+            "Kamiya doubts that the repayment forecast is realistic."
+          ],
+          "likely_displacement": "He expresses doubt through procedural detail rather than a judgment about Takase.",
+          "impulse": "End the discussion after the unsecured refusal.",
+          "inhibition": "A precise collateral option may still produce a recoverable loan.",
+          "chosen_behavior": "Lay out the collateral scope, execution trigger, and deadline without softening them.",
+          "stake": {
+            "desired_outcome": "Reach a financeable structure with understood risks.",
+            "minimum_acceptable_outcome": "Ensure Takase cannot mistake the offer for unsecured financing.",
+            "walk_away_option": "Decline the application entirely.",
+            "walk_away_cost": "Lose a potentially viable client and leave no path to repayment.",
+            "cannot_concede": [
+              "Approve unsecured exposure outside policy."
+            ]
+          }
+        }
+      ],
+      "asymmetries": [
+        {
+          "asymmetry_type": "information",
+          "holder_character_id": "c-kamiya",
+          "description": "Kamiya knows the bank's approval boundary and enforcement procedure.",
+          "use_or_disclosure_cost": "Full disclosure may make the offer sound coercive and drive Takase away.",
+          "available_from_beat_id": "beat-unsecured-loan-refused",
+          "known_by_character_ids": [
+            "c-kamiya"
+          ]
+        }
+      ],
+      "pressures": [
+        {
+          "pressure_type": "time",
+          "description": "The payroll deadline makes procedural details immediately consequential.",
+          "affected_character_ids": [
+            "c-takase",
+            "c-kamiya"
+          ],
+          "dramatic_effect": "Neither can leave the alternatives vague; the meeting must produce usable terms."
+        }
+      ],
+      "intended_change": {
+        "psychological_change": "Takase moves from expecting ordinary financing to recognizing that every remaining option carries a concrete loss.",
+        "relationship_change": "The men move from applicant and gatekeeper to reluctant counterparts working from the same explicit risk terms.",
+        "observable_evidence": "Takase stops arguing for unsecured credit and asks Kamiya to identify the exact rights and enforcement trigger.",
+        "remaining_tension": "Understanding the terms does not make the collateral acceptable."
+      },
+      "nonverbal_expression_options": [
+        "Kamiya turns the terms sheet so both men can mark the same clauses."
+      ],
+      "scene_assembly_requirements": [
+        "Begin with the rejected cash-flow figures already on the table, then let Takase's question about remaining options lead to the collateral terms.",
+        "Keep the exchange practical while fear and mistrust shape which details each man emphasizes."
+      ]
+    },
+    {
+      "interaction_dynamic_id": "interaction-dynamic-failure-silence",
+      "relationship_arc_id": null,
+      "source_beat_ids": [
+        "beat-event-fails"
+      ],
+      "participant_character_ids": [
+        "c-takase",
+        "c-saeki"
+      ],
+      "recommended_interaction_mode": "nonverbal",
+      "dramatic_pressure": "The failed event has already answered the business question, leaving Takase and Saeki to register responsibility before either can explain it away.",
+      "participant_psychologies": [
+        {
+          "character_id": "c-takase",
+          "surface_goal": "Confirm the scale of the event failure.",
+          "private_goal": "Avoid admitting that his expansion decision caused the loss.",
+          "unacknowledged_desire": "Have Saeki offer a number that leaves room for recovery.",
+          "fear": "The silent evidence will expose his confidence as recklessness.",
+          "self_image_to_protect": "A leader whose decisive risks can still save the company.",
+          "relationship_need": "Remain someone Saeki can report bad news to without becoming a scapegoat.",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-saeki",
+              "interpretation": "Saeki is waiting for him to acknowledge the result before discussing money."
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-saeki",
+              "interpretation": "Her silence is a personal accusation rather than professional restraint."
+            }
+          ],
+          "unspeakable_material": [
+            "Takase knows Mizuno's warning was justified."
+          ],
+          "likely_displacement": "He straightens abandoned display materials instead of defending the decision.",
+          "impulse": "Demand a revised sales estimate.",
+          "inhibition": "Any optimistic number would deny what is visible in the empty hall.",
+          "chosen_behavior": "Help Saeki gather the failed event records without asking her to soften them.",
+          "stake": {
+            "desired_outcome": "Find evidence that the failure is temporary.",
+            "minimum_acceptable_outcome": "Accept the loss figure without blaming staff.",
+            "walk_away_option": "Leave Saeki to complete the report.",
+            "walk_away_cost": "Confirm that he will not face the consequence he created.",
+            "cannot_concede": [
+              "Publicly shift responsibility to Saeki."
+            ]
+          }
+        },
+        {
+          "character_id": "c-saeki",
+          "surface_goal": "Record the failed event's financial result.",
+          "private_goal": "Make Takase confront the result without provoking a defensive argument.",
+          "unacknowledged_desire": "See him take responsibility before she has to state the obvious.",
+          "fear": "Speaking too soon will let him debate the numbers instead of seeing the loss.",
+          "self_image_to_protect": "A finance lead who reports facts without humiliating colleagues.",
+          "relationship_need": "Trust that Takase can receive bad news without punishing the messenger.",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "Takase understands the failure but has not yet accepted what it says about his choice."
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "His handling of the display materials is avoidance rather than an attempt to help."
+            }
+          ],
+          "unspeakable_material": [
+            "Saeki believes Takase ignored warnings because he needed to appear decisive."
+          ],
+          "likely_displacement": "She orders receipts and unsold materials with exceptional precision.",
+          "impulse": "State the final loss immediately.",
+          "inhibition": "The empty hall already communicates more than another warning would.",
+          "chosen_behavior": "Place the unsold inventory count beside Takase and continue packing in silence.",
+          "stake": {
+            "desired_outcome": "Have Takase accept the result and change course.",
+            "minimum_acceptable_outcome": "Complete an accurate record without becoming his target.",
+            "walk_away_option": "Send the report later by email.",
+            "walk_away_cost": "Lose the chance for the consequence to be faced in the moment.",
+            "cannot_concede": [
+              "Alter the loss figure to protect Takase."
+            ]
+          }
+        }
+      ],
+      "asymmetries": [
+        {
+          "asymmetry_type": "information",
+          "holder_character_id": "c-saeki",
+          "description": "Saeki has the completed unsold inventory and loss count.",
+          "use_or_disclosure_cost": "Stating it immediately may turn shared recognition into a defensive confrontation.",
+          "available_from_beat_id": "beat-event-fails",
+          "known_by_character_ids": [
+            "c-saeki"
+          ]
+        }
+      ],
+      "pressures": [
+        {
+          "pressure_type": "emotional",
+          "description": "Both can see the failed event and know that explanation would easily become blame.",
+          "affected_character_ids": [
+            "c-takase",
+            "c-saeki"
+          ],
+          "dramatic_effect": "Small choices about handling the evidence reveal whether responsibility will be shared or displaced."
+        }
+      ],
+      "intended_change": {
+        "psychological_change": "Takase begins accepting the failure as the result of his own choice rather than a temporary sales anomaly.",
+        "relationship_change": "Saeki gains evidence that she can present an unwelcome result without being punished for it.",
+        "observable_evidence": "Takase takes the loss sheet, signs the count, and carries a box of unsold material without asking Saeki to revise the figure.",
+        "remaining_tension": "He has not yet admitted the larger consequence to Mizuno."
+      },
+      "nonverbal_expression_options": [
+        "Saeki places the final inventory sheet beside an untouched stack of products.",
+        "Takase signs the count and lifts one of the boxes before either speaks."
+      ],
+      "scene_assembly_requirements": [
+        "Let the empty venue, unsold inventory, and signed count carry the interpersonal change without dialogue."
+      ]
+    },
+    {
+      "interaction_dynamic_id": "interaction-dynamic-founders-repair",
+      "relationship_arc_id": "relationship-arc-founders-trust",
+      "source_beat_ids": [
+        "beat-founders-share-control"
+      ],
+      "participant_character_ids": [
+        "c-takase",
+        "c-mizuno"
+      ],
+      "recommended_interaction_mode": "emotional_exchange",
+      "dramatic_pressure": "Takase must ask Mizuno to share control after proving that unilateral certainty is dangerous, while Mizuno must decide whether cooperation is possible without pretending the breach did not happen.",
+      "participant_psychologies": [
+        {
+          "character_id": "c-takase",
+          "surface_goal": "Agree on shared decision authority for the recovery plan.",
+          "private_goal": "Recover Mizuno's cooperation without surrendering all leadership legitimacy.",
+          "unacknowledged_desire": "Hear that one disastrous choice has not ended their partnership.",
+          "fear": "An apology will be heard as a request for absolution he has not earned.",
+          "self_image_to_protect": "A founder who can still carry responsibility after being wrong.",
+          "relationship_need": "Be trusted with a role in decisions without returning to unilateral control.",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-mizuno",
+              "interpretation": "Mizuno needs a structural safeguard more than another apology."
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-mizuno",
+              "interpretation": "Mizuno is using the failure to remove him from meaningful leadership."
+            }
+          ],
+          "unspeakable_material": [
+            "Takase fears the company may be safer without him making final decisions."
+          ],
+          "likely_displacement": "He discusses approval rules instead of asking directly whether Mizuno still trusts him.",
+          "impulse": "Offer Mizuno complete control to end the conflict quickly.",
+          "inhibition": "Self-punishment would avoid the harder work of rebuilding joint judgment.",
+          "chosen_behavior": "Propose a concrete shared-approval rule and accept Mizuno's amendment to it.",
+          "stake": {
+            "desired_outcome": "Restore a working partnership with shared authority.",
+            "minimum_acceptable_outcome": "Obtain Mizuno's agreement to one joint recovery decision.",
+            "walk_away_option": "Continue managing the crisis alone.",
+            "walk_away_cost": "Repeat the behavior that caused the breach and lose Mizuno permanently.",
+            "cannot_concede": [
+              "Treat the prior unilateral decision as harmless."
+            ]
+          }
+        },
+        {
+          "character_id": "c-mizuno",
+          "surface_goal": "Establish shared control over the remaining company decisions.",
+          "private_goal": "Return to cooperation without making resistance seem unnecessary or vindictive.",
+          "unacknowledged_desire": "See Takase choose partnership without being forced.",
+          "fear": "Accepting too quickly will teach Takase that consequences disappear after an apology.",
+          "self_image_to_protect": "A co-founder who protects the work without abandoning the company.",
+          "relationship_need": "Have his judgment treated as part of leadership rather than an obstacle to it.",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "Takase is finally offering a change in authority rather than asking for emotional forgiveness."
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "The proposal is a temporary concession Takase will withdraw after the crisis."
+            }
+          ],
+          "unspeakable_material": [
+            "Mizuno wants to trust Takase again before he has enough evidence."
+          ],
+          "likely_displacement": "He tests the apology by revising the proposed decision rule.",
+          "impulse": "Reject the proposal until the rights are fully safe.",
+          "inhibition": "Refusal would preserve moral clarity but leave no joint path through the crisis.",
+          "chosen_behavior": "Accept shared control only after Takase agrees that either founder can stop a rights decision.",
+          "stake": {
+            "desired_outcome": "Create a durable shared decision structure.",
+            "minimum_acceptable_outcome": "Gain veto power over decisions affecting the work.",
+            "walk_away_option": "Withdraw from company management and defend the rights separately.",
+            "walk_away_cost": "Lose the partnership and reduce the chance of saving the company.",
+            "cannot_concede": [
+              "Return final authority over the rights to Takase alone."
+            ]
+          }
+        }
+      ],
+      "asymmetries": [
+        {
+          "asymmetry_type": "relationship",
+          "holder_character_id": "c-mizuno",
+          "description": "Mizuno can withhold the cooperation Takase now needs to make a credible joint recovery decision.",
+          "use_or_disclosure_cost": "Withholding cooperation protects Mizuno but may destroy the company and the partnership he still values.",
+          "available_from_beat_id": "beat-founders-share-control",
+          "known_by_character_ids": [
+            "c-takase",
+            "c-mizuno"
+          ]
+        }
+      ],
+      "pressures": [
+        {
+          "pressure_type": "mutual_dependency",
+          "description": "Takase needs Mizuno's judgment and Mizuno needs Takase's authority to enact a recovery plan.",
+          "affected_character_ids": [
+            "c-takase",
+            "c-mizuno"
+          ],
+          "dramatic_effect": "Neither apology nor refusal can solve the problem without a concrete shared rule."
+        },
+        {
+          "pressure_type": "emotional",
+          "description": "Both want the partnership back but fear that saying so will erase the cost of the breach.",
+          "affected_character_ids": [
+            "c-takase",
+            "c-mizuno"
+          ],
+          "dramatic_effect": "They express trust indirectly through which authority each is willing to give and accept."
+        }
+      ],
+      "intended_change": {
+        "psychological_change": "Takase accepts that shared authority is responsible leadership, while Mizuno accepts that cooperation need not erase accountability.",
+        "relationship_change": "They move from injured co-founders arguing about blame to partners who can bind themselves to a shared decision rule.",
+        "observable_evidence": "Mizuno edits the approval rule, Takase accepts the edit without qualification, and both add their names to the recovery proposal.",
+        "remaining_tension": "They still must choose and carry the final rights-transfer cost together."
+      },
+      "nonverbal_expression_options": [
+        "Takase moves the approval document to the center rather than placing it before Mizuno as an ultimatum.",
+        "Mizuno writes his amendment and leaves the pen between them."
+      ],
+      "scene_assembly_requirements": [
+        "Begin from Saeki's recovery figures and Takase's concrete shared-approval draft rather than an abstract apology.",
+        "Let the procedural amendment bridge the surface governance question to the underlying question of whether trust can resume."
+      ]
     }
   ]
 }

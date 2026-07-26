@@ -204,7 +204,14 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         dialogue_match = re.search(
             r"Include narration and (\d+) to (\d+) dialogue blocks", prompt
         )
-        dialogue_count = int(dialogue_match.group(1)) if dialogue_match else 1
+        expression_channel = subsection.get(
+            "psychological_focus", {}
+        ).get("expression_channel")
+        dialogue_count = (
+            0
+            if expression_channel == "nonverbal"
+            else int(dialogue_match.group(1)) if dialogue_match else 1
+        )
         dialogue_blocks = [
             {
                 "block_id": f"b-{chapter_no}-{section_no}-{subsection_no}-{index + 2}",
@@ -235,7 +242,7 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         dialogue_ratio = float(structural_budget.get("dialogue_ratio", 0.45))
         desired_dialogue_characters = round(target_characters * dialogue_ratio)
         dialogue_padding = max(0, desired_dialogue_characters - dialogue_characters)
-        if dialogue_padding:
+        if dialogue_padding and dialogue_blocks:
             dialogue_blocks[-1]["text"] += " " + ("x" * dialogue_padding)
             dialogue_characters += dialogue_padding
         narration_padding = max(

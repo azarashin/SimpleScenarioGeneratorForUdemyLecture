@@ -149,6 +149,42 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
     assert len(output["scenario_sections"]) == 9
     assert len(output["rendered_html_pages"]["section_pages"]) == 9
+    focused_channels = {
+        subsection["psychological_focus"]["expression_channel"]
+        for chapter in output["scenario_outline"]["chapters"]
+        for section in chapter["sections"]
+        for subsection in section["subsections"]
+        if subsection["psychological_focus"]["source_dynamic_ids"]
+    }
+    assert focused_channels == {"dialogue", "mixed", "nonverbal"}
+    assert {
+        dynamic["recommended_interaction_mode"]
+        for dynamic in output["character_interaction_dynamics"]["dynamics"]
+    } == {
+        "negotiation",
+        "emotional_exchange",
+        "practical_exchange",
+        "nonverbal",
+    }
+    nonverbal_location = next(
+        (chapter["chapter_no"], section["section_no"])
+        for chapter in output["scenario_outline"]["chapters"]
+        for section in chapter["sections"]
+        if any(
+            subsection["psychological_focus"]["expression_channel"]
+            == "nonverbal"
+            for subsection in section["subsections"]
+        )
+    )
+    nonverbal_section = next(
+        section
+        for section in output["scenario_sections"]
+        if (section["chapter_no"], section["section_no"])
+        == nonverbal_location
+    )
+    assert {
+        block["type"] for block in nonverbal_section["narrative_blocks"]
+    } == {"narration"}
     expected_event_ids = [
         mapping["event_id"]
         for chapter in output["scenario_outline_traceability"]["chapters"]
