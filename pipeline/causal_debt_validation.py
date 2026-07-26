@@ -7,6 +7,19 @@ class CausalDebtValidationError(ValueError):
     pass
 
 
+def restore_causal_debt_source_decisions(
+    *,
+    beats: dict[str, Any],
+    causal_debts: dict[str, Any],
+) -> None:
+    """Restore decision text copied from each selected source beat."""
+    beat_by_id = {beat["beat_id"]: beat for beat in beats["beats"]}
+    for debt in causal_debts["causal_debts"]:
+        source_beat = beat_by_id.get(debt["source_beat_id"])
+        if source_beat is not None:
+            debt["source_decision"] = source_beat.get("decision")
+
+
 def validate_story_causal_debts(
     *,
     beats: dict[str, Any],

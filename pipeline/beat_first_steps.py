@@ -14,7 +14,10 @@ from .beat_first_validation import (
     validate_story_causal_gaps,
 )
 from .beat_first_outline_conversion import convert_beat_first_outline
-from .causal_debt_validation import validate_story_causal_debts
+from .causal_debt_validation import (
+    restore_causal_debt_source_decisions,
+    validate_story_causal_debts,
+)
 from .input_normalization import (
     normalize_story_rules,
     validate_structure_settings,
@@ -1466,6 +1469,9 @@ class PlanCausalDebtsStep(_BeatFirstGenerationStep):
             "Rules:\n"
             "- Create at least one causal debt for every beat with a decision or "
             "irreversible_consequence.\n"
+            "- Select source_beat_id carefully. The application copies "
+            "source_decision from that reviewed beat, so do not use the field to "
+            "paraphrase or alter the source decision.\n"
             "- Separate the immediate result from the delayed consequence.\n"
             "- Reference only reviewed beat IDs for the source, earliest "
             "manifestation, deadline, payoff, and beat-completed conditions.\n"
@@ -1483,6 +1489,10 @@ class PlanCausalDebtsStep(_BeatFirstGenerationStep):
         context: StepContext,
         artifact: dict[str, Any],
     ) -> None:
+        restore_causal_debt_source_decisions(
+            beats=context.shared_data["story_beats"],
+            causal_debts=artifact,
+        )
         validate_story_causal_debts(
             beats=context.shared_data["story_beats"],
             plot=context.shared_data["story_plot"],

@@ -8,6 +8,7 @@ import pytest
 
 from pipeline.causal_debt_validation import (
     CausalDebtValidationError,
+    restore_causal_debt_source_decisions,
     validate_story_causal_debts,
 )
 
@@ -72,3 +73,42 @@ def test_intentionally_open_debt_must_not_declare_a_payoff() -> None:
         CausalDebtValidationError, match="intentionally open but declares a payoff"
     ):
         _validate(causal_debts)
+
+
+def test_source_decision_is_restored_from_selected_source_beat() -> None:
+    beats = _load("story-beats.reviewed.json")
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    debt = causal_debts["causal_debts"][0]
+    debt["source_decision"] = "A harmless model paraphrase."
+
+    restore_causal_debt_source_decisions(
+        beats=beats,
+        causal_debts=causal_debts,
+    )
+
+    source = next(
+        beat
+        for beat in beats["beats"]
+        if beat["beat_id"] == debt["source_beat_id"]
+    )
+    assert debt["source_decision"] == source.get("decision")
+    _validate(causal_debts)
+
+
+def test_unknown_source_beat_remains_an_id_error_after_restoration() -> None:
+    beats = _load("story-beats.reviewed.json")
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    debt = causal_debts["causal_debts"][0]
+    debt["source_beat_id"] = "beat-unknown"
+
+    restore_causal_debt_source_decisions(
+        beats=beats,
+        causal_debts=causal_debts,
+    )
+
+    with pytest.raises(CausalDebtValidationError, match="unknown source beat"):
+        validate_story_causal_debts(
+            beats=beats,
+            plot=_load("story-plot.reviewed.json"),
+            causal_debts=causal_debts,
+        )
