@@ -18,8 +18,6 @@ class ScenarioSectionValidationContext:
     valid_character_ids: set[str]
     min_characters: int
     max_characters: int
-    min_dialogue_blocks: int
-    max_dialogue_blocks: int
     require_event_mentions: bool
 
     @property

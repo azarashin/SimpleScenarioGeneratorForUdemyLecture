@@ -75,8 +75,6 @@ def _context() -> ScenarioSectionValidationContext:
         valid_character_ids={"c001"},
         min_characters=1,
         max_characters=100,
-        min_dialogue_blocks=1,
-        max_dialogue_blocks=2,
         require_event_mentions=True,
     )
 
@@ -159,8 +157,6 @@ def test_quality_checker_can_compose_an_explicit_validator_set() -> None:
         valid_character_ids=context.valid_character_ids,
         min_characters=context.min_characters,
         max_characters=context.max_characters,
-        min_dialogue_blocks=context.min_dialogue_blocks,
-        max_dialogue_blocks=context.max_dialogue_blocks,
         require_event_mentions=context.require_event_mentions,
     )
 

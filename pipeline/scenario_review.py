@@ -1674,8 +1674,6 @@ class ReviewSectionsStep(Step):
             },
             min_characters=body.min_characters * subsection_count,
             max_characters=body.max_characters * subsection_count,
-            min_dialogue_blocks=body.min_dialogue_blocks * subsection_count,
-            max_dialogue_blocks=body.max_dialogue_blocks * subsection_count,
             require_event_mentions=body.require_event_mentions,
         )
         interaction_warnings = validate_body_interaction_realization(

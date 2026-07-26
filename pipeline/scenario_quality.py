@@ -36,8 +36,6 @@ class ScenarioBodyQualityChecker:
         valid_character_ids: set[str],
         min_characters: int,
         max_characters: int,
-        min_dialogue_blocks: int,
-        max_dialogue_blocks: int,
         require_event_mentions: bool,
     ) -> None:
         context = ScenarioSectionValidationContext(
@@ -46,8 +44,6 @@ class ScenarioBodyQualityChecker:
             valid_character_ids=valid_character_ids,
             min_characters=min_characters,
             max_characters=max_characters,
-            min_dialogue_blocks=min_dialogue_blocks,
-            max_dialogue_blocks=max_dialogue_blocks,
             require_event_mentions=require_event_mentions,
         )
         for validator in self.validators:

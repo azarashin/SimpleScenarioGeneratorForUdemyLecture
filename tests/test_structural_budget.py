@@ -94,8 +94,6 @@ def _check(generated: dict) -> None:
         valid_character_ids={"c001"},
         min_characters=1,
         max_characters=100,
-        min_dialogue_blocks=1,
-        max_dialogue_blocks=2,
         require_event_mentions=True,
     )
 

@@ -42,8 +42,6 @@ class ScenarioSectionPromptBuilder:
         target_characters: int = 1200,
         min_characters: int = 850,
         max_characters: int = 1600,
-        min_dialogue_blocks: int = 6,
-        max_dialogue_blocks: int = 14,
         version: str | None = None,
     ) -> RenderedSectionPrompt:
         definition = self.catalog.resolve(self.step_name, version)
@@ -77,30 +75,11 @@ class ScenarioSectionPromptBuilder:
             "target_characters": str(target_characters),
             "min_characters": str(min_characters),
             "max_characters": str(max_characters),
-            "min_dialogue_blocks": str(min_dialogue_blocks),
-            "max_dialogue_blocks": str(max_dialogue_blocks),
         }
         template_text = definition.text.replace(
             "\n\nPREVIOUS SECTION STATE OR SUMMARY",
             "\n\nTARGET SUBSECTION\n${subsection_json}"
             "\n\nPREVIOUS SECTION STATE OR SUMMARY",
-        )
-        template_text = template_text.replace(
-            "- Include narration and ${min_dialogue_blocks} to "
-            "${max_dialogue_blocks} dialogue blocks, in chronological display "
-            "order. Treat each conversational turn as a separate dialogue block; "
-            "never combine multiple turns into one long speech merely to meet the "
-            "length target.\n"
-            "- Build the conversation as several purposeful beats (setup, question "
-            "or tension, response, clarification or reaction, and progression). "
-            "Alternate speakers naturally when multiple participants are present, "
-            "and interleave concise narration where actions, pauses, or scene "
-            "changes matter.",
-            "- Use narration and dialogue only where the scene action and "
-            "psychological_focus require them, in chronological display order. "
-            "Do not target a dialogue-block count or a fixed conversational "
-            "sequence. Interleave narration where actions, pauses, perceptions, "
-            "or scene changes materially affect the exchange.",
         )
         template_text = template_text.replace(
             "Continue from PREVIOUS SECTION STATE OR SUMMARY without contradicting "

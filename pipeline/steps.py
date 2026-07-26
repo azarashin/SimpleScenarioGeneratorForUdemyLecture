@@ -1553,8 +1553,6 @@ class GenerateSectionsStep(Step):
                         target_characters=quality_config.target_characters,
                         min_characters=quality_config.min_characters,
                         max_characters=quality_config.max_characters,
-                        min_dialogue_blocks=quality_config.min_dialogue_blocks,
-                        max_dialogue_blocks=quality_config.max_dialogue_blocks,
                         version=requested_version,
                     )
                     rendered_prompts.append(rendered_prompt)
@@ -1579,8 +1577,6 @@ class GenerateSectionsStep(Step):
                         valid_character_ids,
                         quality_config.min_characters,
                         quality_config.max_characters,
-                        quality_config.min_dialogue_blocks,
-                        quality_config.max_dialogue_blocks,
                         quality_config.require_event_mentions,
                         previous_state,
                         "scenario_outline_traceability" in context.shared_data,
@@ -1690,8 +1686,6 @@ class GenerateSectionsStep(Step):
                                 valid_character_ids=valid_character_ids,
                                 min_characters=quality_config.min_characters,
                                 max_characters=quality_config.max_characters,
-                                min_dialogue_blocks=quality_config.min_dialogue_blocks,
-                                max_dialogue_blocks=quality_config.max_dialogue_blocks,
                                 require_event_mentions=quality_config.require_event_mentions,
                             )
                             validate_body_interaction_realization(
@@ -1728,15 +1722,6 @@ class GenerateSectionsStep(Step):
                                                 min_characters=quality_config.min_characters,
                                                 target_characters=quality_config.target_characters,
                                                 max_characters=quality_config.max_characters,
-                                                current_dialogue_blocks=metrics[
-                                                    "dialogue_blocks"
-                                                ],
-                                                min_dialogue_blocks=(
-                                                    quality_config.min_dialogue_blocks
-                                                ),
-                                                max_dialogue_blocks=(
-                                                    quality_config.max_dialogue_blocks
-                                                ),
                                             ),
                                             model=context.config.text_generation.model,
                                             temperature=context.config.temperature_for(
@@ -1821,8 +1806,6 @@ class GenerateSectionsStep(Step):
                                         valid_character_ids=valid_character_ids,
                                         min_characters=quality_config.min_characters,
                                         max_characters=quality_config.max_characters,
-                                        min_dialogue_blocks=quality_config.min_dialogue_blocks,
-                                        max_dialogue_blocks=quality_config.max_dialogue_blocks,
                                         require_event_mentions=quality_config.require_event_mentions,
                                     )
                                     validate_body_interaction_realization(
@@ -2228,8 +2211,6 @@ class GenerateSectionsStep(Step):
                         "target_characters": quality_config.target_characters,
                         "min_characters": quality_config.min_characters,
                         "max_characters": quality_config.max_characters,
-                        "min_dialogue_blocks": quality_config.min_dialogue_blocks,
-                        "max_dialogue_blocks": quality_config.max_dialogue_blocks,
                     },
                     "section": generated_section,
                 },
@@ -2250,8 +2231,6 @@ class GenerateSectionsStep(Step):
         valid_character_ids: set[str],
         min_characters: int,
         max_characters: int,
-        min_dialogue_blocks: int,
-        max_dialogue_blocks: int,
         require_event_mentions: bool,
         previous_state: dict[str, Any],
         enforce_planned_state: bool,
@@ -2288,8 +2267,6 @@ class GenerateSectionsStep(Step):
                 valid_character_ids=valid_character_ids,
                 min_characters=min_characters,
                 max_characters=max_characters,
-                min_dialogue_blocks=min_dialogue_blocks,
-                max_dialogue_blocks=max_dialogue_blocks,
                 require_event_mentions=require_event_mentions,
             )
             if enforce_planned_state:
@@ -2478,9 +2455,6 @@ class GenerateSectionsStep(Step):
         min_characters: int,
         target_characters: int,
         max_characters: int,
-        current_dialogue_blocks: int,
-        min_dialogue_blocks: int,
-        max_dialogue_blocks: int,
     ) -> str:
         desired_characters = min(
             max_characters,

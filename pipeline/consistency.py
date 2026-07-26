@@ -943,12 +943,6 @@ class PipelineConsistencyChecker:
                     valid_character_ids=valid_characters,
                     min_characters=body_config["min_characters"] * subsection_multiplier,
                     max_characters=body_config["max_characters"] * subsection_multiplier,
-                    min_dialogue_blocks=body_config.get("min_dialogue_blocks", 1)
-                    * subsection_multiplier,
-                    max_dialogue_blocks=body_config.get(
-                        "max_dialogue_blocks", 2**31 - 1
-                    )
-                    * subsection_multiplier,
                     require_event_mentions=body_config["require_event_mentions"],
                 )
             if "scenario_outline_traceability" in data:

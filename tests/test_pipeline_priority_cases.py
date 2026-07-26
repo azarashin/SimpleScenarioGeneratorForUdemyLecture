@@ -1550,8 +1550,6 @@ def test_scenario_body_quality_checks_length_and_required_events(make_context) -
         "_scenario_body_generation_config": {
             "min_characters": body_config.min_characters * subsection_count,
             "max_characters": body_config.max_characters * subsection_count,
-            "min_dialogue_blocks": body_config.min_dialogue_blocks * subsection_count,
-            "max_dialogue_blocks": body_config.max_dialogue_blocks * subsection_count,
             "require_event_mentions": True,
         },
     }

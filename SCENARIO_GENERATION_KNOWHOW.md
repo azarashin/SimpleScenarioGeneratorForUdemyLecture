@@ -62,8 +62,6 @@
     "target_characters": 1200,
     "min_characters": 850,
     "max_characters": 1600,
-    "min_dialogue_blocks": 6,
-    "max_dialogue_blocks": 14,
     "require_event_mentions": true
   }
 }
@@ -202,8 +200,6 @@ python run_pipeline.py `
 
 文字数とセリフ数は、異なる品質を制御します。
 
-- `min_dialogue_blocks` は会話の往復回数を保証する
-- `max_dialogue_blocks` は細切れになりすぎることを防ぐ
 - `min_characters` は内容が極端に薄い出力を防ぐ
 - `max_characters` は1セクションが長くなりすぎることを防ぐ
 
@@ -234,14 +230,9 @@ python run_pipeline.py `
 
 ## 調整の目安
 
-会話をさらに増やしたい場合は、まず `min_dialogue_blocks` を少しずつ増やします。
-
-```json
-{
-  "min_dialogue_blocks": 24,
-  "max_dialogue_blocks": 48
-}
-```
+会話を増やしたい場合は、人物の心理的焦点、隠している情報、引き出したい情報、
+譲歩と関係変化をアウトラインで具体化します。会話ブロック数は目標にせず、
+場面上の必要性から自然に会話が生じるようにします。
 
 一度に大きく増やすと、短すぎる相づちや不自然な会話分割が増える可能性があります。
 生成結果を確認しながら4〜8件程度ずつ変更するのが安全です。
@@ -330,8 +321,6 @@ Step 04以降の本文、セリフ表情タグ、HTMLは更新されます。`--
     "target_characters": 1200,
     "min_characters": 850,
     "max_characters": 1600,
-    "min_dialogue_blocks": 10,
-    "max_dialogue_blocks": 20,
     "require_event_mentions": true
   }
 }
@@ -339,7 +328,7 @@ Step 04以降の本文、セリフ表情タグ、HTMLは更新されます。`--
 
 本文の密度を上げたい場合でも、最初からすべての値を大幅に増やさないことが重要です。
 
-- 会話の往復を増やす: `min_dialogue_blocks`を4〜8件ずつ増やす
+- 会話を豊かにする: 心理的焦点、駆け引き、譲歩、関係変化を具体化する
 - 情景描写や説明の余地を増やす: `max_characters`を増やす
 - 極端に短い出力を防ぐ: 結果を確認してから`min_characters`を増やす
 - 長い独白を避ける: セリフ数と文字数を同時に確認する

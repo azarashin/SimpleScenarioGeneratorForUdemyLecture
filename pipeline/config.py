@@ -47,8 +47,6 @@ class ScenarioBodyGenerationConfig:
     target_characters: int = 1200
     min_characters: int = 850
     max_characters: int = 1600
-    min_dialogue_blocks: int = 6
-    max_dialogue_blocks: int = 14
     require_event_mentions: bool = True
 
 
@@ -176,8 +174,6 @@ def _to_default_dict() -> dict[str, Any]:
             "target_characters": DEFAULT_CONFIG.scenario_body_generation.target_characters,
             "min_characters": DEFAULT_CONFIG.scenario_body_generation.min_characters,
             "max_characters": DEFAULT_CONFIG.scenario_body_generation.max_characters,
-            "min_dialogue_blocks": DEFAULT_CONFIG.scenario_body_generation.min_dialogue_blocks,
-            "max_dialogue_blocks": DEFAULT_CONFIG.scenario_body_generation.max_dialogue_blocks,
             "require_event_mentions": (
                 DEFAULT_CONFIG.scenario_body_generation.require_event_mentions
             ),
@@ -300,18 +296,6 @@ def load_config(config_path: str | None) -> AppConfig:
             DEFAULT_CONFIG.scenario_body_generation.subsections_per_section,
         )
     )
-    min_dialogue_blocks = int(
-        body_conf.get(
-            "min_dialogue_blocks",
-            DEFAULT_CONFIG.scenario_body_generation.min_dialogue_blocks,
-        )
-    )
-    max_dialogue_blocks = int(
-        body_conf.get(
-            "max_dialogue_blocks",
-            DEFAULT_CONFIG.scenario_body_generation.max_dialogue_blocks,
-        )
-    )
     if (
         subsections_per_section <= 0
         or min_characters <= 0
@@ -319,8 +303,6 @@ def load_config(config_path: str | None) -> AppConfig:
         or not min_characters <= target_characters <= max_characters
     ):
         raise ValueError("Scenario body character limits are invalid.")
-    if min_dialogue_blocks <= 0 or max_dialogue_blocks < min_dialogue_blocks:
-        raise ValueError("Scenario body dialogue block limits are invalid.")
     return AppConfig(
         output_root=str(merged["output_root"]),
         artifacts_dir_name=str(merged["artifacts_dir_name"]),
@@ -358,8 +340,6 @@ def load_config(config_path: str | None) -> AppConfig:
             target_characters=target_characters,
             min_characters=min_characters,
             max_characters=max_characters,
-            min_dialogue_blocks=min_dialogue_blocks,
-            max_dialogue_blocks=max_dialogue_blocks,
             require_event_mentions=bool(body_conf.get("require_event_mentions", True)),
         ),
         scenario_review=ScenarioReviewConfig(

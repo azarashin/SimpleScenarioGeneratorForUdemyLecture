@@ -267,12 +267,6 @@ class StepExecutionEngine:
                         "max_characters": (
                             context.config.scenario_body_generation.max_characters
                         ),
-                        "min_dialogue_blocks": (
-                            context.config.scenario_body_generation.min_dialogue_blocks
-                        ),
-                        "max_dialogue_blocks": (
-                            context.config.scenario_body_generation.max_dialogue_blocks
-                        ),
                         "scale_by_outline_subsections": True,
                         "require_event_mentions": (
                             context.config.scenario_body_generation.require_event_mentions
