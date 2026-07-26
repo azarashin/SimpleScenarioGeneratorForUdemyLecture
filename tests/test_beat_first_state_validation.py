@@ -40,6 +40,9 @@ def converted():
 
 def _generated_for(subsection):
     planned = subsection["planned_state_updates"]
+    event_ids = [
+        event["event_id"] for event in subsection["key_events"]
+    ]
     return {
         "state_updates": {
             "character_locations": [],
@@ -49,9 +52,18 @@ def _generated_for(subsection):
             "introduced_entities": [],
             "unresolved_plot_threads": list(planned["opened_thread_ids"]),
             "resolved_plot_threads": list(planned["resolved_thread_ids"]),
-            "completed_event_ids": [
-                event["event_id"] for event in subsection["key_events"]
+            "state_change_evidence": [
+                {
+                    "state_change_id": (
+                        f"change-{event_ids[-1].removeprefix('phase-')}"
+                    ),
+                    "affected_state_fields": ["character_state"],
+                    "description": planned["resulting_state_summary"],
+                    "evidence_event_ids": event_ids,
+                    "effective_event_id": event_ids[-1],
+                }
             ],
+            "completed_event_ids": event_ids,
             "continuity_summary": (
                 f"状態変化を完了した。{planned['resulting_state_summary']}"
             ),

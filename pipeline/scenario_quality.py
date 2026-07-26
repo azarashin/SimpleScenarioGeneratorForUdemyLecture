@@ -6,6 +6,7 @@ from .scenario_validators import (
     EventRealizationValidator,
     ProseQualityValidator,
     ScenarioSectionValidationContext,
+    StateChangeEvidenceValidator,
     StateContinuityValidator,
     StructuralBudgetValidator,
 )
@@ -23,6 +24,7 @@ class ScenarioBodyQualityChecker:
                 ProseQualityValidator(),
                 StructuralBudgetValidator(),
                 EventRealizationValidator(),
+                StateChangeEvidenceValidator(),
             )
         )
 

@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 
-STATE_VERSION = 6
+STATE_VERSION = 7
 
 
 def create_initial_scenario_state(character_ids: set[str]) -> dict[str, Any]:
@@ -26,6 +26,7 @@ def create_initial_scenario_state(character_ids: set[str]) -> dict[str, Any]:
         "relationship_changes": [],
         "introduced_entities": [],
         "occurred_events": [],
+        "state_change_history": [],
         "unresolved_plot_threads": [],
         "plan_progress": {
             "completed_event_ids": [],
@@ -113,6 +114,9 @@ def advance_scenario_state(
         if event_record not in occurred_events:
             occurred_events.append(event_record)
     state["occurred_events"] = occurred_events
+    state["state_change_history"] = _merge_state_change_evidence(
+        state["state_change_history"], updates["state_change_evidence"]
+    )
 
     resolved = set(updates["resolved_plot_threads"])
     state["unresolved_plot_threads"] = [
@@ -174,6 +178,7 @@ def validate_scenario_state(
         "relationship_changes",
         "introduced_entities",
         "occurred_events",
+        "state_change_history",
         "unresolved_plot_threads",
         "plan_progress",
         "recent_context",
@@ -198,10 +203,40 @@ def validate_scenario_state(
         "relationship_changes",
         "introduced_entities",
         "occurred_events",
+        "state_change_history",
         "unresolved_plot_threads",
     ):
         if not isinstance(state[field], list):
             raise ValueError(f"Scenario {field} must be an array")
+    state_change_ids: set[str] = set()
+    required_change_fields = {
+        "state_change_id",
+        "affected_state_fields",
+        "description",
+        "evidence_event_ids",
+        "effective_event_id",
+    }
+    for item in state["state_change_history"]:
+        if not isinstance(item, dict) or set(item) != required_change_fields:
+            raise ValueError("Scenario state_change_history contains an invalid item")
+        change_id = item["state_change_id"]
+        if change_id in state_change_ids:
+            raise ValueError("Scenario state_change_history contains duplicate IDs")
+        state_change_ids.add(change_id)
+        if item["effective_event_id"] not in item["evidence_event_ids"]:
+            raise ValueError(
+                "Scenario state change effective event must be one of its evidence events"
+            )
+    occurred_event_ids = {
+        item["event_id"] for item in state["occurred_events"]
+    }
+    for item in state["state_change_history"]:
+        unknown_evidence = set(item["evidence_event_ids"]) - occurred_event_ids
+        if unknown_evidence:
+            raise ValueError(
+                "Scenario state change cites events absent from occurred_events: "
+                f"{sorted(unknown_evidence)}"
+            )
     ledger = state["explanation_ledger"]
     ledger_fields = {
         "explained_concepts",
@@ -314,4 +349,18 @@ def _merge_entities(
     by_id = {item["entity_id"]: deepcopy(item) for item in existing}
     for item in updates:
         by_id[item["entity_id"]] = deepcopy(item)
+    return list(by_id.values())
+
+
+def _merge_state_change_evidence(
+    existing: list[dict[str, Any]], updates: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    by_id = {item["state_change_id"]: deepcopy(item) for item in existing}
+    for item in updates:
+        change_id = item["state_change_id"]
+        if change_id in by_id and by_id[change_id] != item:
+            raise ValueError(
+                f"State change evidence ID {change_id!r} was reused with different data"
+            )
+        by_id[change_id] = deepcopy(item)
     return list(by_id.values())

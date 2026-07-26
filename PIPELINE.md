@@ -303,11 +303,20 @@ Step 02 Reviewは巨大なアウトラインを一括再出力せず、全体台
 - `ProseQualityValidator`: 文字数、会話ブロック数、会話と叙述の存在
 - `StructuralBudgetValidator`: ビート、シーン、状態変化、判断、未解決要素、文章比率
 - `EventRealizationValidator`: 計画イベントの完了、予定外イベント、内部IDの本文混入
+- `StateChangeEvidenceValidator`: 状態差分の根拠イベント、実効イベント、対象フィールド
 
 `ScenarioBodyQualityChecker` は互換性のある統合窓口としてこれらを順番に実行します。
 因果ギャップとビート階層は `beat_first_validation`、計画状態差分の実現は
 `beat_first_state_validation` が独立して担当します。生成直後、補修後、チェックポイント復元時、
 レビュー後のすべてで同じ責務別Validator群を使用します。
+
+各本文生成単位の `state_updates.state_change_evidence` は必須です。各記録は一意な
+`state_change_id`、`affected_state_fields`、変化内容、`evidence_event_ids`、
+`effective_event_id` を持ちます。根拠にはその生成単位で完了したイベントだけを指定でき、
+実効イベントは根拠イベントの一つでなければなりません。所持品、判明事項、関係変化、
+登場要素、未解決／解決済みスレッドに差分がある場合、対応する対象フィールドを根拠台帳で
+カバーする必要があります。検証後の記録は累積状態v7の `state_change_history` に統合され、
+同じIDを異なる内容で再利用した場合や、`occurred_events` にない根拠を持つ場合は失敗します。
 
 設定値の詳しい考え方は `SCENARIO_GENERATION_KNOWHOW.md` を参照してください。
 

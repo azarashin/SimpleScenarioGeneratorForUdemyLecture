@@ -66,8 +66,22 @@ def _generated_section() -> dict:
                     "location_id": "loc-room",
                 }
             ],
+            "possessions": [],
+            "known_information": [],
+            "relationship_changes": [],
+            "introduced_entities": [],
             "completed_event_ids": ["phase-1-beat-1"],
             "unresolved_plot_threads": ["What follows?"],
+            "resolved_plot_threads": [],
+            "state_change_evidence": [
+                {
+                    "state_change_id": "change-question",
+                    "affected_state_fields": ["unresolved_plot_threads"],
+                    "description": "The event opens a new question.",
+                    "evidence_event_ids": ["phase-1-beat-1"],
+                    "effective_event_id": "phase-1-beat-1",
+                }
+            ],
         },
     }
 

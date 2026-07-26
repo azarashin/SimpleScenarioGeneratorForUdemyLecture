@@ -92,6 +92,9 @@ story-requirements
 - `scenario-sections.state_updates` は説明重複台帳への差分として
   `explained_concepts`、`demonstrated_claims`、`forbidden_restatements` を任意で返します。
   差分は累積状態の `explanation_ledger` へ重複なく統合されます。
+- `scenario-sections.state_updates.state_change_evidence` は、永続的な状態差分ごとに
+  一意な状態変化ID、対象状態フィールド、説明、根拠イベントID群、実効イベントIDを保持します。
+  検証済みの記録は累積状態の `state_change_history` へ統合されます。
 - `scenario-outline.subsections[].structural_budget` は、文字数、ビート数、シーン数、
   会話／叙述比率、状態変化数、主要判断数、未解決要素数の生成予算を保持します。
   `scenario-sections[].structure_metrics` は、本文で実現したシーン・状態変化・主要判断の

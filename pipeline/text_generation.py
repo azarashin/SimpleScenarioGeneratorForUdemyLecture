@@ -297,6 +297,51 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
                         "resolved_plot_threads": list(
                             planned_updates["resolved_thread_ids"]
                         ),
+                        "state_change_evidence": [
+                            {
+                                "state_change_id": (
+                                    f"change-{chapter_no}-{section_no}-{subsection_no}"
+                                ),
+                                "affected_state_fields": (
+                                    [
+                                        field
+                                        for field, values in (
+                                            (
+                                                "known_information",
+                                                planned_updates[
+                                                    "known_information"
+                                                ],
+                                            ),
+                                            (
+                                                "relationship_changes",
+                                                planned_updates[
+                                                    "relationship_changes"
+                                                ],
+                                            ),
+                                            (
+                                                "unresolved_plot_threads",
+                                                planned_updates[
+                                                    "opened_thread_ids"
+                                                ],
+                                            ),
+                                            (
+                                                "resolved_plot_threads",
+                                                planned_updates[
+                                                    "resolved_thread_ids"
+                                                ],
+                                            ),
+                                        )
+                                        if values
+                                    ]
+                                    or ["character_state"]
+                                ),
+                                "description": (
+                                    f"The target beat changes the story state: {events}."
+                                ),
+                                "evidence_event_ids": completed_event_ids,
+                                "effective_event_id": completed_event_ids[-1],
+                            }
+                        ],
                         "completed_event_ids": completed_event_ids,
                         "continuity_summary": (
                             f"Chapter {chapter_no} section {section_no} beat "
@@ -447,6 +492,52 @@ def _scenario_section_response_schema() -> dict[str, Any]:
             "description": non_empty_string,
         },
     }
+    state_change_evidence_schema = {
+        "type": "object",
+        "required": [
+            "state_change_id",
+            "affected_state_fields",
+            "description",
+            "evidence_event_ids",
+            "effective_event_id",
+        ],
+        "additionalProperties": False,
+        "properties": {
+            "state_change_id": {
+                "type": "string",
+                "pattern": r"^change-[a-z0-9][a-z0-9-]*$",
+            },
+            "affected_state_fields": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "string",
+                    "enum": [
+                        "possessions",
+                        "known_information",
+                        "relationship_changes",
+                        "introduced_entities",
+                        "unresolved_plot_threads",
+                        "resolved_plot_threads",
+                        "character_state",
+                    ],
+                },
+            },
+            "description": non_empty_string,
+            "evidence_event_ids": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "string",
+                    "pattern": r"^phase-[0-9]+-beat-[0-9]+$",
+                },
+            },
+            "effective_event_id": {
+                "type": "string",
+                "pattern": r"^phase-[0-9]+-beat-[0-9]+$",
+            },
+        },
+    }
     state_updates_schema = {
         "type": "object",
         "required": [
@@ -457,6 +548,7 @@ def _scenario_section_response_schema() -> dict[str, Any]:
             "introduced_entities",
             "unresolved_plot_threads",
             "resolved_plot_threads",
+            "state_change_evidence",
             "completed_event_ids",
             "continuity_summary",
         ],
@@ -501,6 +593,11 @@ def _scenario_section_response_schema() -> dict[str, Any]:
             "resolved_plot_threads": {
                 "type": "array",
                 "items": non_empty_string,
+            },
+            "state_change_evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": state_change_evidence_schema,
             },
             "completed_event_ids": {
                 "type": "array",

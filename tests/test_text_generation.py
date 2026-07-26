@@ -425,6 +425,7 @@ def test_openai_provider_uses_responses_api_and_parses_json() -> None:
         "introduced_entities",
         "unresolved_plot_threads",
         "resolved_plot_threads",
+        "state_change_evidence",
         "completed_event_ids",
         "continuity_summary",
     }

@@ -218,6 +218,53 @@ class StructuralBudgetValidator:
             )
 
 
+class StateChangeEvidenceValidator:
+    """Require every durable state change to cite completed causal events."""
+
+    evidenced_fields = (
+        "possessions",
+        "known_information",
+        "relationship_changes",
+        "introduced_entities",
+        "unresolved_plot_threads",
+        "resolved_plot_threads",
+    )
+
+    def validate(self, context: ScenarioSectionValidationContext) -> None:
+        updates = context.generated_section["state_updates"]
+        evidence = updates["state_change_evidence"]
+        change_ids = [item["state_change_id"] for item in evidence]
+        if len(change_ids) != len(set(change_ids)):
+            fail(f"{context.location} contains duplicate state_change_id values")
+
+        completed_event_ids = set(updates["completed_event_ids"])
+        covered_fields: set[str] = set()
+        for item in evidence:
+            evidence_event_ids = set(item["evidence_event_ids"])
+            unknown_evidence = evidence_event_ids - completed_event_ids
+            if unknown_evidence:
+                fail(
+                    f"{context.location} state change {item['state_change_id']!r} "
+                    f"cites uncompleted evidence events: {sorted(unknown_evidence)}"
+                )
+            if item["effective_event_id"] not in evidence_event_ids:
+                fail(
+                    f"{context.location} state change {item['state_change_id']!r} "
+                    "has an effective event outside evidence_event_ids"
+                )
+            covered_fields.update(item["affected_state_fields"])
+
+        changed_fields = {
+            field for field in self.evidenced_fields if updates[field]
+        }
+        missing_fields = changed_fields - covered_fields
+        if missing_fields:
+            fail(
+                f"{context.location} state changes lack event evidence for fields: "
+                f"{sorted(missing_fields)}"
+            )
+
+
 class EventRealizationValidator:
     """Validate planned event completion and prevent internal ID leakage."""
 

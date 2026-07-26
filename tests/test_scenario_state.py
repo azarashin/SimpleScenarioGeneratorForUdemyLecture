@@ -54,6 +54,22 @@ def _section() -> dict[str, object]:
             ],
             "unresolved_plot_threads": ["who sealed the archive"],
             "resolved_plot_threads": ["who sent the letter"],
+            "state_change_evidence": [
+                {
+                    "state_change_id": "change-arrival",
+                    "affected_state_fields": [
+                        "possessions",
+                        "known_information",
+                        "relationship_changes",
+                        "introduced_entities",
+                        "unresolved_plot_threads",
+                        "resolved_plot_threads",
+                    ],
+                    "description": "Arrival changes the durable archive state.",
+                    "evidence_event_ids": ["phase-1-beat-1"],
+                    "effective_event_id": "phase-1-beat-1",
+                }
+            ],
             "completed_event_ids": ["phase-1-beat-1"],
             "continuity_summary": "They reached the sealed archive with a new map.",
         },
@@ -104,6 +120,7 @@ def test_scenario_state_merges_durable_updates_into_compact_state() -> None:
     assert state["unresolved_plot_threads"] == ["who sealed the archive"]
     assert state["introduced_entities"][0]["entity_id"] == "place-archive"
     assert state["occurred_events"][-1]["event_id"] == "phase-1-beat-1"
+    assert state["state_change_history"][0]["state_change_id"] == "change-arrival"
     assert state["recent_context"] == (
         "They reached the sealed archive with a new map."
     )
@@ -112,6 +129,22 @@ def test_scenario_state_merges_durable_updates_into_compact_state() -> None:
         "phase-1-beat-1"
     ]
     assert state["plan_progress"]["last_planned_state_summary"] is None
+
+
+def test_scenario_state_rejects_evidence_for_an_unrecorded_event() -> None:
+    state = create_initial_scenario_state({"c001"})
+    state["state_change_history"] = [
+        {
+            "state_change_id": "change-unknown",
+            "affected_state_fields": ["character_state"],
+            "description": "An unsupported belief change.",
+            "evidence_event_ids": ["phase-9-beat-9"],
+            "effective_event_id": "phase-9-beat-9",
+        }
+    ]
+
+    with pytest.raises(ValueError, match="absent from occurred_events"):
+        validate_scenario_state(state)
 
 
 def test_thread_opened_and_resolved_by_same_event_does_not_remain_open() -> None:

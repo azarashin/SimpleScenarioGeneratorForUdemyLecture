@@ -8,6 +8,7 @@ from pipeline.scenario_validators import (
     EventRealizationValidator,
     ProseQualityValidator,
     ScenarioSectionValidationContext,
+    StateChangeEvidenceValidator,
     StateContinuityValidator,
 )
 
@@ -36,6 +37,21 @@ def _context() -> ScenarioSectionValidationContext:
                     "character_id": "c001",
                     "location": "Room",
                     "location_id": "loc-room",
+                }
+            ],
+            "possessions": [],
+            "known_information": ["The door is unlocked."],
+            "relationship_changes": [],
+            "introduced_entities": [],
+            "unresolved_plot_threads": [],
+            "resolved_plot_threads": [],
+            "state_change_evidence": [
+                {
+                    "state_change_id": "change-door",
+                    "affected_state_fields": ["known_information"],
+                    "description": "The opening proves the door is unlocked.",
+                    "evidence_event_ids": ["phase-1-beat-1"],
+                    "effective_event_id": "phase-1-beat-1",
                 }
             ],
             "completed_event_ids": ["phase-1-beat-1"],
@@ -91,6 +107,29 @@ def test_event_validator_owns_completion_contract() -> None:
 
     with pytest.raises(ConsistencyCheckError, match="does not complete"):
         EventRealizationValidator().validate(context)
+
+
+def test_state_change_evidence_validator_rejects_uncompleted_evidence() -> None:
+    context = _context()
+    context.generated_section["state_updates"]["state_change_evidence"][0][
+        "evidence_event_ids"
+    ] = ["phase-1-beat-2"]
+    context.generated_section["state_updates"]["state_change_evidence"][0][
+        "effective_event_id"
+    ] = "phase-1-beat-2"
+
+    with pytest.raises(ConsistencyCheckError, match="uncompleted evidence"):
+        StateChangeEvidenceValidator().validate(context)
+
+
+def test_state_change_evidence_validator_requires_field_coverage() -> None:
+    context = _context()
+    context.generated_section["state_updates"]["state_change_evidence"][0][
+        "affected_state_fields"
+    ] = ["character_state"]
+
+    with pytest.raises(ConsistencyCheckError, match="known_information"):
+        StateChangeEvidenceValidator().validate(context)
 
 
 def test_quality_checker_can_compose_an_explicit_validator_set() -> None:

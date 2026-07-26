@@ -2038,6 +2038,7 @@ class GenerateSectionsStep(Step):
                 "introduced_entities": [],
                 "unresolved_plot_threads": [],
                 "resolved_plot_threads": [],
+                "state_change_evidence": [],
                 "completed_event_ids": [],
                 "continuity_summary": updates["continuity_summary"],
             }
@@ -2046,11 +2047,23 @@ class GenerateSectionsStep(Step):
             ("character_locations", "character_id"),
             ("possessions", "character_id"),
             ("introduced_entities", "entity_id"),
+            ("state_change_evidence", "state_change_id"),
         ):
             by_identity = {
                 item[identity_key]: item for item in accumulated[field]
             }
-            by_identity.update({item[identity_key]: item for item in updates[field]})
+            for item in updates[field]:
+                identity = item[identity_key]
+                if (
+                    field == "state_change_evidence"
+                    and identity in by_identity
+                    and by_identity[identity] != item
+                ):
+                    raise ValueError(
+                        f"State change evidence ID {identity!r} was reused "
+                        "with different data"
+                    )
+                by_identity[identity] = item
             accumulated[field] = list(by_identity.values())
 
         for field in (
