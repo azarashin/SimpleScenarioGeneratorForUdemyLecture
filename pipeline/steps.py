@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
 from io import BytesIO
 import json
 from pathlib import Path
@@ -1734,6 +1735,10 @@ class GenerateSectionsStep(Step):
                                     self._restore_target_identity(
                                         repaired_section, chapter, section
                                     )
+                                    self._preserve_supplement_state_updates(
+                                        original_section=generated_section,
+                                        supplemented_section=repaired_section,
+                                    )
                                     removed_character_ids = (
                                         self._normalize_character_state_updates(
                                             repaired_section, valid_character_ids
@@ -2399,6 +2404,17 @@ class GenerateSectionsStep(Step):
         return isinstance(error, ValueError)
 
     @staticmethod
+    def _preserve_supplement_state_updates(
+        *,
+        original_section: dict[str, Any],
+        supplemented_section: dict[str, Any],
+    ) -> None:
+        """Keep a prose-only supplement from rewriting story state."""
+        supplemented_section["state_updates"] = deepcopy(
+            original_section["state_updates"]
+        )
+
+    @staticmethod
     def _supplement_prompt(
         original_prompt: str,
         generated_section: dict[str, Any],
@@ -2426,6 +2442,8 @@ class GenerateSectionsStep(Step):
             "and the intent of existing dialogue. Add useful reactions, actions, "
             "causal consequences, and transition details; do not pad with repetition "
             "or one long monologue.\n"
+            "This is a prose-only expansion. The application preserves state_updates "
+            "from the previous JSON, so do not introduce new events or state changes.\n"
             f"Validation failure: {failure_reason}\n"
             f"Current length: {current_characters} non-whitespace characters.\n"
             f"At least {minimum_addition} additional characters are required.\n"

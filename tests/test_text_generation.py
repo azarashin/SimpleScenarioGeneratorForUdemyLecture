@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -205,6 +206,7 @@ class UnderLengthOnceProvider(TextGenerationProvider):
         self.delegate = ScenarioBodyMockTextGenerationProvider()
         self.calls = 0
         self.prompts: list[str] = []
+        self.initial_state_updates = None
 
     def generate_json(self, *, prompt: str, model: str, temperature: float):
         self.calls += 1
@@ -215,8 +217,15 @@ class UnderLengthOnceProvider(TextGenerationProvider):
             temperature=temperature,
         )
         if self.calls == 1:
+            self.initial_state_updates = deepcopy(
+                response.data["scenario_sections"][0]["state_updates"]
+            )
             for block in response.data["scenario_sections"][0]["narrative_blocks"]:
                 block["text"] = "too short"
+        else:
+            response.data["scenario_sections"][0]["state_updates"][
+                "state_change_evidence"
+            ] = []
         return response
 
 
@@ -620,6 +629,9 @@ def test_under_length_section_is_supplemented_before_checkpoint_is_saved(
         event.get("event") == "subsection_supplement_succeeded"
         for event in trace.events
     ) == 1
+    assert output["scenario_sections"][0]["state_updates"] == (
+        provider.initial_state_updates
+    )
     assert not any(
         event.get("event") == "step_retry_scheduled" for event in trace.events
     )
