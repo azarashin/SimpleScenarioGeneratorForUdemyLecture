@@ -4,11 +4,20 @@ from copy import deepcopy
 from typing import Any
 
 
-STATE_VERSION = 7
+STATE_VERSION = 8
 
 
-def create_initial_scenario_state(character_ids: set[str]) -> dict[str, Any]:
+def create_initial_scenario_state(
+    character_ids: set[str],
+    *,
+    causal_debts: dict[str, Any] | None = None,
+    traceability: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Create the compact cumulative state passed into scenario generation."""
+    if (causal_debts is None) != (traceability is None):
+        raise ValueError(
+            "Causal debts and scenario outline traceability must be supplied together"
+        )
     return {
         "state_version": STATE_VERSION,
         "current_section": None,
@@ -27,6 +36,11 @@ def create_initial_scenario_state(character_ids: set[str]) -> dict[str, Any]:
         "introduced_entities": [],
         "occurred_events": [],
         "state_change_history": [],
+        "causal_debt_queue": (
+            _initialize_causal_debt_queue(causal_debts, traceability)
+            if causal_debts is not None and traceability is not None
+            else []
+        ),
         "unresolved_plot_threads": [],
         "plan_progress": {
             "completed_event_ids": [],
@@ -134,6 +148,11 @@ def advance_scenario_state(
     progress["completed_event_ids"] = _merge_strings(
         progress["completed_event_ids"], completed_event_id_list
     )
+    state["causal_debt_queue"] = _advance_causal_debt_queue(
+        state["causal_debt_queue"],
+        completed_event_ids=set(progress["completed_event_ids"]),
+        current_event_ids=completed_event_id_list,
+    )
     resolved_planned = set(planned["resolved_thread_ids"])
     progress["open_thread_ids"] = [
         item
@@ -179,6 +198,7 @@ def validate_scenario_state(
         "introduced_entities",
         "occurred_events",
         "state_change_history",
+        "causal_debt_queue",
         "unresolved_plot_threads",
         "plan_progress",
         "recent_context",
@@ -204,6 +224,7 @@ def validate_scenario_state(
         "introduced_entities",
         "occurred_events",
         "state_change_history",
+        "causal_debt_queue",
         "unresolved_plot_threads",
     ):
         if not isinstance(state[field], list):
@@ -237,6 +258,10 @@ def validate_scenario_state(
                 "Scenario state change cites events absent from occurred_events: "
                 f"{sorted(unknown_evidence)}"
             )
+    _validate_causal_debt_queue(
+        state["causal_debt_queue"],
+        occurred_event_ids=occurred_event_ids,
+    )
     ledger = state["explanation_ledger"]
     ledger_fields = {
         "explained_concepts",
@@ -364,3 +389,231 @@ def _merge_state_change_evidence(
             )
         by_id[change_id] = deepcopy(item)
     return list(by_id.values())
+
+
+def _initialize_causal_debt_queue(
+    causal_debts: dict[str, Any],
+    traceability: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if causal_debts["plot_id"] != traceability["plot_id"]:
+        raise ValueError("Causal debt plan and traceability plot IDs differ")
+    beat_event_ids: dict[str, list[str]] = {}
+    seen_event_ids: set[str] = set()
+    for chapter in traceability["chapters"]:
+        for section in chapter["sections"]:
+            for mapping in section["beat_event_mappings"]:
+                event_id = mapping["event_id"]
+                if event_id in seen_event_ids:
+                    raise ValueError(
+                        f"Traceability contains duplicate event ID {event_id!r}"
+                    )
+                seen_event_ids.add(event_id)
+                beat_event_ids.setdefault(mapping["beat_id"], []).append(event_id)
+
+    queue: list[dict[str, Any]] = []
+    seen_debt_ids: set[str] = set()
+    for debt in causal_debts["causal_debts"]:
+        debt_id = debt["causal_debt_id"]
+        if debt_id in seen_debt_ids:
+            raise ValueError(f"Duplicate causal debt ID {debt_id!r}")
+        seen_debt_ids.add(debt_id)
+
+        def events_for(beat_id: str | None, field: str) -> list[str]:
+            if beat_id is None:
+                return []
+            if beat_id not in beat_event_ids:
+                raise ValueError(
+                    f"Causal debt {debt_id!r} {field} references beat "
+                    f"{beat_id!r} without runtime events"
+                )
+            return list(beat_event_ids[beat_id])
+
+        condition_event_ids: list[str] = []
+        manual_conditions: list[dict[str, str]] = []
+        for condition in debt["manifestation_conditions"]:
+            if condition["condition_type"] == "beat_completed":
+                condition_event_ids = _merge_strings(
+                    condition_event_ids,
+                    events_for(condition["reference_id"], "condition"),
+                )
+            else:
+                manual_conditions.append(deepcopy(condition))
+
+        queue.append(
+            {
+                "causal_debt_id": debt_id,
+                "delayed_consequence": debt["delayed_consequence"],
+                "planned_ending_status": debt["planned_ending_status"],
+                "runtime_status": "scheduled",
+                "source_event_ids": events_for(
+                    debt["source_beat_id"], "source_beat_id"
+                ),
+                "earliest_manifestation_event_ids": events_for(
+                    debt["earliest_manifestation_beat_id"],
+                    "earliest_manifestation_beat_id",
+                ),
+                "manifestation_condition_event_ids": condition_event_ids,
+                "manual_manifestation_conditions": manual_conditions,
+                "deadline_event_ids": events_for(
+                    debt["deadline_beat_id"], "deadline_beat_id"
+                ),
+                "payoff_event_ids": events_for(
+                    debt["planned_payoff_beat_id"],
+                    "planned_payoff_beat_id",
+                ),
+                "registered_event_id": None,
+                "manifested_event_id": None,
+                "resolved_event_id": None,
+                "deadline_passed": False,
+                "schedule_deviations": [],
+            }
+        )
+    return queue
+
+
+def _advance_causal_debt_queue(
+    queue: list[dict[str, Any]],
+    *,
+    completed_event_ids: set[str],
+    current_event_ids: list[str],
+) -> list[dict[str, Any]]:
+    advanced = deepcopy(queue)
+    current_event_id = current_event_ids[-1] if current_event_ids else None
+    for debt in advanced:
+        source_complete = set(debt["source_event_ids"]) <= completed_event_ids
+        if debt["runtime_status"] == "scheduled" and source_complete:
+            debt["runtime_status"] = "pending"
+            debt["registered_event_id"] = current_event_id
+
+        earliest_complete = (
+            not debt["earliest_manifestation_event_ids"]
+            or set(debt["earliest_manifestation_event_ids"])
+            <= completed_event_ids
+        )
+        conditions_complete = (
+            not debt["manual_manifestation_conditions"]
+            and set(debt["manifestation_condition_event_ids"])
+            <= completed_event_ids
+        )
+        if (
+            debt["runtime_status"] == "pending"
+            and earliest_complete
+            and conditions_complete
+        ):
+            debt["runtime_status"] = "manifested"
+            debt["manifested_event_id"] = current_event_id
+
+        payoff_complete = (
+            bool(debt["payoff_event_ids"])
+            and set(debt["payoff_event_ids"]) <= completed_event_ids
+        )
+        if payoff_complete and debt["runtime_status"] != "resolved":
+            if debt["manifested_event_id"] is None:
+                debt["manifested_event_id"] = current_event_id
+            debt["runtime_status"] = "resolved"
+            debt["resolved_event_id"] = current_event_id
+
+        deadline_complete = (
+            bool(debt["deadline_event_ids"])
+            and set(debt["deadline_event_ids"]) <= completed_event_ids
+        )
+        if deadline_complete and debt["runtime_status"] != "resolved":
+            debt["deadline_passed"] = True
+            if "deadline_passed_unresolved" not in debt["schedule_deviations"]:
+                debt["schedule_deviations"].append(
+                    "deadline_passed_unresolved"
+                )
+    return advanced
+
+
+def _validate_causal_debt_queue(
+    queue: list[dict[str, Any]],
+    *,
+    occurred_event_ids: set[str],
+) -> None:
+    required_fields = {
+        "causal_debt_id",
+        "delayed_consequence",
+        "planned_ending_status",
+        "runtime_status",
+        "source_event_ids",
+        "earliest_manifestation_event_ids",
+        "manifestation_condition_event_ids",
+        "manual_manifestation_conditions",
+        "deadline_event_ids",
+        "payoff_event_ids",
+        "registered_event_id",
+        "manifested_event_id",
+        "resolved_event_id",
+        "deadline_passed",
+        "schedule_deviations",
+    }
+    valid_statuses = {"scheduled", "pending", "manifested", "resolved"}
+    seen_ids: set[str] = set()
+    for debt in queue:
+        if not isinstance(debt, dict) or set(debt) != required_fields:
+            raise ValueError("Scenario causal_debt_queue contains an invalid item")
+        debt_id = debt["causal_debt_id"]
+        if debt_id in seen_ids:
+            raise ValueError("Scenario causal_debt_queue contains duplicate IDs")
+        seen_ids.add(debt_id)
+        if debt["runtime_status"] not in valid_statuses:
+            raise ValueError(f"Causal debt {debt_id!r} has an invalid runtime status")
+        for field in (
+            "source_event_ids",
+            "earliest_manifestation_event_ids",
+            "manifestation_condition_event_ids",
+            "deadline_event_ids",
+            "payoff_event_ids",
+            "schedule_deviations",
+        ):
+            if not isinstance(debt[field], list):
+                raise ValueError(f"Causal debt {debt_id!r} {field} must be an array")
+        if not isinstance(debt["manual_manifestation_conditions"], list):
+            raise ValueError(
+                f"Causal debt {debt_id!r} manual conditions must be an array"
+            )
+        if not isinstance(debt["deadline_passed"], bool):
+            raise ValueError(
+                f"Causal debt {debt_id!r} deadline_passed must be a boolean"
+            )
+        for field in (
+            "registered_event_id",
+            "manifested_event_id",
+            "resolved_event_id",
+        ):
+            event_id = debt[field]
+            if event_id is not None and event_id not in occurred_event_ids:
+                raise ValueError(
+                    f"Causal debt {debt_id!r} {field} references an event "
+                    "absent from occurred_events"
+                )
+        if debt["runtime_status"] != "scheduled" and debt["registered_event_id"] is None:
+            raise ValueError(f"Causal debt {debt_id!r} is active but unregistered")
+        if debt["runtime_status"] == "scheduled" and any(
+            debt[field] is not None
+            for field in (
+                "registered_event_id",
+                "manifested_event_id",
+                "resolved_event_id",
+            )
+        ):
+            raise ValueError(
+                f"Causal debt {debt_id!r} is scheduled but has runtime events"
+            )
+        if debt["runtime_status"] == "pending" and any(
+            debt[field] is not None
+            for field in ("manifested_event_id", "resolved_event_id")
+        ):
+            raise ValueError(
+                f"Causal debt {debt_id!r} is pending but has later runtime events"
+            )
+        if (
+            debt["runtime_status"] == "manifested"
+            and debt["manifested_event_id"] is None
+        ):
+            raise ValueError(
+                f"Causal debt {debt_id!r} is manifested without an event"
+            )
+        if debt["runtime_status"] == "resolved" and debt["resolved_event_id"] is None:
+            raise ValueError(f"Causal debt {debt_id!r} is resolved without an event")

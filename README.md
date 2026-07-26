@@ -51,7 +51,7 @@ flowchart TD
     INIT --> STATE
     INIT --> TARGET[次のサブセクションを選択]
 
-    STATE[(累積シナリオ状態 v7<br/>実績状態・計画進捗・根拠付き状態変化)] --> PROMPT[本文プロンプト構築]
+    STATE[(累積シナリオ状態 v8<br/>実績状態・根拠付き状態変化・因果債務キュー)] --> PROMPT[本文プロンプト構築]
     TARGET --> PROMPT
     PROMPT --> GENERATE[サブセクション本文と<br/>state_updatesを生成]
     GENERATE --> CHECK{スキーマ・整合性・<br/>品質検証}
@@ -115,6 +115,9 @@ Step 04では、過去の本文全文を次のプロンプトへ連結しませ�
 ビートとプロットの監査後には `story-causal-debts.json` を生成し、判断の即時結果と
 遅延結果、顕在化条件、期限、予定回収先、終了時の意図を固定します。意図的な未回収は
 エラーにせず、`intentionally_open` として後続のシーン設計へ引き継ぎます。
+本文生成時にはトレーサビリティからビートを実行時イベントIDへ変換し、累積状態v8の
+`causal_debt_queue` を更新します。未払いと期限通過は生成を停止させず、実行状態と
+`schedule_deviations` に記録します。
 
 ## シナリオの自動評価と修正
 

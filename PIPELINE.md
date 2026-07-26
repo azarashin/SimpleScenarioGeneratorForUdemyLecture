@@ -328,6 +328,26 @@ Step 02 Reviewは巨大なアウトラインを一括再出力せず、全体台
 カバーする必要があります。検証後の記録は累積状態v7の `state_change_history` に統合され、
 同じIDを異なる内容で再利用した場合や、`occurred_events` にない根拠を持つ場合は失敗します。
 
+累積状態v8は `story-causal-debts.json` と `scenario-outline-traceability` から
+`causal_debt_queue` を初期化します。一つのビートが複数シーンへ展開された場合は、そのビートの
+全実現イベント完了をもって発生元・顕在化・回収の各時点を通過したと判定します。
+キューは完了イベントIDだけから決定的に次の状態へ進みます。
+
+```text
+scheduled → pending → manifested → resolved
+```
+
+- 発生元ビートの全イベント完了: `pending` として登録
+- 最早顕在化ビートと全 `beat_completed` 条件の完了: `manifested`
+- 予定回収ビートの全イベント完了: `resolved`
+- 期限ビート完了時に未回収: 停止せず `deadline_passed_unresolved` を記録
+
+ビートに対応する実行時イベントがない、イベントIDが重複する、実行済み状態が
+`occurred_events` に存在しないイベントを参照する、といったID整合性違反だけをエラーにします。
+`state_change_recorded` と `information_revealed` の条件は自然言語で推測せず、
+`manual_manifestation_conditions` として保持します。未払いまたは期限超過だけを理由に
+本文生成を停止することはありません。
+
 設定値の詳しい考え方は `SCENARIO_GENERATION_KNOWHOW.md` を参照してください。
 
 OpenAIプロバイダーはJSON Schemaに従った出力を要求します。返却内容は単一のJSONオブジェクトである必要があります。

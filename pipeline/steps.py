@@ -1473,7 +1473,13 @@ class GenerateSectionsStep(Step):
             profile["character_id"] for profile in character_profiles
         }
         rendered_prompts = []
-        previous_state = create_initial_scenario_state(valid_character_ids)
+        causal_debts = context.shared_data.get("story_causal_debts")
+        traceability = context.shared_data.get("scenario_outline_traceability")
+        previous_state = create_initial_scenario_state(
+            valid_character_ids,
+            causal_debts=causal_debts,
+            traceability=traceability if causal_debts is not None else None,
+        )
         sections_out: list[dict[str, Any]] = []
         input_tokens = 0
         output_tokens = 0
