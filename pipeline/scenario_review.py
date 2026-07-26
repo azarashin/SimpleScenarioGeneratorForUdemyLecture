@@ -62,11 +62,10 @@ def _review_report_schema() -> dict[str, Any]:
 
 def _inline_common_refs(schema: dict[str, Any], schemas_dir: Path) -> dict[str, Any]:
     common = json.loads((schemas_dir / "common.schema.json").read_text(encoding="utf-8"))
-    local_defs = schema.get("$defs", {})
 
-    def visit(value: Any) -> Any:
+    def visit(value: Any, local_defs: dict[str, Any]) -> Any:
         if isinstance(value, list):
-            return [visit(item) for item in value]
+            return [visit(item, local_defs) for item in value]
         if not isinstance(value, dict):
             return value
         ref = value.get("$ref")
@@ -74,14 +73,41 @@ def _inline_common_refs(schema: dict[str, Any], schemas_dir: Path) -> dict[str, 
         local_prefix = "#/$defs/"
         if isinstance(ref, str) and ref.startswith(common_prefix):
             replacement = deepcopy(common["$defs"][ref[len(common_prefix) :]])
-            replacement.update({key: visit(item) for key, item in value.items() if key != "$ref"})
-            return visit(replacement)
+            replacement.update(
+                {
+                    key: visit(item, local_defs)
+                    for key, item in value.items()
+                    if key != "$ref"
+                }
+            )
+            return visit(replacement, common.get("$defs", {}))
         if isinstance(ref, str) and ref.startswith(local_prefix):
             replacement = deepcopy(local_defs[ref[len(local_prefix) :]])
-            replacement.update({key: visit(item) for key, item in value.items() if key != "$ref"})
-            return visit(replacement)
+            replacement.update(
+                {
+                    key: visit(item, local_defs)
+                    for key, item in value.items()
+                    if key != "$ref"
+                }
+            )
+            return visit(replacement, local_defs)
+        if isinstance(ref, str) and "#/$defs/" in ref:
+            schema_name, definition_name = ref.split("#/$defs/", 1)
+            external = json.loads(
+                (schemas_dir / schema_name).read_text(encoding="utf-8")
+            )
+            external_defs = external.get("$defs", {})
+            replacement = deepcopy(external_defs[definition_name])
+            replacement.update(
+                {
+                    key: visit(item, local_defs)
+                    for key, item in value.items()
+                    if key != "$ref"
+                }
+            )
+            return visit(replacement, external_defs)
         result = {
-            key: visit(item)
+            key: visit(item, local_defs)
             for key, item in value.items()
             if key not in {"$schema", "$id", "$defs"}
         }
@@ -91,7 +117,7 @@ def _inline_common_refs(schema: dict[str, Any], schemas_dir: Path) -> dict[str, 
             result["additionalProperties"] = False
         return result
 
-    return visit(schema)
+    return visit(schema, schema.get("$defs", {}))
 
 
 class ReviewOutlineStep(Step):

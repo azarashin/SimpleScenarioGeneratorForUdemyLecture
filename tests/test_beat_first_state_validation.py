@@ -33,6 +33,7 @@ def converted():
         beats=_load("story-beats.reviewed.json"),
         plot=_load("story-plot.reviewed.json"),
         design=_load("story-design.json"),
+        dynamics=_load("character-interaction-dynamics.json"),
         scenes=_load("story-scenes.reviewed.json"),
         chapters=_load("story-chapters.reviewed.json"),
     )

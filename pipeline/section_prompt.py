@@ -86,6 +86,23 @@ class ScenarioSectionPromptBuilder:
             "\n\nPREVIOUS SECTION STATE OR SUMMARY",
         )
         template_text = template_text.replace(
+            "- Include narration and ${min_dialogue_blocks} to "
+            "${max_dialogue_blocks} dialogue blocks, in chronological display "
+            "order. Treat each conversational turn as a separate dialogue block; "
+            "never combine multiple turns into one long speech merely to meet the "
+            "length target.\n"
+            "- Build the conversation as several purposeful beats (setup, question "
+            "or tension, response, clarification or reaction, and progression). "
+            "Alternate speakers naturally when multiple participants are present, "
+            "and interleave concise narration where actions, pauses, or scene "
+            "changes matter.",
+            "- Use narration and dialogue only where the scene action and "
+            "psychological_focus require them, in chronological display order. "
+            "Do not target a dialogue-block count or a fixed conversational "
+            "sequence. Interleave narration where actions, pauses, perceptions, "
+            "or scene changes materially affect the exchange.",
+        )
+        template_text = template_text.replace(
             "Continue from PREVIOUS SECTION STATE OR SUMMARY without contradicting "
             "character_locations, possessions, known_information, relationship_changes, "
             "occurred_events, or unresolved_plot_threads. The complete previous_section "
@@ -172,6 +189,22 @@ class ScenarioSectionPromptBuilder:
             "may use only known_information plus established prior state. Do not turn "
             "one participant into an always-correct lecturer or another into an "
             "irrational obstacle.\n"
+            "- TARGET SUBSECTION.psychological_focus is the local interpersonal "
+            "contract. For each active character, let protected_self_images, "
+            "active_misreadings, and unspoken_material shape interpretation, "
+            "omission, gesture, and choice. Keep unspoken_material out of explicit "
+            "dialogue. Realize intended_change only when it is non-null, through "
+            "observable evidence rather than explanatory narration.\n"
+            "- Follow psychological_focus.expression_channel. dialogue and mixed "
+            "permit speech; nonverbal must realize the pressure without dialogue; "
+            "internal uses viewpoint-sensitive perception or thought; none adds no "
+            "interpersonal exchange merely to fill space.\n"
+            "- When psychological_focus supplies a conversation_onset, "
+            "enter from its concrete activity, observation, prior question, ongoing "
+            "exchange, or urgent event before approaching the underlying conflict. "
+            "Do not jump directly from outline facts into the underlying topic. Do "
+            "not add greetings, small talk, repeated objections, a prescribed number "
+            "of turns, or a fixed exchange sequence.\n"
             "- TARGET SECTION.causal_links is binding. Make it unambiguous in the prose who "
             "does what to whom or to what, which prior event or explicit trigger causes the "
             "action, and what observable outcome follows. Do not replace a planned actor, "

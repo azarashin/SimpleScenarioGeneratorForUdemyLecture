@@ -100,27 +100,14 @@ class StateContinuityValidator:
 
 
 class ProseQualityValidator:
-    """Validate prose volume and narration/dialogue block composition."""
+    """Validate prose volume without prescribing dialogue quantity."""
 
     def validate(self, context: ScenarioSectionValidationContext) -> None:
         narration_count = sum(
             block["type"] == "narration" for block in context.blocks
         )
-        dialogue_count = sum(
-            block["type"] == "dialogue" for block in context.blocks
-        )
-        if narration_count == 0 or dialogue_count == 0:
-            fail(f"{context.location} must contain narration and dialogue")
-        if not (
-            context.min_dialogue_blocks
-            <= dialogue_count
-            <= context.max_dialogue_blocks
-        ):
-            fail(
-                f"{context.location} dialogue block count must be "
-                f"{context.min_dialogue_blocks}-{context.max_dialogue_blocks}, "
-                f"got {dialogue_count}"
-            )
+        if narration_count == 0:
+            fail(f"{context.location} must contain narration")
 
         character_count = context.character_count()
         if not context.min_characters <= character_count <= context.max_characters:

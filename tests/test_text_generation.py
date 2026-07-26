@@ -642,7 +642,7 @@ def test_under_length_section_is_supplemented_before_checkpoint_is_saved(
     assert sum(not character.isspace() for character in combined) >= body_config.min_characters
 
 
-def test_dialogue_count_is_repaired_before_outer_step_retry(make_context) -> None:
+def test_dialogue_count_does_not_trigger_repair_or_outer_retry(make_context) -> None:
     context, trace = make_context()
     provider = TooFewDialogueBlocksOnceProvider()
     context.text_generation_provider = provider
@@ -650,13 +650,11 @@ def test_dialogue_count_is_repaired_before_outer_step_retry(make_context) -> Non
     output = StepExecutionEngine(build_minimal_steps()).run(context)
 
     assert len(output["scenario_sections"]) == 1
-    assert provider.calls == 2
-    assert "dialogue block count must be" in provider.prompts[1]
-    assert "Current dialogue blocks: 5" in provider.prompts[1]
+    assert provider.calls == 1
     assert sum(
         event.get("event") == "subsection_supplement_succeeded"
         for event in trace.events
-    ) == 1
+    ) == 0
     assert not any(
         event.get("event") == "step_retry_scheduled" for event in trace.events
     )

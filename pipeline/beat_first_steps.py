@@ -29,6 +29,9 @@ from .story_scene_validation import validate_story_scenes
 from .scene_interaction_validation import (
     validate_scene_interaction_guidance,
 )
+from .outline_interaction_validation import (
+    validate_outline_psychological_focus,
+)
 from .story_chapter_validation import validate_story_chapters
 from .text_generation import ScenarioBodyMockTextGenerationProvider
 from .types import Step, StepContext, StepResult
@@ -1870,6 +1873,7 @@ class ConvertToScenarioOutlineStep(Step):
         "story_beats",
         "story_plot",
         "story_design",
+        "character_interaction_dynamics",
         "story_scenes",
         "story_chapters",
     )
@@ -1898,11 +1902,18 @@ class ConvertToScenarioOutlineStep(Step):
             beats=context.shared_data["story_beats"],
             plot=context.shared_data["story_plot"],
             design=context.shared_data["story_design"],
+            dynamics=context.shared_data["character_interaction_dynamics"],
             scenes=context.shared_data["story_scenes"],
             chapters=context.shared_data["story_chapters"],
             target_characters=(
                 context.config.scenario_body_generation.target_characters
             ),
+        )
+        validate_outline_psychological_focus(
+            dynamics=context.shared_data["character_interaction_dynamics"],
+            scenes=context.shared_data["story_scenes"],
+            outline=outline,
+            traceability=traceability,
         )
         return StepResult(
             output={

@@ -475,6 +475,18 @@ class GenerateOutlineStep(Step):
                                     "the next section state."
                                 )
                             ),
+                            "psychological_focus": {
+                                "source_dynamic_ids": [],
+                                "active_character_ids": [],
+                                "expression_channel": "none",
+                                "conversation_onset": None,
+                                "surface_conflict": None,
+                                "underlying_conflict": None,
+                                "protected_self_images": [],
+                                "active_misreadings": [],
+                                "unspoken_material": [],
+                                "intended_change": None,
+                            },
                             "planned_state_updates": {
                                 "character_locations": [],
                                 "possessions": [],
@@ -2036,6 +2048,18 @@ class GenerateSectionsStep(Step):
                         "section state."
                     )
                 ),
+                "psychological_focus": {
+                    "source_dynamic_ids": [],
+                    "active_character_ids": [],
+                    "expression_channel": "none",
+                    "conversation_onset": None,
+                    "surface_conflict": None,
+                    "underlying_conflict": None,
+                    "protected_self_images": [],
+                    "active_misreadings": [],
+                    "unspoken_material": [],
+                    "intended_change": None,
+                },
                 "planned_state_updates": {
                     "character_locations": [],
                     "possessions": [],

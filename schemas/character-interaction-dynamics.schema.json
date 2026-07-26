@@ -455,6 +455,7 @@
         "source_dynamic_ids",
         "active_character_ids",
         "expression_channel",
+        "conversation_onset",
         "surface_conflict",
         "underlying_conflict",
         "protected_self_images",
@@ -476,6 +477,12 @@
         },
         "expression_channel": {
           "enum": ["dialogue", "mixed", "nonverbal", "internal", "none"]
+        },
+        "conversation_onset": {
+          "anyOf": [
+            {"$ref": "#/$defs/conversationOnset"},
+            {"type": "null"}
+          ]
         },
         "surface_conflict": {
           "anyOf": [

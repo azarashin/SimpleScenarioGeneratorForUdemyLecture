@@ -41,6 +41,7 @@ def _convert():
         beats=_load("story-beats.reviewed.json"),
         plot=_load("story-plot.reviewed.json"),
         design=_load("story-design.json"),
+        dynamics=_load("character-interaction-dynamics.json"),
         scenes=_load("story-scenes.reviewed.json"),
         chapters=_load("story-chapters.reviewed.json"),
     )
@@ -96,6 +97,50 @@ def test_conversion_uses_one_scene_per_section_and_one_beat_per_subsection() -> 
     ]
 
 
+def test_conversion_localizes_scene_interaction_into_matching_subsection() -> None:
+    outline, _traceability = _convert()
+    subsections = [
+        subsection
+        for chapter in outline["chapters"]
+        for section in chapter["sections"]
+        for subsection in section["subsections"]
+    ]
+    active = [
+        subsection["psychological_focus"]
+        for subsection in subsections
+        if subsection["psychological_focus"]["source_dynamic_ids"]
+    ]
+
+    assert len(active) == 1
+    assert active[0]["source_dynamic_ids"] == [
+        "interaction-dynamic-founders-collateral"
+    ]
+    assert active[0]["active_character_ids"] == ["c-takase", "c-mizuno"]
+    assert active[0]["expression_channel"] == "mixed"
+    assert active[0]["conversation_onset"] is not None
+    assert active[0]["intended_change"] is not None
+
+
+def test_conversion_uses_empty_focus_outside_planned_interactions() -> None:
+    outline, _traceability = _convert()
+    first = outline["chapters"][0]["sections"][0]["subsections"][0][
+        "psychological_focus"
+    ]
+
+    assert first == {
+        "source_dynamic_ids": [],
+        "active_character_ids": [],
+        "expression_channel": "none",
+        "conversation_onset": None,
+        "surface_conflict": None,
+        "underlying_conflict": None,
+        "protected_self_images": [],
+        "active_misreadings": [],
+        "unspoken_material": [],
+        "intended_change": None,
+    }
+
+
 def test_conversion_rejects_missing_scene_assignment() -> None:
     chapters = _load("story-chapters.reviewed.json")
     chapters["chapters"][-1]["included_scene_ids"].pop()
@@ -106,6 +151,7 @@ def test_conversion_rejects_missing_scene_assignment() -> None:
             beats=_load("story-beats.reviewed.json"),
             plot=_load("story-plot.reviewed.json"),
             design=_load("story-design.json"),
+            dynamics=_load("character-interaction-dynamics.json"),
             scenes=_load("story-scenes.reviewed.json"),
             chapters=chapters,
         )
@@ -135,6 +181,7 @@ def test_conversion_maps_one_beat_across_multiple_scene_events() -> None:
         beats=beats,
         plot=plot,
         design=design,
+        dynamics=_load("character-interaction-dynamics.json"),
         scenes=scenes,
         chapters=chapters,
     )
@@ -195,6 +242,7 @@ def test_conversion_allows_plot_thread_resolved_by_its_only_beat() -> None:
         beats=beats,
         plot=plot,
         design=design,
+        dynamics=_load("character-interaction-dynamics.json"),
         scenes=scenes,
         chapters=chapters,
     )

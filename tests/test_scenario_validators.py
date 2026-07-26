@@ -89,15 +89,22 @@ def test_state_validator_owns_participant_continuity() -> None:
         StateContinuityValidator().validate(context)
 
 
-def test_prose_validator_owns_length_and_block_composition() -> None:
+def test_prose_validator_allows_narration_without_forced_dialogue() -> None:
     context = _context()
     context.generated_section["narrative_blocks"] = [
         context.generated_section["narrative_blocks"][0]
     ]
 
-    with pytest.raises(
-        ConsistencyCheckError, match="must contain narration and dialogue"
-    ):
+    ProseQualityValidator().validate(context)
+
+
+def test_prose_validator_still_requires_narration() -> None:
+    context = _context()
+    context.generated_section["narrative_blocks"] = [
+        context.generated_section["narrative_blocks"][1]
+    ]
+
+    with pytest.raises(ConsistencyCheckError, match="must contain narration"):
         ProseQualityValidator().validate(context)
 
 

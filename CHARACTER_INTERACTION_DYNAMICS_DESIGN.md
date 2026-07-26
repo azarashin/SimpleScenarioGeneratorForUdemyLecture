@@ -156,3 +156,15 @@ JSON Schemaだけでは配列間のID一致や物語上の時系列を検証で�
   情報利用時期、開示境界、割り当て、期待変化の整合性を検証する。
 - 主観的な品質問題は停止条件にせず、レビュー警告として扱う。会話ターン数は
   引き続き強制しない。
+
+## 実装済みの本文生成接続
+
+- `step-02k-convert-to-scenario-outline`は人物間力学成果物を受け取り、該当ビートの
+  Subsectionへ`psychological_focus`を転記する。
+- `psychological_focus`には、対象人物、表面上と内在する対立、守ろうとする自己像、
+  誤読、未開示内容、会話導入、表現経路、期待変化を局所化する。
+- 人物間力学の対象外となるSubsectionは、`expression_channel=none`の空契約とする。
+- `pipeline/outline_interaction_validation.py`は、親シーンとの人物・力学ID・会話導入・
+  未開示内容・期待変化の整合性を検証する。
+- 本文生成は`psychological_focus`から必要な会話・非言語行動・内面描写を選ぶ。
+  dialogue block数や固定された会話進行段階は品質条件として強制しない。

@@ -159,6 +159,7 @@
                                             "start_state",
                                             "state_change",
                                             "end_state",
+                                            "psychological_focus",
                                             "planned_state_updates",
                                             "must_not_repeat"
                                         ],
@@ -195,6 +196,9 @@
                                                 "items": {
                                                     "$ref": "#/$defs/characterMomentState"
                                                 }
+                                            },
+                                            "psychological_focus": {
+                                                "$ref": "character-interaction-dynamics.schema.json#/$defs/psychologicalFocus"
                                             },
                                             "planned_state_updates": {
                                                 "$ref": "#/$defs/plannedStateUpdates"

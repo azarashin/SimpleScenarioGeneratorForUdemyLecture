@@ -7,13 +7,14 @@
   "properties": {
     "input": {
       "type": "object",
-      "required": ["story_requirements", "story_beats", "story_plot", "story_design", "story_scenes", "story_chapters"],
+      "required": ["story_requirements", "story_beats", "story_plot", "story_design", "character_interaction_dynamics", "story_scenes", "story_chapters"],
       "additionalProperties": false,
       "properties": {
         "story_requirements": {"$ref": "story-requirements.schema.json"},
         "story_beats": {"$ref": "story-beats.schema.json"},
         "story_plot": {"$ref": "story-plot.schema.json"},
         "story_design": {"$ref": "story-design.schema.json"},
+        "character_interaction_dynamics": {"$ref": "character-interaction-dynamics.schema.json"},
         "story_scenes": {"$ref": "story-scenes.schema.json"},
         "story_chapters": {"$ref": "story-chapters.schema.json"}
       }
