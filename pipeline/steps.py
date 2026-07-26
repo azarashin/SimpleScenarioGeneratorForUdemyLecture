@@ -1909,7 +1909,10 @@ class GenerateSectionsStep(Step):
         prompt = rendered_prompts[0]
 
         return StepResult(
-            output={"scenario_sections": sections_out},
+            output={
+                "scenario_sections": sections_out,
+                "causal_debt_queue": previous_state["causal_debt_queue"],
+            },
             prompt=prompt.text,
             prompt_version=prompt.version,
             prompt_hash=prompt.template_hash,
@@ -2690,6 +2693,21 @@ def build_minimal_steps(
                 if step.name == "step-04-generate-sections"
             )
             steps.insert(sections_index + 1, ReviewSectionsStep())
+        from .causal_debt_ending_review import ReviewCausalDebtEndingsStep
+
+        ending_review_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.name
+            in {"step-04-review-sections", "step-04-generate-sections"}
+        )
+        if any(step.name == "step-04-review-sections" for step in steps):
+            ending_review_index = next(
+                index
+                for index, step in enumerate(steps)
+                if step.name == "step-04-review-sections"
+            )
+        steps.insert(ending_review_index + 1, ReviewCausalDebtEndingsStep())
         if include_planning_input_generation:
             steps.insert(0, GeneratePlanningInputStep())
         return steps

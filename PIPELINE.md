@@ -55,6 +55,17 @@ Step 04直後の本文レビューも実行します。一シーンを一節、
 同じ契約を再検証し、最終累積状態ではイベント、伏線、人物アーク、未解決
 スレッドを物語全体設計と照合します。
 
+ビートファースト方式では、Step 04本文生成と任意の本文内容レビューが完了した後に
+`step-04b-review-causal-debt-endings` を実行します。この工程は本文や状態を変更せず、
+最終 `causal_debt_queue` と完了イベントIDを監査して
+`causal-debt-ending-review.json` を出力します。各債務には最終実行状態、終了分類、
+要約、物語上の残存効果、根拠イベントID、スケジュール逸脱を記録します。
+
+未払い債務は失敗ではありません。計画どおりの `intentionally_open`、
+`expired_unrealized`、`superseded`、または計画外の `unplanned_open` として記録できます。
+全債務IDの網羅、最終キューとの実行状態一致、完了済み根拠イベントだけの参照、
+回収済み債務の回収イベント記録を満たさない場合だけ終了レビューを失敗させます。
+
 `story-causal-debts.json` は、各判断または不可逆結果について、即時結果と遅延結果、
 最早顕在化ビート、期限、構造化された顕在化条件、予定回収ビート、影響する状態、
 終了時の予定状態を保持します。回収予定がない債務は
@@ -68,6 +79,7 @@ output/<run-id>/artifacts/story-requirements.json
 output/<run-id>/artifacts/story-beats.major.json
 output/<run-id>/artifacts/story-causal-gaps.json
 output/<run-id>/artifacts/story-causal-debts.json
+output/<run-id>/artifacts/causal-debt-ending-review.json
 output/<run-id>/artifacts/story-beats.draft.json
 output/<run-id>/artifacts/story-beat-review.json
 output/<run-id>/artifacts/story-beats.reviewed.json

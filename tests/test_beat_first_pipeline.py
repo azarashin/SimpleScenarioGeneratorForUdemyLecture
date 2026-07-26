@@ -68,6 +68,14 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
     assert (artifacts_dir / "story-scene-review.json").is_file()
     assert (artifacts_dir / "story-chapter-review.json").is_file()
     assert (artifacts_dir / "scenario-outline-traceability.json").is_file()
+    ending_review_path = artifacts_dir / "causal-debt-ending-review.json"
+    assert ending_review_path.is_file()
+    ending_review = json.loads(ending_review_path.read_text(encoding="utf-8"))
+    assert ending_review["passed"] is True
+    assert {
+        item["ending_classification"]
+        for item in ending_review["debt_outcomes"]
+    } == {"resolved", "intentionally_open"}
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
     assert len(output["scenario_sections"]) == 9
     assert len(output["rendered_html_pages"]["section_pages"]) == 9

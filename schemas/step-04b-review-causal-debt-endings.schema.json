@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/step-04b-review-causal-debt-endings.schema.json",
+  "type": "object",
+  "required": ["input", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "input": {
+      "type": "object",
+      "required": ["story_causal_debts", "scenario_sections", "causal_debt_queue"],
+      "additionalProperties": false,
+      "properties": {
+        "story_causal_debts": {"$ref": "story-causal-debts.schema.json"},
+        "scenario_sections": {"$ref": "scenario-sections.schema.json"},
+        "causal_debt_queue": {"$ref": "causal-debt-runtime.schema.json"}
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["causal_debt_ending_review"],
+      "additionalProperties": false,
+      "properties": {
+        "causal_debt_ending_review": {"$ref": "causal-debt-ending-review.schema.json"}
+      }
+    }
+  }
+}

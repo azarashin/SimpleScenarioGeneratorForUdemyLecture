@@ -13,6 +13,8 @@
 - `story-beats.schema.json`: 章・節へ編成する前の状態変化の列
 - `story-causal-gaps.schema.json`: 隣接する主要ビート間の因果ギャップ監査
 - `story-causal-debts.schema.json`: 判断から遅れて現れる結果の顕在化・回収計画
+- `causal-debt-runtime.schema.json`: 本文生成中の因果債務実行キュー
+- `causal-debt-ending-review.schema.json`: シナリオ終了時の全因果債務の最終分類
 - `story-plot.schema.json`: 監査済みビートの因果構造とプロットスレッド
 - `story-design.schema.json`: プロット監査後に確定する物語全体設計
 - `story-beat-review.schema.json`: ビート候補の意味監査報告
@@ -50,6 +52,7 @@
 - `step-02k-convert-to-scenario-outline.schema.json`
 - `step-03-generate-character-images.schema.json`
 - `step-04-generate-sections.schema.json`
+- `step-04b-review-causal-debt-endings.schema.json`
 - `step-05-generate-dialogue-tags.schema.json`
 - `step-06-render-html.schema.json`
 
