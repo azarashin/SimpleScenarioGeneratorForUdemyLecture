@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .errors import ConsistencyCheckError, is_non_retryable_provider_error
+from .body_interaction_validation import (
+    validate_body_interaction_realization,
+)
 from .input_normalization import normalize_story_rules
 from .scenario_quality import ScenarioBodyQualityChecker
 from .text_generation import _scenario_section_response_schema
@@ -1139,7 +1142,16 @@ class ReviewSectionsStep(Step):
                 "ledger. Do not re-explain or restate an item recorded by the previous "
                 "reviewed section. "
                 "character IDs in the profiles may speak; render incidental NPC speech as "
-                "narration unless that NPC has a profile. Do not merely describe the repair."
+                "narration unless that NPC has a profile. Audit every subsection's "
+                "psychological_focus. Treat direct speech of unspoken_material and "
+                "dialogue inside a nonverbal focus as critical structural defects. "
+                "Treat a weak conversation onset, abrupt movement from entry_topic to "
+                "underlying conflict, shallow psychological expression, premature "
+                "disclosure that is not an exact boundary violation, or an unrealized "
+                "misreading/self-image as warning-level findings unless a small local "
+                "repair is clearly necessary. Warnings may remain when passed=true. "
+                "Do not demand a dialogue count, fixed exchange sequence, greeting, "
+                "small talk, or repeated objection. Do not merely describe the repair."
             )
             reviewed_section, report, metrics = self._review_section_unit(
                 context=context,
@@ -1498,6 +1510,10 @@ class ReviewSectionsStep(Step):
             "continuity, speaker, event, and state requirement.\n"
             "- review_report must assess the patched result and passed=true only when "
             "the audit findings are resolved."
+            "\n- Preserve and repair SECTION OUTLINE.subsections[].psychological_focus. "
+            "Never convert nonverbal focus into dialogue or directly speak "
+            "unspoken_material. Repair conversation onset through the planned concrete "
+            "context without adding filler or a fixed number of turns."
         )
 
     @staticmethod
@@ -1585,21 +1601,15 @@ class ReviewSectionsStep(Step):
             for block in blocks
             for character in str(block.get("text", ""))
         )
-        original_dialogue = sum(
-            block.get("type") == "dialogue" for block in blocks
-        )
         min_characters = body.min_characters * subsection_count
         max_characters = body.max_characters * subsection_count
-        min_dialogue = body.min_dialogue_blocks * subsection_count
-        max_dialogue = body.max_dialogue_blocks * subsection_count
         return (
             "\n\nSECTION SIZE CONTRACT\n"
             f"The original accepted section has {original_characters} "
-            f"non-whitespace characters and {original_dialogue} dialogue blocks.\n"
+            "non-whitespace characters.\n"
             f"The reviewed section MUST contain {min_characters}-{max_characters} "
-            f"non-whitespace characters AND {min_dialogue}-{max_dialogue} independent "
-            "dialogue blocks at the same time.\n"
-            "Do not summarize, condense, merge dialogue turns, or replace the section "
+            "non-whitespace characters. Dialogue quantity is not a size target.\n"
+            "Do not summarize, condense, or replace the section "
             "with a shorter retelling. Preserve the original narrative blocks unless "
             "a specific defect requires changing them, and make the smallest repair "
             "that resolves that defect. If no critical defect exists, return the "
@@ -1668,6 +1678,28 @@ class ReviewSectionsStep(Step):
             max_dialogue_blocks=body.max_dialogue_blocks * subsection_count,
             require_event_mentions=body.require_event_mentions,
         )
+        interaction_warnings = validate_body_interaction_realization(
+            outline_section=outline_section,
+            generated_section=reviewed,
+        )
+        existing_categories = {
+            finding["category"] for finding in report["findings"]
+        }
+        for warning in interaction_warnings:
+            if warning.code in existing_categories:
+                continue
+            report["findings"].append(
+                {
+                    "severity": "warning",
+                    "category": warning.code,
+                    "block_ids": [],
+                    "problem": warning.message,
+                    "repair_instruction": (
+                        "Review the local expression channel and preserve the "
+                        "planned psychology without adding filler dialogue."
+                    ),
+                }
+            )
         return reviewed, report
 
     @staticmethod

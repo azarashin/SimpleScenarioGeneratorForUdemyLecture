@@ -17,6 +17,9 @@ from .beat_first_state_validation import (
     validate_final_beat_first_state,
     validate_subsection_state_realization,
 )
+from .body_interaction_validation import (
+    validate_body_interaction_realization,
+)
 from .character_image_prompt import CharacterImagePromptBuilder, EXPRESSION_CONCEPTS
 from .consistency import PipelineConsistencyChecker
 from .errors import ScenarioGenerationFallbackError
@@ -1691,6 +1694,10 @@ class GenerateSectionsStep(Step):
                                 max_dialogue_blocks=quality_config.max_dialogue_blocks,
                                 require_event_mentions=quality_config.require_event_mentions,
                             )
+                            validate_body_interaction_realization(
+                                outline_section=target_section,
+                                generated_section=generated_section,
+                            )
                         except ValueError as exc:
                             metrics = self._section_metrics(generated_section)
                             if self._is_locally_repairable_quality_error(exc):
@@ -1818,6 +1825,10 @@ class GenerateSectionsStep(Step):
                                         max_dialogue_blocks=quality_config.max_dialogue_blocks,
                                         require_event_mentions=quality_config.require_event_mentions,
                                     )
+                                    validate_body_interaction_realization(
+                                        outline_section=target_section,
+                                        generated_section=repaired_section,
+                                    )
                                 except ValueError as repair_exc:
                                     exc = repair_exc
                                     context.trace_logger.log(
@@ -1908,6 +1919,25 @@ class GenerateSectionsStep(Step):
                         output_tokens += response.output_tokens or 0
                         input_tokens += repair_input_tokens
                         output_tokens += repair_output_tokens
+                    interaction_warnings = (
+                        validate_body_interaction_realization(
+                            outline_section=target_section,
+                            generated_section=generated_section,
+                        )
+                    )
+                    for warning in interaction_warnings:
+                        context.trace_logger.log(
+                            {
+                                "run_id": context.run_id,
+                                "step": self.name,
+                                "event": "body_interaction_warning",
+                                "chapter_no": chapter["chapter_no"],
+                                "section_no": section["section_no"],
+                                "subsection_no": subsection_no,
+                                "warning_code": warning.code,
+                                "message": warning.message,
+                            }
+                        )
                     merged_blocks.extend(generated_section["narrative_blocks"])
                     merged_updates = self._merge_state_updates(
                         merged_updates,
@@ -2473,10 +2503,9 @@ class GenerateSectionsStep(Step):
             f"At least {minimum_addition} additional characters are required.\n"
             f"Aim for {desired_characters} total characters and remain within "
             f"{min_characters}-{max_characters}.\n"
-            f"Current dialogue blocks: {current_dialogue_blocks}. Revise to "
-            f"{min_dialogue_blocks}-{max_dialogue_blocks} independent dialogue "
-            "turns. When dialogue is short, add meaningful exchanges between planned "
-            "participants rather than splitting one utterance mechanically.\n"
+            "Do not add, remove, split, or merge dialogue merely to target a block "
+            "count. Let the local psychological_focus determine whether speech, "
+            "nonverbal behavior, or internal perception is appropriate.\n"
             "Correct the stated validation failure while preserving every other "
             "schema, continuity, event-completion, and state-update requirement.\n"
             "Return only the complete revised JSON object using the original output "

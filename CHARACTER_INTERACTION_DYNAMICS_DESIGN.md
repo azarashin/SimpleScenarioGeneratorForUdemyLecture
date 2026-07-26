@@ -168,3 +168,16 @@ JSON Schemaだけでは配列間のID一致や物語上の時系列を検証で�
   未開示内容・期待変化の整合性を検証する。
 - 本文生成は`psychological_focus`から必要な会話・非言語行動・内面描写を選ぶ。
   dialogue block数や固定された会話進行段階は品質条件として強制しない。
+
+## 実装済みの本文検証とレビュー
+
+- `pipeline/body_interaction_validation.py`は、生成・レビュー済み本文を
+  Subsection単位の`psychological_focus`と照合する。
+- `expression_channel=nonverbal`のSubsectionに台詞がある場合と、
+  `unspoken_material`の文言が台詞として直接出現した場合はHard errorとする。
+- dialogueまたはmixed指定で対象人物の発話がない場合は、表現経路を再検討するための
+  非停止警告とする。台詞を機械的に追加する修復は要求しない。
+- 会話導入の弱さ、話題移行の唐突さ、心理表現の浅さ、誤読・自己像の表現不足は
+  Step 04レビューのwarning対象とし、それだけを理由に`passed=false`にしない。
+- Step 04の生成・補修・レビューのいずれも、dialogue block数や固定された応酬順序を
+  品質条件として使用しない。

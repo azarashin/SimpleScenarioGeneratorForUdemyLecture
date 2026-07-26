@@ -934,9 +934,10 @@ def test_section_review_size_contract_includes_both_quality_ranges(
 
     contract = ReviewSectionsStep._section_size_contract(context, original)
 
-    assert "3096 non-whitespace characters and 24 dialogue blocks" in contract
+    assert "3096 non-whitespace characters" in contract
     assert "2550-4800 non-whitespace characters" in contract
-    assert "18-42 independent dialogue blocks" in contract
+    assert "Dialogue quantity is not a size target" in contract
+    assert "independent dialogue blocks" not in contract
     assert "return the GENERATED SECTION verbatim" in contract
 
 
