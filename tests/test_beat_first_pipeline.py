@@ -8,17 +8,23 @@ import pytest
 from pipeline.beat_first_steps import (
     DetectCausalGapsStep,
     InterpolateStoryBeatsStep,
+    RealizeStoryRequirementsStep,
     ReviewStoryBeatsStep,
     ReviewStoryPlotStep,
     ReviewStoryScenesStep,
+    UpstreamStoryRequirementError,
     _dereference_schema,
     _load_dereferenced_schema,
+    _hard_beat_requirements,
     _mock_supporting_beats_by_gap,
+    _review_supporting_beats_response_schema,
     _strict_api_schema,
     _strip_optional_nulls,
     _supporting_beats_response_schema,
     assemble_interpolated_story_beats,
+    apply_requirement_realizations,
     build_beat_first_steps,
+    restore_plot_beat_memberships,
 )
 from pipeline.steps import GenerateSectionsStep
 from pipeline.engine import ExecutionOptions, StepExecutionEngine
@@ -31,6 +37,38 @@ EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples" / "beat-first
 
 def _load_example(name: str) -> dict[str, object]:
     return json.loads((EXAMPLES_DIR / name).read_text(encoding="utf-8"))
+
+
+def _replace_string_values(value, replacements: dict[str, str]):
+    if isinstance(value, list):
+        return [
+            _replace_string_values(item, replacements) for item in value
+        ]
+    if isinstance(value, dict):
+        return {
+            key: _replace_string_values(item, replacements)
+            for key, item in value.items()
+        }
+    if isinstance(value, str):
+        return replacements.get(value, value)
+    return value
+
+
+def _deterministic_supporting_id_replacements() -> dict[str, str]:
+    complete = _load_example("story-beats.reviewed.json")
+    replacements: dict[str, str] = {}
+    by_gap: dict[str, list[dict]] = {}
+    for beat in complete["beats"]:
+        if beat["beat_level"] != "supporting":
+            continue
+        for gap_id in beat["source_gap_ids"]:
+            by_gap.setdefault(gap_id, []).append(beat)
+    for gap_id, beats in by_gap.items():
+        for index, beat in enumerate(beats, start=1):
+            replacements[beat["beat_id"]] = (
+                f"beat-{gap_id}-support-{index:03d}"
+            )
+    return replacements
 
 
 def test_beat_first_pipeline_saves_canonical_artifacts(
@@ -49,6 +87,7 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
     expected_files = {
         "story-requirements.json": "story_requirements",
         "story-beats.major.json": "story_major_beats",
+        "story-beats.major.realized.json": "story_major_beats",
         "story-causal-gaps.json": "story_causal_gaps",
         "story-beats.draft.json": "story_beats_draft",
         "story-beats.reviewed.json": "story_beats",
@@ -145,6 +184,7 @@ def test_beat_first_pipeline_can_resume_from_plot_step(
         "step-01-generate-character-profiles",
         "step-02a-organize-story-requirements",
         "step-02b-generate-story-beats",
+        "step-02b0-realize-story-requirements",
         "step-02b1-detect-causal-gaps",
         "step-02b2-interpolate-story-beats",
         "step-02c-review-story-beats",
@@ -279,6 +319,14 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
     profile_step = build_minimal_steps()[0]
     profile_result = profile_step.run(context)
     context.shared_data.update(profile_result.output)
+    supporting_id_replacements = (
+        _deterministic_supporting_id_replacements()
+    )
+    def compatible(name: str):
+        return _replace_string_values(
+            _load_example(name),
+            supporting_id_replacements,
+        )
     provider = MockTextGenerationProvider(
         [
             _load_example("story-requirements.json"),
@@ -289,6 +337,28 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
                     for beat in _load_example("story-beats.reviewed.json")["beats"]
                     if beat["beat_level"] == "major"
                 ],
+            },
+            {
+                "requirement_realizations": {
+                    requirement["requirement_id"]: {
+                        "status": "already_realized",
+                        "evidence_beat_ids": [
+                            next(
+                                beat["beat_id"]
+                                for beat in _load_example(
+                                    "story-beats.reviewed.json"
+                                )["beats"]
+                                if beat["beat_level"] == "major"
+                            )
+                        ],
+                        "explanation": "already realized",
+                        "insertion_after_major_beat_id": None,
+                        "repair_major_beat": None,
+                    }
+                    for requirement in _hard_beat_requirements(
+                        _load_example("story-requirements.json")
+                    )
+                }
             },
             _load_example("story-causal-gaps.json"),
             {
@@ -303,20 +373,23 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
                     "summary": "reviewed",
                     "findings": [],
                 },
-                "story_beats": _load_example("story-beats.reviewed.json"),
+                "supporting_beats_by_gap": _mock_supporting_beats_by_gap(
+                    _load_example("story-beats.reviewed.json"),
+                    _load_example("story-causal-gaps.json"),
+                ),
             },
-            _load_example("story-plot.reviewed.json"),
+            compatible("story-plot.reviewed.json"),
             {
                 "story_plot_review": {
                     "passed": True,
                     "summary": "reviewed",
                     "findings": [],
                 },
-                "story_plot": _load_example("story-plot.reviewed.json"),
+                "story_plot": compatible("story-plot.reviewed.json"),
             },
-            _load_example("story-causal-debts.json"),
-            _load_example("story-design.json"),
-            _load_example("story-scenes.reviewed.json"),
+            compatible("story-causal-debts.json"),
+            compatible("story-design.json"),
+            compatible("story-scenes.reviewed.json"),
             {
                 "story_scene_review": {
                     "passed": True,
@@ -324,16 +397,16 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
                     "findings": [],
                     "warnings": [],
                 },
-                "story_scenes": _load_example("story-scenes.reviewed.json"),
+                "story_scenes": compatible("story-scenes.reviewed.json"),
             },
-            _load_example("story-chapters.reviewed.json"),
+            compatible("story-chapters.reviewed.json"),
             {
                 "story_chapter_review": {
                     "passed": True,
                     "summary": "reviewed",
                     "findings": [],
                 },
-                "story_chapters": _load_example("story-chapters.reviewed.json"),
+                "story_chapters": compatible("story-chapters.reviewed.json"),
             },
         ]
     )
@@ -341,7 +414,7 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
 
     output = StepExecutionEngine(build_beat_first_steps()).run(context)
 
-    assert len(provider.requests) == 13
+    assert len(provider.requests) == 14
     assert output["story_design"]["plot_id"] == "plot-collateral-main"
 
 
@@ -373,11 +446,14 @@ def test_planning_input_api_schema_removes_unsupported_keywords() -> None:
     assert set(target_length["required"]) == set(target_length["properties"])
 
 
-def test_plot_review_rejects_thread_membership_not_declared_by_beat(
+def test_plot_review_restores_thread_membership_declared_by_beat(
     make_context,
 ) -> None:
     context, _trace = make_context("plot-thread-membership")
     context.shared_data["story_beats"] = _load_example("story-beats.reviewed.json")
+    context.shared_data["story_requirements"] = _load_example(
+        "story-requirements.json"
+    )
     plot = _load_example("story-plot.reviewed.json")
     thread, undeclared_beat_id = next(
         (thread, beat["beat_id"])
@@ -387,8 +463,9 @@ def test_plot_review_rejects_thread_membership_not_declared_by_beat(
     )
     thread["beat_ids"].append(undeclared_beat_id)
 
-    with pytest.raises(ValueError, match="does not match reviewed beats"):
-        ReviewStoryPlotStep()._validate_review(context, plot, {})
+    ReviewStoryPlotStep()._validate_review(context, plot, {})
+
+    assert undeclared_beat_id not in thread["beat_ids"]
 
 
 def test_nullable_api_fields_are_removed_from_artifact() -> None:
@@ -432,7 +509,10 @@ def test_beat_review_rejects_unresolved_findings(make_context) -> None:
                     "summary": "unresolved",
                     "findings": [],
                 },
-                "story_beats": _load_example("story-beats.reviewed.json"),
+                "supporting_beats_by_gap": _mock_supporting_beats_by_gap(
+                    _load_example("story-beats.reviewed.json"),
+                    _load_example("story-causal-gaps.json"),
+                ),
             }
         ]
     )
@@ -480,6 +560,123 @@ def test_interpolation_prompt_requires_gap_traceability(make_context) -> None:
     assert "Generate only the minimum supporting beat content" in prompt
     assert "never return a major beat" in prompt
     assert "application assigns beat_id" in prompt
+
+
+def test_requirement_realization_inserts_missing_major_beat() -> None:
+    complete = _load_example("story-beats.reviewed.json")
+    major = {
+        **complete,
+        "beats": [
+            beat
+            for beat in complete["beats"]
+            if beat["beat_level"] == "major"
+        ],
+    }
+    requirement = {
+        "requirement_id": "req-basement-move",
+        "category": "required_event",
+        "obligation": "must",
+        "statement": "Move into a basement office after the factory.",
+    }
+    content = {
+        key: value
+        for key, value in major["beats"][0].items()
+        if key
+        not in {
+            "beat_id",
+            "beat_level",
+            "parent_major_beat_id",
+            "source_gap_ids",
+        }
+    }
+    content["goal"] = "Move into a one-floor basement office."
+    content["requirement_ids"] = []
+
+    realized = apply_requirement_realizations(
+        major_beats=major,
+        requirements=[requirement],
+        realizations={
+            "req-basement-move": {
+                "status": "repaired",
+                "evidence_beat_ids": [],
+                "explanation": "The move was absent.",
+                "insertion_after_major_beat_id": major["beats"][0][
+                    "beat_id"
+                ],
+                "repair_major_beat": content,
+            }
+        },
+    )
+
+    inserted = realized["beats"][1]
+    assert inserted["beat_id"] == "beat-requirement-req-basement-move"
+    assert inserted["beat_level"] == "major"
+    assert inserted["source_gap_ids"] == []
+    assert inserted["requirement_ids"] == ["req-basement-move"]
+
+
+def test_plot_memberships_are_rebuilt_from_beat_declarations() -> None:
+    beats = {
+        "beats": [
+            {
+                "beat_id": "beat-a",
+                "affected_plot_thread_ids": ["thread-a"],
+            },
+            {
+                "beat_id": "beat-b",
+                "affected_plot_thread_ids": ["thread-b"],
+            },
+        ]
+    }
+    plot = {
+        "main_beat_ids": ["beat-wrong"],
+        "plot_threads": [
+            {
+                "thread_id": "thread-a",
+                "beat_ids": ["beat-b"],
+            },
+            {
+                "thread_id": "thread-b",
+                "beat_ids": ["beat-a"],
+            },
+            {
+                "thread_id": "thread-inferred",
+                "beat_ids": ["beat-a"],
+            },
+        ],
+    }
+
+    restore_plot_beat_memberships(plot=plot, beats=beats)
+
+    assert plot["main_beat_ids"] == ["beat-a", "beat-b"]
+    assert [
+        (thread["thread_id"], thread["beat_ids"])
+        for thread in plot["plot_threads"]
+    ] == [
+        ("thread-a", ["beat-a"]),
+        ("thread-b", ["beat-b"]),
+    ]
+
+
+def test_plot_review_fails_fast_for_upstream_requirement_gap() -> None:
+    step = ReviewStoryPlotStep()
+    report = {
+        "findings": [
+            {
+                "code": "upstream_requirement_gap",
+                "message": "A required move has no supporting beat.",
+            }
+        ]
+    }
+
+    error = step._unresolved_review_error(
+        report=report,
+        detail="requirement gap",
+    )
+
+    assert isinstance(error, UpstreamStoryRequirementError)
+    assert step.retry_phase_for_error(error) == "none"
+    assert "step-02b0-realize-story-requirements" in str(error)
 
 
 def test_interpolation_schema_requires_only_gap_keyed_supporting_content() -> None:
@@ -568,6 +765,48 @@ def test_interpolation_assembly_preserves_major_objects_exactly() -> None:
         if beat["beat_level"] == "supporting"
     )
     assert first_supporting["beat_id"] != "beat-model-owned"
+
+
+def test_beat_review_schema_excludes_complete_story_beats() -> None:
+    gaps = _load_example("story-causal-gaps.json")
+    schema = _review_supporting_beats_response_schema(gaps)
+
+    assert set(schema["required"]) == {
+        "story_beat_review",
+        "supporting_beats_by_gap",
+    }
+    assert "story_beats" not in schema["properties"]
+
+
+def test_beat_review_prompt_treats_major_beats_as_read_only(
+    make_context,
+) -> None:
+    context, _trace = make_context("supporting-beat-review-prompt")
+    complete = _load_example("story-beats.reviewed.json")
+    context.shared_data["story_requirements"] = _load_example(
+        "story-requirements.json"
+    )
+    context.shared_data["story_major_beats"] = {
+        **complete,
+        "beats": [
+            beat
+            for beat in complete["beats"]
+            if beat["beat_level"] == "major"
+        ],
+    }
+    context.shared_data["story_causal_gaps"] = _load_example(
+        "story-causal-gaps.json"
+    )
+    context.shared_data["story_beats_draft"] = complete
+    context.shared_data["character_profiles"] = _load_example(
+        "character-profiles.json"
+    )
+
+    prompt = ReviewStoryBeatsStep()._build_prompt(context)
+
+    assert "Audit and revise only the draft supporting beats" in prompt
+    assert "never return or revise a major beat" in prompt
+    assert "Set passed=true when the returned supporting beats" in prompt
 
 
 def test_scene_review_prompt_requires_corrections_before_passing(

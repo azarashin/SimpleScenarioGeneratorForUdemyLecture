@@ -40,6 +40,7 @@
 - `step-02-generate-outline.schema.json`
 - `step-02a-organize-story-requirements.schema.json`
 - `step-02b-generate-story-beats.schema.json`
+- `step-02b0-realize-story-requirements.schema.json`
 - `step-02b1-detect-causal-gaps.schema.json`
 - `step-02b2-interpolate-story-beats.schema.json`
 - `step-02c-review-story-beats.schema.json`
