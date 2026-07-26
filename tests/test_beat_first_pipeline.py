@@ -8,6 +8,7 @@ import pytest
 from pipeline.beat_first_steps import (
     DetectCausalGapsStep,
     InterpolateStoryBeatsStep,
+    PlanCharacterInteractionDynamicsStep,
     RealizeStoryRequirementsStep,
     ReviewStoryBeatsStep,
     ReviewStoryPlotStep,
@@ -95,6 +96,9 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
         "story-plot.reviewed.json": "story_plot",
         "story-causal-debts.json": "story_causal_debts",
         "story-design.json": "story_design",
+        "character-interaction-dynamics.json": (
+            "character_interaction_dynamics"
+        ),
         "story-scenes.draft.json": "story_scenes_draft",
         "story-scenes.reviewed.json": "story_scenes",
         "story-chapters.draft.json": "story_chapters_draft",
@@ -319,6 +323,9 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
     profile_step = build_minimal_steps()[0]
     profile_result = profile_step.run(context)
     context.shared_data.update(profile_result.output)
+    context.shared_data["character_profiles"] = _load_example(
+        "character-profiles.json"
+    )
     supporting_id_replacements = (
         _deterministic_supporting_id_replacements()
     )
@@ -389,6 +396,7 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
             },
             compatible("story-causal-debts.json"),
             compatible("story-design.json"),
+            compatible("character-interaction-dynamics.json"),
             compatible("story-scenes.reviewed.json"),
             {
                 "story_scene_review": {
@@ -414,8 +422,90 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
 
     output = StepExecutionEngine(build_beat_first_steps()).run(context)
 
-    assert len(provider.requests) == 14
+    assert len(provider.requests) == 15
     assert output["story_design"]["plot_id"] == "plot-collateral-main"
+
+
+def test_character_interaction_step_follows_story_design() -> None:
+    names = [step.name for step in build_beat_first_steps()]
+
+    interaction_index = names.index(
+        "step-02f1-plan-character-interaction-dynamics"
+    )
+    assert names[interaction_index - 1] == "step-02f-finalize-story-design"
+    assert names[interaction_index + 1] == "step-02g-assemble-story-scenes"
+
+
+def test_character_interaction_prompt_avoids_scripted_exchange_rules(
+    make_context,
+) -> None:
+    context, _trace = make_context("interaction-prompt")
+    context.shared_data.update(
+        {
+            "story_requirements": _load_example("story-requirements.json"),
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example(
+                "story-causal-debts.json"
+            ),
+            "story_design": _load_example("story-design.json"),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+
+    prompt = PlanCharacterInteractionDynamicsStep()._build_prompt(context)
+
+    assert "Do not write scenes, prose, dialogue, individual utterances" in prompt
+    assert "minimum dialogue" not in prompt.lower()
+    assert "maximum dialogue" not in prompt.lower()
+    assert "dialogue turn" not in prompt.lower()
+    assert "ordered exchange" in prompt
+
+
+def test_character_interaction_semantic_failure_is_retried(
+    make_context,
+) -> None:
+    context, _trace = make_context("interaction-retry")
+    context.shared_data.update(
+        {
+            "story_requirements": _load_example("story-requirements.json"),
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example(
+                "story-causal-debts.json"
+            ),
+            "story_design": _load_example("story-design.json"),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("character-interaction-dynamics.json")
+    invalid = {**valid, "plot_id": "plot-wrong"}
+    provider = MockTextGenerationProvider([invalid, valid])
+    context.text_generation_provider = provider
+
+    output = StepExecutionEngine(
+        [PlanCharacterInteractionDynamicsStep()]
+    ).run(context)
+
+    assert len(provider.requests) == 2
+    assert (
+        output["character_interaction_dynamics"]["plot_id"]
+        == "plot-collateral-main"
+    )
+    stored = Path(context.artifacts_dir) / (
+        "character-interaction-dynamics.json"
+    )
+    assert json.loads(stored.read_text(encoding="utf-8")) == valid
+
+
+def test_character_interaction_artifact_restores_canonical_payload() -> None:
+    step = PlanCharacterInteractionDynamicsStep()
+    artifact = _load_example("character-interaction-dynamics.json")
+
+    assert step.artifact_filename() == "character-interaction-dynamics.json"
+    assert step.restore_artifact(artifact) == {
+        "character_interaction_dynamics": artifact
+    }
 
 
 def test_beat_first_api_schema_is_self_contained_and_strict() -> None:

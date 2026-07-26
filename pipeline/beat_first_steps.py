@@ -18,6 +18,9 @@ from .causal_debt_validation import (
     restore_causal_debt_source_decisions,
     validate_story_causal_debts,
 )
+from .character_interaction_validation import (
+    validate_character_interaction_dynamics,
+)
 from .input_normalization import (
     normalize_story_rules,
     validate_structure_settings,
@@ -1553,6 +1556,93 @@ class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
         )
 
 
+class PlanCharacterInteractionDynamicsStep(_BeatFirstGenerationStep):
+    name = "step-02f1-plan-character-interaction-dynamics"
+    schema_name = (
+        "step-02f1-plan-character-interaction-dynamics.schema.json"
+    )
+    input_keys = (
+        "story_requirements",
+        "story_beats",
+        "story_plot",
+        "story_causal_debts",
+        "story_design",
+        "character_profiles",
+    )
+    artifact_key = "character_interaction_dynamics"
+    artifact_schema_name = "character-interaction-dynamics.schema.json"
+    canonical_filename = "character-interaction-dynamics.json"
+    mock_filename = "character-interaction-dynamics.json"
+    response_name = "character_interaction_dynamics"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Plan character interaction dynamics from the finalized story "
+            "structure. This artifact describes psychological pressure and "
+            "interpersonal leverage before scenes are assembled.\n\n"
+            "STORY REQUIREMENTS\n"
+            f"{self._json(context.shared_data['story_requirements'])}\n\n"
+            "REVIEWED STORY BEATS\n"
+            f"{self._json(context.shared_data['story_beats'])}\n\n"
+            "REVIEWED STORY PLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "CAUSAL DEBT PLAN\n"
+            f"{self._json(context.shared_data['story_causal_debts'])}\n\n"
+            "FINAL STORY DESIGN\n"
+            f"{self._json(context.shared_data['story_design'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Create dynamics only where two or more participating characters "
+            "genuinely affect one another's choices, perceptions, or relationship. "
+            "Do not force interpersonal conflict into every beat.\n"
+            "- Preserve every reviewed beat, plot fact, causal-debt schedule, "
+            "relationship arc, information reveal, and character profile. Reference "
+            "only existing IDs and keep source_beat_ids in plot order.\n"
+            "- Give every participant exactly one participant_psychologies entry. "
+            "Separate surface_goal, private_goal, unacknowledged desire, fear, "
+            "protected self-image, relationship need, impulse, inhibition, and "
+            "chosen behavior.\n"
+            "- Make every interpretation and possible misreading target another "
+            "participant. Do not designate one character as always correct or "
+            "another as irrational.\n"
+            "- For negotiation, establish mutual dependency and at least one real "
+            "asymmetry in information, authority, resources, status, relationship, "
+            "emotion, or alternative options. Every advantage needs a use or "
+            "disclosure cost.\n"
+            "- Set available_from_beat_id to the earliest reviewed beat at which an "
+            "asymmetry may influence behavior, or null only when it is an initial "
+            "condition. Never make later information available early.\n"
+            "- Choose emotional_exchange, practical_exchange, or nonverbal when "
+            "negotiation would be artificial. Provide observable nonverbal options "
+            "for nonverbal dynamics.\n"
+            "- Define an intended psychological and relationship change through "
+            "observable evidence while preserving remaining tension when natural.\n"
+            "- Add scene_assembly_requirements that make the pressure observable, "
+            "including an activity, discovery, prior unresolved question, ongoing "
+            "exchange, or urgent event that could motivate speech when speech is "
+            "appropriate.\n"
+            "- Do not write scenes, prose, dialogue, individual utterances, or an "
+            "ordered exchange. Do not pad the story with greetings, small talk, "
+            "repeated objections, or delayed conclusions.\n"
+            "- Return only one JSON object matching "
+            "character-interaction-dynamics.schema.json."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_character_interaction_dynamics(
+            dynamics=artifact,
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            design=context.shared_data["story_design"],
+            character_profiles=context.shared_data["character_profiles"],
+        )
+
+
 class AssembleStoryScenesStep(_BeatFirstGenerationStep):
     name = "step-02g-assemble-story-scenes"
     schema_name = "step-02g-assemble-story-scenes.schema.json"
@@ -1788,6 +1878,7 @@ def build_beat_first_steps() -> list[Step]:
         ReviewStoryPlotStep(),
         PlanCausalDebtsStep(),
         FinalizeStoryDesignStep(),
+        PlanCharacterInteractionDynamicsStep(),
         AssembleStoryScenesStep(),
         ReviewStoryScenesStep(),
         AssembleStoryChaptersStep(),

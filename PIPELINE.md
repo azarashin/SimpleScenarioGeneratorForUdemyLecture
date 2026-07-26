@@ -34,6 +34,7 @@
 - `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
 - `step-02e1-plan-causal-debts`: 判断と不可逆結果から遅延結果・顕在化条件・回収先を計画
 - `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
+- `step-02f1-plan-character-interaction-dynamics`: ビート単位の人物間利害、心理的圧力、誤認、開示境界を計画
 - `step-02g-assemble-story-scenes`: 監査済みビートを描写可能なシーンへ集約
 - `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
 - `step-02i-assemble-story-chapters`: 監査済みシーンを状態変化のまとまりで章へ編成
@@ -134,6 +135,7 @@ output/<run-id>/artifacts/story-plot.draft.json
 output/<run-id>/artifacts/story-plot-review.json
 output/<run-id>/artifacts/story-plot.reviewed.json
 output/<run-id>/artifacts/story-design.json
+output/<run-id>/artifacts/character-interaction-dynamics.json
 output/<run-id>/artifacts/story-scenes.draft.json
 output/<run-id>/artifacts/story-scene-review.json
 output/<run-id>/artifacts/story-scenes.reviewed.json

@@ -1,0 +1,164 @@
+{
+  "plot_id": "plot-collateral-main",
+  "dynamics": [
+    {
+      "interaction_dynamic_id": "interaction-dynamic-founders-collateral",
+      "relationship_arc_id": "relationship-arc-founders-trust",
+      "source_beat_ids": [
+        "beat-partner-opposition"
+      ],
+      "participant_character_ids": [
+        "c-takase",
+        "c-mizuno"
+      ],
+      "recommended_interaction_mode": "negotiation",
+      "dramatic_pressure": "高瀬と水野は会社と作品を共に守りたいが、給与期限までに融資を成立させることと、代表作の権利を担保から外すことを同時には達成できない。",
+      "participant_psychologies": [
+        {
+          "character_id": "c-takase",
+          "surface_goal": "水野から知財担保契約への同意を得る。",
+          "private_goal": "共同創業者の支持を保ったまま、自分が会社を救う決断を下す。",
+          "unacknowledged_desire": "水野に、作品を軽視しているのではなく全員を守ろうとしていると認めてほしい。",
+          "fear": "議論を続ける間に給与支払期限を迎え、社員を失う。",
+          "self_image_to_protect": "危機の最終責任を引き受けられる経営者。",
+          "relationship_need": "水野から、困難な決断を任せられる共同経営者として信頼されたい。",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-mizuno",
+              "interpretation": "水野は権利喪失の危険を正しく見ているが、直近の給与危機を十分に引き受けていない。"
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-mizuno",
+              "interpretation": "水野の反対を、会社存続への責任を避ける態度だと誤解する可能性がある。"
+            }
+          ],
+          "unspeakable_material": [
+            "他に安全な案がないことを認めれば、自分の経営判断の失敗も認めることになる。",
+            "水野に見放されることを恐れている。"
+          ],
+          "likely_displacement": "見放される恐れを、決断を遅らせる水野への苛立ちとして表す。",
+          "impulse": "代表権を根拠に議論を終わらせ、契約手続きを進める。",
+          "inhibition": "強行すれば共同判断の原則と水野の信頼を壊すと理解している。",
+          "chosen_behavior": "給与期限を具体的に示し、水野に代替案の実行可能性を問いながら同意を迫る。",
+          "stake": {
+            "desired_outcome": "水野が担保契約へ同意し、共同決定として融資を成立させる。",
+            "minimum_acceptable_outcome": "水野が明確な代替案を期限内に提示できなければ、高瀬の判断を妨げない。",
+            "walk_away_option": "代表権を使って単独で契約する。",
+            "walk_away_cost": "共同創業者の信頼と重要事項を共同で決める関係を失う。",
+            "cannot_concede": [
+              "給与支払期限を越えて結論を先送りすること。"
+            ]
+          }
+        },
+        {
+          "character_id": "c-mizuno",
+          "surface_goal": "知財担保契約を保留させ、別の資金調達案を検討する。",
+          "private_goal": "会社を救う名目で代表作が処分可能な資産として扱われることを防ぐ。",
+          "unacknowledged_desire": "高瀬に、作品を守ることも経営責任の一部だと認めてほしい。",
+          "fear": "返済失敗によって、会社が残っても創作を続ける権利を失う。",
+          "self_image_to_protect": "短期的な危機の中でも作品の将来価値を守れる共同創業者。",
+          "relationship_need": "高瀬から、反対意見も重大な共同判断として扱われたい。",
+          "interpretations_of_others": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "高瀬は給与危機を現実的に見ているが、自分だけが責任を負うことで他者の判断を排除しようとしている。"
+            }
+          ],
+          "possible_misreadings": [
+            {
+              "target_character_id": "c-takase",
+              "interpretation": "高瀬が代表作を単なる換金資産として扱っていると誤解する可能性がある。"
+            }
+          ],
+          "unspeakable_material": [
+            "現時点で期限内に成立する代替案を持っていない。",
+            "反対を押し通して社員の給与が止まる責任を負うことを恐れている。"
+          ],
+          "likely_displacement": "代替案の不足への不安を、担保条件を受け入れようとする高瀬への道徳的非難として表す。",
+          "impulse": "作品まで失えば会社を残す意味がないと断言し、契約書を退ける。",
+          "inhibition": "単純な拒否では給与危機を解決できず、自分も社員への責任を負うと理解している。",
+          "chosen_behavior": "担保対象と権利喪失の不可逆性を具体化し、高瀬に契約保留の期限を求める。",
+          "stake": {
+            "desired_outcome": "代表作を担保に入れずに会社の資金を確保する。",
+            "minimum_acceptable_outcome": "担保対象を限定し、代替案を検討する時間を確保する。",
+            "walk_away_option": "契約への同意を拒み、制作責任者として反対を公にする。",
+            "walk_away_cost": "給与遅配と会社停止の責任の一端を負い、高瀬との共同経営を壊す。",
+            "cannot_concede": [
+              "代表作の権利を無制限に担保へ含めること。"
+            ]
+          }
+        }
+      ],
+      "asymmetries": [
+        {
+          "asymmetry_type": "authority",
+          "holder_character_id": "c-takase",
+          "description": "高瀬は代表者として水野の同意なしに契約へ署名できる。",
+          "use_or_disclosure_cost": "権限を使えば融資は進むが、共同決定の原則と水野の信頼を壊す。",
+          "available_from_beat_id": null,
+          "known_by_character_ids": [
+            "c-takase",
+            "c-mizuno"
+          ]
+        },
+        {
+          "asymmetry_type": "alternative_option",
+          "holder_character_id": "c-mizuno",
+          "description": "水野は契約保留を求められるが、期限内に成立する代替資金案をまだ持っていない。",
+          "use_or_disclosure_cost": "代替案がないと明かせば反対の交渉力を失い、隠せば時間だけを浪費する。",
+          "available_from_beat_id": "beat-partner-opposition",
+          "known_by_character_ids": [
+            "c-mizuno"
+          ]
+        }
+      ],
+      "pressures": [
+        {
+          "pressure_type": "mutual_dependency",
+          "description": "高瀬には作品価値を判断する水野の協力が必要で、水野には給与を守る資金調達を実行できる高瀬の権限が必要である。",
+          "affected_character_ids": [
+            "c-takase",
+            "c-mizuno"
+          ],
+          "dramatic_effect": "どちらも相手を排除して望む結果を完全には得られず、拒絶だけでは場面を終えられない。"
+        },
+        {
+          "pressure_type": "time",
+          "description": "給与支払期限が迫り、代替案を調べる時間が限られている。",
+          "affected_character_ids": [
+            "c-takase",
+            "c-mizuno"
+          ],
+          "dramatic_effect": "互いの原則を十分に検討する前に、保留期限と次の行動を決める必要がある。"
+        },
+        {
+          "pressure_type": "emotional",
+          "description": "二人は共同創業者として重要事項を共に決めてきたため、権限や拒否を使うこと自体が関係への評価になる。",
+          "affected_character_ids": [
+            "c-takase",
+            "c-mizuno"
+          ],
+          "dramatic_effect": "契約条件の議論が、互いを対等な共同経営者として扱うかという争点を露出させる。"
+        }
+      ],
+      "intended_change": {
+        "psychological_change": "高瀬は水野の反対が危機感不足ではなく不可逆な損失への責任感から来ると知り、水野は高瀬の焦りが作品への無関心ではなく給与期限への恐れから来ると理解し始める。",
+        "relationship_change": "意見の違いを共同判断の範囲で扱えていた関係から、相手が本当に守ろうとしているものを疑う関係へ移る。",
+        "observable_evidence": "水野は即時署名を拒み、高瀬は反対を受け入れずに代替案の期限を区切る。",
+        "remaining_tension": "高瀬が代表権を使って単独署名できることと、水野に期限内の代替案がないことは解決しない。"
+      },
+      "nonverbal_expression_options": [
+        "高瀬が署名欄を開いた契約書を水野の前へ置くが、ペンは自分の側に残す。",
+        "水野が担保対象のページだけを契約書から抜き出し、代表作の権利名を指で押さえる。"
+      ],
+      "scene_assembly_requirements": [
+        "二人が知財担保条件書を同時に確認できる具体的な作業状況を用意する。",
+        "給与期限と担保対象の記載が、抽象的な理念ではなく目の前の資料から対立を生むようにする。",
+        "高瀬が単独署名できる権限と、水野が代替案をまだ持たない弱みの両方を観察可能にする。",
+        "対立の結論を即時の和解にせず、保留期限または次の行動を決めた状態で次ビートへ渡す。"
+      ]
+    }
+  ]
+}
