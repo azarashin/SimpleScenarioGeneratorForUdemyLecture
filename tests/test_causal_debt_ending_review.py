@@ -6,6 +6,8 @@ import pytest
 
 from pipeline.causal_debt_ending_review import (
     CausalDebtEndingReviewError,
+    _assemble_review,
+    _assessment_response_schema,
     _build_deterministic_review,
     validate_causal_debt_ending_review,
 )
@@ -112,3 +114,41 @@ def test_ending_review_rejects_duplicate_or_missing_debt_outcome() -> None:
 
     with pytest.raises(CausalDebtEndingReviewError, match="duplicate"):
         _validate(review)
+
+
+def test_ending_review_schema_fixes_every_debt_as_a_required_key() -> None:
+    schema = _assessment_response_schema(_plan())
+    assessments = schema["properties"]["debt_assessments"]
+
+    assert assessments["required"] == ["debt-resolved", "debt-open"]
+    assert set(assessments["properties"]) == {
+        "debt-resolved",
+        "debt-open",
+    }
+    assert assessments["additionalProperties"] is False
+
+
+def test_ending_review_assembly_owns_structural_fields() -> None:
+    review = _assemble_review(
+        plan=_plan(),
+        queue=_queue(),
+        assessments={
+            "debt-resolved": {
+                "summary": "The consequence was collected.",
+                "narrative_effect": "The cost is now explicit.",
+            },
+            "debt-open": {
+                "summary": "The consequence remains active.",
+                "narrative_effect": "The ending retains an ongoing cost.",
+            },
+        },
+    )
+
+    _validate(review)
+    assert review["debt_outcomes"][0]["runtime_status"] == "resolved"
+    assert review["debt_outcomes"][0]["ending_classification"] == "resolved"
+    assert review["debt_outcomes"][0]["supporting_event_ids"] == [
+        "phase-1-beat-1",
+        "phase-2-beat-1",
+        "phase-3-beat-1",
+    ]

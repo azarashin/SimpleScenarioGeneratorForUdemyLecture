@@ -79,28 +79,28 @@ class FinalPolishStep(Step):
                 context.text_generation_provider,
                 ScenarioBodyMockTextGenerationProvider,
             ):
-                polished_blocks = [
-                    {"block_id": block["block_id"], "text": block["text"]}
+                polished_texts = {
+                    block["block_id"]: block["text"]
                     for block in section["narrative_blocks"]
-                ]
+                }
                 model = "deterministic-final-polish"
                 input_tokens += max(1, len(prompt) // 4)
                 output_tokens += max(
                     1,
-                    len(json.dumps(polished_blocks, ensure_ascii=False)) // 4,
+                    len(json.dumps(polished_texts, ensure_ascii=False)) // 4,
                 )
             else:
                 response = context.text_generation_provider.generate_json(
                     prompt=prompt,
                     model=context.config.text_generation.model,
                     temperature=context.config.temperature_for(self.name),
-                    response_schema=_polish_response_schema(),
+                    response_schema=_polish_response_schema(section),
                     response_name=(
                         f"final_polish_{section['chapter_no']}_"
                         f"{section['section_no']}"
                     ),
                 )
-                polished_blocks = response.data["polished_blocks"]
+                polished_texts = response.data["polished_texts"]
                 model = response.model
                 input_tokens += response.input_tokens or 0
                 output_tokens += response.output_tokens or 0
@@ -108,7 +108,7 @@ class FinalPolishStep(Step):
             polished_sections.append(
                 _apply_polished_texts(
                     section=section,
-                    polished_blocks=polished_blocks,
+                    polished_texts=polished_texts,
                 )
             )
 
@@ -219,7 +219,8 @@ def _build_polish_prompt(
     prompt = (
         "Polish only the wording of this completed scenario section. Improve "
         "readability, rhythm, character voice, and remove redundant explanation. "
-        "Return exactly one polished text for every block_id, in the same order. "
+        "Return polished_texts using the exact block_id keys required by the "
+        "response schema. "
         "Do not add, remove, merge, split, or reorder blocks. Do not change events, "
         "decisions, consequences, information disclosure, character knowledge, "
         "relationships, possessions, locations, chronology, speaker attribution, "
@@ -233,29 +234,28 @@ def _build_polish_prompt(
             "\n\nPREVIOUS ATTEMPT FAILURE\n"
             f"{retry_feedback}\n\n"
             "Correct this exact failure in the new response. Re-check the source "
-            "SECTION and copy every block_id exactly once in its original order. "
+            "SECTION and return every response-schema block_id key exactly once. "
             "Do not preserve the invalid response structure from the previous attempt."
         )
     return prompt
 
 
-def _polish_response_schema() -> dict[str, Any]:
+def _polish_response_schema(section: dict[str, Any]) -> dict[str, Any]:
+    block_ids = [
+        block["block_id"] for block in section["narrative_blocks"]
+    ]
     return {
         "type": "object",
-        "required": ["polished_blocks"],
+        "required": ["polished_texts"],
         "additionalProperties": False,
         "properties": {
-            "polished_blocks": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                    "type": "object",
-                    "required": ["block_id", "text"],
-                    "additionalProperties": False,
-                    "properties": {
-                        "block_id": {"type": "string", "minLength": 1},
-                        "text": {"type": "string", "minLength": 1},
-                    },
+            "polished_texts": {
+                "type": "object",
+                "required": block_ids,
+                "additionalProperties": False,
+                "properties": {
+                    block_id: {"type": "string", "minLength": 1}
+                    for block_id in block_ids
                 },
             }
         },
@@ -265,21 +265,19 @@ def _polish_response_schema() -> dict[str, Any]:
 def _apply_polished_texts(
     *,
     section: dict[str, Any],
-    polished_blocks: list[dict[str, Any]],
+    polished_texts: dict[str, str],
 ) -> dict[str, Any]:
-    expected_ids = [
+    expected_ids = {
         block["block_id"] for block in section["narrative_blocks"]
-    ]
-    actual_ids = [block["block_id"] for block in polished_blocks]
+    }
+    actual_ids = set(polished_texts)
     if actual_ids != expected_ids:
         raise FinalPolishResponseError(
-            "Final polish must return every block_id exactly once in original order"
+            "Final polish must return exactly the required block_id keys"
         )
     polished = deepcopy(section)
-    for block, replacement in zip(
-        polished["narrative_blocks"], polished_blocks, strict=True
-    ):
-        text = replacement["text"].strip()
+    for block in polished["narrative_blocks"]:
+        text = polished_texts[block["block_id"]].strip()
         if not text:
             raise FinalPolishResponseError(
                 f"Final polish returned empty text for {block['block_id']}"

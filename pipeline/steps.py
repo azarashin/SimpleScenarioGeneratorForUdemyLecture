@@ -1609,11 +1609,6 @@ class GenerateSectionsStep(Step):
                             model=context.config.text_generation.model,
                             temperature=context.config.temperature_for(self.name),
                         )
-                        schema_validator.validate(
-                            schema_name=self.schema_name,
-                            section="output",
-                            instance=response.data,
-                        )
                         if len(response.data["scenario_sections"]) != 1:
                             raise ValueError(
                                 "Subsection generation must return exactly one section"
@@ -1640,11 +1635,24 @@ class GenerateSectionsStep(Step):
                                 }
                             )
                         self._validate_target(generated_section, chapter, section)
-                        self._normalize_block_ids(
+                        if isinstance(
+                            generated_section.get("narrative_blocks"), list
+                        ):
+                            self._normalize_block_ids(
+                                generated_section,
+                                chapter_no=chapter["chapter_no"],
+                                section_no=section["section_no"],
+                                subsection_no=subsection_no,
+                            )
+                        self._restore_generated_structure_contract(
                             generated_section,
-                            chapter_no=chapter["chapter_no"],
-                            section_no=section["section_no"],
-                            subsection_no=subsection_no,
+                            target_section=target_section,
+                            subsection=subsection,
+                        )
+                        schema_validator.validate(
+                            schema_name=self.schema_name,
+                            section="output",
+                            instance=response.data,
                         )
                         self._validate_forward_progress(
                             generated_section,
@@ -1715,11 +1723,6 @@ class GenerateSectionsStep(Step):
                                             ),
                                         )
                                     )
-                                    schema_validator.validate(
-                                        schema_name=self.schema_name,
-                                        section="output",
-                                        instance=repair_response.data,
-                                    )
                                     if len(repair_response.data["scenario_sections"]) != 1:
                                         raise ValueError(
                                             "Subsection supplement must return exactly one section"
@@ -1752,11 +1755,27 @@ class GenerateSectionsStep(Step):
                                     self._validate_target(
                                         repaired_section, chapter, section
                                     )
-                                    self._normalize_block_ids(
+                                    if isinstance(
+                                        repaired_section.get(
+                                            "narrative_blocks"
+                                        ),
+                                        list,
+                                    ):
+                                        self._normalize_block_ids(
+                                            repaired_section,
+                                            chapter_no=chapter["chapter_no"],
+                                            section_no=section["section_no"],
+                                            subsection_no=subsection_no,
+                                        )
+                                    self._restore_generated_structure_contract(
                                         repaired_section,
-                                        chapter_no=chapter["chapter_no"],
-                                        section_no=section["section_no"],
-                                        subsection_no=subsection_no,
+                                        target_section=target_section,
+                                        subsection=subsection,
+                                    )
+                                    schema_validator.validate(
+                                        schema_name=self.schema_name,
+                                        section="output",
+                                        instance=repair_response.data,
                                     )
                                     self._validate_forward_progress(
                                         repaired_section,
@@ -2031,6 +2050,28 @@ class GenerateSectionsStep(Step):
             )
 
     @staticmethod
+    def _restore_generated_structure_contract(
+        generated: dict[str, Any],
+        *,
+        target_section: dict[str, Any],
+        subsection: dict[str, Any],
+    ) -> None:
+        """Keep plan-derived identifiers and metrics out of model responsibility."""
+        if isinstance(generated.get("state_updates"), dict):
+            generated["state_updates"]["completed_event_ids"] = [
+                event["event_id"] for event in target_section["key_events"]
+            ]
+        budget = subsection.get("structural_budget")
+        if budget:
+            generated["structure_metrics"] = {
+                "scene_count": budget["scene_count"],
+                "state_change_count": budget["state_changes_required"],
+                "major_decision_count": budget[
+                    "major_decisions_required"
+                ],
+            }
+
+    @staticmethod
     def _merge_state_updates(
         accumulated: dict[str, Any] | None,
         updates: dict[str, Any],
@@ -2153,6 +2194,11 @@ class GenerateSectionsStep(Step):
             self._restore_target_identity(section, chapter, target_section)
             self._normalize_character_state_updates(
                 section, valid_character_ids
+            )
+            self._restore_generated_structure_contract(
+                section,
+                target_section=target_section,
+                subsection=target_section["subsections"][0],
             )
             validator.validate(
                 schema_name=self.schema_name,

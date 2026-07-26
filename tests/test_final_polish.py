@@ -9,6 +9,7 @@ from pipeline.final_polish import (
     FinalPolishResponseError,
     _apply_polished_texts,
     _build_polish_prompt,
+    _polish_response_schema,
 )
 from pipeline.story_state_snapshot import (
     StoryStateSnapshotMismatch,
@@ -77,10 +78,10 @@ def test_final_polish_changes_only_block_text() -> None:
     original = _section()
     polished = _apply_polished_texts(
         section=original,
-        polished_blocks=[
-            {"block_id": "n1", "text": "軋みながら、扉が開いた。"},
-            {"block_id": "d1", "text": "……中へ入ろう。"},
-        ],
+        polished_texts={
+            "n1": "軋みながら、扉が開いた。",
+            "d1": "……中へ入ろう。",
+        },
     )
 
     expected = deepcopy(original)
@@ -91,14 +92,20 @@ def test_final_polish_changes_only_block_text() -> None:
 
 
 def test_final_polish_rejects_missing_or_reordered_blocks() -> None:
-    with pytest.raises(FinalPolishResponseError, match="every block_id"):
+    with pytest.raises(FinalPolishResponseError, match="required block_id"):
         _apply_polished_texts(
             section=_section(),
-            polished_blocks=[
-                {"block_id": "d1", "text": "中へ入ろう。"},
-                {"block_id": "n1", "text": "扉が開いた。"},
-            ],
+            polished_texts={"d1": "中へ入ろう。"},
         )
+
+
+def test_final_polish_schema_uses_fixed_block_id_keys() -> None:
+    schema = _polish_response_schema(_section())
+    polished_texts = schema["properties"]["polished_texts"]
+
+    assert polished_texts["required"] == ["n1", "d1"]
+    assert set(polished_texts["properties"]) == {"n1", "d1"}
+    assert polished_texts["additionalProperties"] is False
 
 
 def test_final_polish_prompt_revision_includes_exact_failure_reason() -> None:
@@ -116,16 +123,16 @@ def test_final_polish_prompt_revision_includes_exact_failure_reason() -> None:
             }
         ],
         retry_feedback=(
-            "Final polish must return every block_id exactly once in original order"
+            "Final polish must return exactly the required block_id keys"
         ),
     )
 
     assert "PREVIOUS ATTEMPT FAILURE" in prompt
     assert (
-        "Final polish must return every block_id exactly once in original order"
+        "Final polish must return exactly the required block_id keys"
         in prompt
     )
-    assert "copy every block_id exactly once in its original order" in prompt
+    assert "return every response-schema block_id key exactly once" in prompt
 
 
 def test_final_polish_routes_format_failure_to_prompt_revision() -> None:

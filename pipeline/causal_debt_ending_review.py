@@ -4,11 +4,6 @@ import hashlib
 import json
 from typing import Any
 
-from .beat_first_steps import (
-    _load_dereferenced_schema,
-    _strict_api_schema,
-    _strip_optional_nulls,
-)
 from .text_generation import ScenarioBodyMockTextGenerationProvider
 from .types import Step, StepContext, StepResult
 
@@ -42,6 +37,7 @@ class ReviewCausalDebtEndingsStep(Step):
     def run(self, context: StepContext) -> StepResult:
         plan = context.shared_data["story_causal_debts"]
         queue = context.shared_data["causal_debt_queue"]
+        _validate_plan_queue_coverage(plan=plan, queue=queue)
         completed_event_ids = _completed_event_ids(
             context.shared_data["scenario_sections"]
         )
@@ -54,28 +50,32 @@ class ReviewCausalDebtEndingsStep(Step):
             context.text_generation_provider,
             ScenarioBodyMockTextGenerationProvider,
         ):
-            review = _build_deterministic_review(plan=plan, queue=queue)
+            assessments = _build_deterministic_assessments(
+                plan=plan, queue=queue
+            )
             model = "deterministic-causal-debt-ending-review"
             input_tokens = max(1, len(prompt) // 4)
             output_tokens = max(
-                1, len(json.dumps(review, ensure_ascii=False)) // 4
+                1, len(json.dumps(assessments, ensure_ascii=False)) // 4
             )
         else:
-            schema = _load_dereferenced_schema(
-                "causal-debt-ending-review.schema.json"
-            )
             response = context.text_generation_provider.generate_json(
                 prompt=prompt,
                 model=context.config.text_generation.model,
                 temperature=context.config.temperature_for(self.name),
-                response_schema=_strict_api_schema(schema),
-                response_name="causal_debt_ending_review",
+                response_schema=_assessment_response_schema(plan),
+                response_name="causal_debt_ending_assessments",
             )
-            review = _strip_optional_nulls(response.data, schema)
+            assessments = response.data["debt_assessments"]
             model = response.model
             input_tokens = response.input_tokens
             output_tokens = response.output_tokens
 
+        review = _assemble_review(
+            plan=plan,
+            queue=queue,
+            assessments=assessments,
+        )
         validate_causal_debt_ending_review(
             plan=plan,
             queue=queue,
@@ -157,14 +157,68 @@ def validate_causal_debt_ending_review(
                 )
 
 
+def _validate_plan_queue_coverage(
+    *,
+    plan: dict[str, Any],
+    queue: list[dict[str, Any]],
+) -> None:
+    plan_ids = [item["causal_debt_id"] for item in plan["causal_debts"]]
+    queue_ids = [item["causal_debt_id"] for item in queue]
+    if len(queue_ids) != len(set(queue_ids)):
+        _fail("runtime queue contains duplicate causal debt IDs")
+    if set(queue_ids) != set(plan_ids):
+        _fail("plan and runtime queue must cover identical debts")
+
+
 def _build_deterministic_review(
     *,
     plan: dict[str, Any],
     queue: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    return _assemble_review(
+        plan=plan,
+        queue=queue,
+        assessments=_build_deterministic_assessments(
+            plan=plan,
+            queue=queue,
+        ),
+    )
+
+
+def _build_deterministic_assessments(
+    *,
+    plan: dict[str, Any],
+    queue: list[dict[str, Any]],
+) -> dict[str, dict[str, str]]:
     plan_by_id = {
         item["causal_debt_id"]: item for item in plan["causal_debts"]
     }
+    return {
+        runtime["causal_debt_id"]: {
+            "summary": (
+                f"{runtime['delayed_consequence']} ended with runtime status "
+                f"{runtime['runtime_status']}."
+            ),
+            "narrative_effect": plan_by_id[
+                runtime["causal_debt_id"]
+            ]["ending_intent"],
+        }
+        for runtime in queue
+    }
+
+
+def _assemble_review(
+    *,
+    plan: dict[str, Any],
+    queue: list[dict[str, Any]],
+    assessments: dict[str, dict[str, str]],
+) -> dict[str, Any]:
+    plan_by_id = {
+        item["causal_debt_id"]: item for item in plan["causal_debts"]
+    }
+    expected_ids = set(plan_by_id)
+    if set(assessments) != expected_ids:
+        _fail("semantic assessments must cover exactly the planned debt IDs")
     outcomes = []
     for runtime in queue:
         planned = plan_by_id[runtime["causal_debt_id"]]
@@ -188,10 +242,10 @@ def _build_deterministic_review(
                 "causal_debt_id": runtime["causal_debt_id"],
                 "runtime_status": runtime["runtime_status"],
                 "ending_classification": classification,
-                "summary": (
-                    f"{runtime['delayed_consequence']} ended as {classification}."
-                ),
-                "narrative_effect": planned["ending_intent"],
+                "summary": assessments[runtime["causal_debt_id"]]["summary"],
+                "narrative_effect": assessments[
+                    runtime["causal_debt_id"]
+                ]["narrative_effect"],
                 "supporting_event_ids": list(dict.fromkeys(support)),
                 "schedule_deviations": list(runtime["schedule_deviations"]),
             }
@@ -204,6 +258,36 @@ def _build_deterministic_review(
             "recorded without being treated as a pipeline failure."
         ),
         "debt_outcomes": outcomes,
+    }
+
+
+def _assessment_response_schema(plan: dict[str, Any]) -> dict[str, Any]:
+    debt_ids = [
+        item["causal_debt_id"] for item in plan["causal_debts"]
+    ]
+    assessment = {
+        "type": "object",
+        "required": ["summary", "narrative_effect"],
+        "additionalProperties": False,
+        "properties": {
+            "summary": {"type": "string", "minLength": 1},
+            "narrative_effect": {"type": "string", "minLength": 1},
+        },
+    }
+    return {
+        "type": "object",
+        "required": ["debt_assessments"],
+        "additionalProperties": False,
+        "properties": {
+            "debt_assessments": {
+                "type": "object",
+                "required": debt_ids,
+                "additionalProperties": False,
+                "properties": {
+                    debt_id: assessment for debt_id in debt_ids
+                },
+            }
+        },
     }
 
 
@@ -231,15 +315,13 @@ def _build_prompt(
         "COMPLETED EVENT IDS\n"
         f"{json.dumps(completed_event_ids, ensure_ascii=False, indent=2)}\n\n"
         "Rules:\n"
-        "- Return exactly one outcome for every causal debt ID.\n"
-        "- Preserve runtime_status and schedule_deviations exactly.\n"
-        "- Classify resolved runtime debt as resolved and cite resolved_event_id.\n"
-        "- Unpaid debt is not a failure. Use the planned open classification when "
-        "applicable, otherwise use unplanned_open.\n"
-        "- Cite only completed event IDs as supporting evidence.\n"
-        "- Record what narrative effect remains at the ending.\n"
-        "- Set passed=true when every debt is consistently classified, including "
-        "unpaid debts."
+        "- Return only summary and narrative_effect under each required debt ID key.\n"
+        "- The application owns debt coverage, runtime status, ending "
+        "classification, evidence IDs, and schedule deviations.\n"
+        "- Assess whether the consequence is clear in the completed story and "
+        "describe what narrative effect remains at the ending.\n"
+        "- Unpaid debt is not a failure; describe its remaining effect without "
+        "inventing a resolution."
     )
 
 

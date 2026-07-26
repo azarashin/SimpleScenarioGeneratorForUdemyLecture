@@ -1402,6 +1402,12 @@ class ReviewSectionsStep(Step):
         state_updates_schema = deepcopy(
             section_schema["properties"]["state_updates"]
         )
+        state_updates_schema["required"] = [
+            field
+            for field in state_updates_schema["required"]
+            if field != "completed_event_ids"
+        ]
+        state_updates_schema["properties"].pop("completed_event_ids")
         return {
             "type": "object",
             "required": [
@@ -1505,20 +1511,28 @@ class ReviewSectionsStep(Step):
         if not replacements and patch_data["state_updates"] is None:
             raise ConsistencyCheckError("Section patch does not contain any repair")
 
-        replacements_by_id = {
-            item["block_id"]: deepcopy(item["replacement_blocks"])
-            for item in replacements
-        }
+        reserved_ids = set(original_ids)
+        replacements_by_id: dict[str, list[dict[str, Any]]] = {}
+        for item in replacements:
+            target_id = item["block_id"]
+            normalized = deepcopy(item["replacement_blocks"])
+            for index, block in enumerate(normalized):
+                if index == 0:
+                    block["block_id"] = target_id
+                    continue
+                suffix = index
+                candidate = f"{target_id}-r{suffix:03d}"
+                while candidate in reserved_ids:
+                    suffix += 1
+                    candidate = f"{target_id}-r{suffix:03d}"
+                block["block_id"] = candidate
+                reserved_ids.add(candidate)
+            replacements_by_id[target_id] = normalized
         patched = deepcopy(original_section)
         patched_blocks: list[dict[str, Any]] = []
         for block in original_section["narrative_blocks"]:
             patched_blocks.extend(
                 replacements_by_id.get(block["block_id"], [deepcopy(block)])
-            )
-        final_ids = [block["block_id"] for block in patched_blocks]
-        if len(final_ids) != len(set(final_ids)):
-            raise ConsistencyCheckError(
-                "Section patch produces duplicate narrative block IDs"
             )
         patched["narrative_blocks"] = patched_blocks
         if patch_data["state_updates"] is not None:
