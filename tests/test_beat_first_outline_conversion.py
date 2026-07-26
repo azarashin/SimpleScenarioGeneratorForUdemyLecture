@@ -69,6 +69,16 @@ def test_conversion_uses_one_scene_per_section_and_one_beat_per_subsection() -> 
     assert len(first_chapter["sections"][1]["subsections"]) == 2
     assert first_trace["sections"][1]["scene_id"] == "scene-bank-offer"
     first_subsection = first_chapter["sections"][1]["subsections"][0]
+    assert first_subsection["structural_budget"] == {
+        "target_characters": 1200,
+        "beat_count": 1,
+        "scene_count": 1,
+        "dialogue_ratio": 0.55,
+        "narration_ratio": 0.45,
+        "state_changes_required": 1,
+        "major_decisions_required": 0,
+        "unresolved_elements_required": 1,
+    }
     assert {
         state["character_id"] for state in first_subsection["character_states"]
     } == {"c-takase", "c-kamiya"}

@@ -103,6 +103,20 @@
                     ]
                 }
             },
+            "structure_metrics": {
+                "type": "object",
+                "required": [
+                    "scene_count",
+                    "state_change_count",
+                    "major_decision_count"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                    "scene_count": {"type": "integer", "minimum": 1},
+                    "state_change_count": {"type": "integer", "minimum": 0},
+                    "major_decision_count": {"type": "integer", "minimum": 0}
+                }
+            },
             "state_updates": {
                 "type": "object",
                 "required": [

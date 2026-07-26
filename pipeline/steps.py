@@ -1483,6 +1483,11 @@ class GenerateSectionsStep(Step):
             for section in chapter["sections"]:
                 merged_blocks: list[dict[str, Any]] = []
                 merged_updates: dict[str, Any] | None = None
+                merged_structure_metrics = {
+                    "scene_count": 0,
+                    "state_change_count": 0,
+                    "major_decision_count": 0,
+                }
                 subsection_count = (
                     len(section.get("subsections", []))
                     if "story_chapters" in context.shared_data
@@ -1865,6 +1870,10 @@ class GenerateSectionsStep(Step):
                         merged_updates,
                         generated_section["state_updates"],
                     )
+                    metrics = generated_section.get("structure_metrics")
+                    if metrics is not None:
+                        for field in merged_structure_metrics:
+                            merged_structure_metrics[field] += metrics[field]
                     previous_state = state_after
                 if merged_updates is None:
                     raise ValueError("Section generation produced no subsection updates")
@@ -1874,6 +1883,7 @@ class GenerateSectionsStep(Step):
                         "section_no": section["section_no"],
                         "section_title": section["section_title"],
                         "narrative_blocks": merged_blocks,
+                        "structure_metrics": merged_structure_metrics,
                         "state_updates": merged_updates,
                     }
                 )

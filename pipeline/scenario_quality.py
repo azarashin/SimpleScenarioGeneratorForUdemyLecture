@@ -88,6 +88,24 @@ class ScenarioBodyQualityChecker:
                 f"non-whitespace characters, got {character_count}"
             )
 
+        self._check_structural_budget(
+            generated_section=generated_section,
+            outline_section=outline_section,
+            narration_characters=sum(
+                not character.isspace()
+                for block in generated_section["narrative_blocks"]
+                if block["type"] == "narration"
+                for character in block["text"]
+            ),
+            dialogue_characters=sum(
+                not character.isspace()
+                for block in generated_section["narrative_blocks"]
+                if block["type"] == "dialogue"
+                for character in block["text"]
+            ),
+            location=location,
+        )
+
         if require_event_mentions:
             normalized_text = unicodedata.normalize("NFKC", combined_text).casefold()
             required_event_ids = {
@@ -118,6 +136,74 @@ class ScenarioBodyQualityChecker:
                 self._fail(
                     f"{location} exposes internal event IDs in narrative text: "
                     f"{sorted(leaked_event_ids)}"
+                )
+
+    def _check_structural_budget(
+        self,
+        *,
+        generated_section: dict[str, Any],
+        outline_section: dict[str, Any],
+        narration_characters: int,
+        dialogue_characters: int,
+        location: str,
+    ) -> None:
+        subsections = outline_section.get("subsections", [])
+        budget = subsections[0].get("structural_budget") if len(subsections) == 1 else None
+        if budget is None:
+            return
+        if abs(
+            budget["dialogue_ratio"] + budget["narration_ratio"] - 1.0
+        ) > 0.001:
+            self._fail(
+                f"{location} structural budget dialogue and narration ratios "
+                "must sum to 1.0"
+            )
+        metrics = generated_section.get("structure_metrics")
+        if metrics is None:
+            self._fail(f"{location} must report structure_metrics for structural_budget")
+
+        completed_beats = len(
+            set(generated_section["state_updates"]["completed_event_ids"])
+        )
+        if completed_beats < budget["beat_count"]:
+            self._fail(
+                f"{location} beat count must be at least {budget['beat_count']}, "
+                f"got {completed_beats}"
+            )
+        for metric, budget_field in (
+            ("scene_count", "scene_count"),
+            ("state_change_count", "state_changes_required"),
+            ("major_decision_count", "major_decisions_required"),
+        ):
+            if metrics[metric] < budget[budget_field]:
+                self._fail(
+                    f"{location} {metric} must be at least {budget[budget_field]}, "
+                    f"got {metrics[metric]}"
+                )
+
+        unresolved_count = len(
+            generated_section["state_updates"]["unresolved_plot_threads"]
+        )
+        if unresolved_count < budget["unresolved_elements_required"]:
+            self._fail(
+                f"{location} unresolved element count must be at least "
+                f"{budget['unresolved_elements_required']}, got {unresolved_count}"
+            )
+
+        total_characters = narration_characters + dialogue_characters
+        if total_characters:
+            actual_dialogue_ratio = dialogue_characters / total_characters
+            actual_narration_ratio = narration_characters / total_characters
+            tolerance = 0.15
+            if abs(actual_dialogue_ratio - budget["dialogue_ratio"]) > tolerance:
+                self._fail(
+                    f"{location} dialogue ratio must be within {tolerance:.2f} of "
+                    f"{budget['dialogue_ratio']:.2f}, got {actual_dialogue_ratio:.2f}"
+                )
+            if abs(actual_narration_ratio - budget["narration_ratio"]) > tolerance:
+                self._fail(
+                    f"{location} narration ratio must be within {tolerance:.2f} of "
+                    f"{budget['narration_ratio']:.2f}, got {actual_narration_ratio:.2f}"
                 )
 
     @staticmethod

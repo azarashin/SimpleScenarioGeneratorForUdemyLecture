@@ -848,6 +848,9 @@ class ConvertToScenarioOutlineStep(Step):
             design=context.shared_data["story_design"],
             scenes=context.shared_data["story_scenes"],
             chapters=context.shared_data["story_chapters"],
+            target_characters=(
+                context.config.scenario_body_generation.target_characters
+            ),
         )
         return StepResult(
             output={

@@ -92,6 +92,10 @@ story-requirements
 - `scenario-sections.state_updates` は説明重複台帳への差分として
   `explained_concepts`、`demonstrated_claims`、`forbidden_restatements` を任意で返します。
   差分は累積状態の `explanation_ledger` へ重複なく統合されます。
+- `scenario-outline.subsections[].structural_budget` は、文字数、ビート数、シーン数、
+  会話／叙述比率、状態変化数、主要判断数、未解決要素数の生成予算を保持します。
+  `scenario-sections[].structure_metrics` は、本文で実現したシーン・状態変化・主要判断の
+  件数を報告し、生成後Validatorが計画値および本文から算出した値と照合します。
 - `story-plot` はビート間の因果、プロットスレッド、クライマックス、要件充足状況を保持します。
 - `story-design` は監査済みプロットを基に、テーマ、人物アーク、伏線、情報開示、連続性、シーン編成条件を確定します。章・シーンそのものは後続工程で生成します。
 

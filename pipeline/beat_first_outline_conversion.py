@@ -15,6 +15,7 @@ def convert_beat_first_outline(
     design: dict[str, Any],
     scenes: dict[str, Any],
     chapters: dict[str, Any],
+    target_characters: int = 1200,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Convert reviewed beat-first artifacts to the legacy prose outline shape."""
     beat_by_id = {item["beat_id"]: item for item in beats["beats"]}
@@ -224,6 +225,23 @@ def convert_beat_first_outline(
                                 beat["state_after"]
                                 if is_final_realization
                                 else scene["state_after"]
+                            ),
+                        },
+                        "structural_budget": {
+                            "target_characters": target_characters,
+                            "beat_count": 1,
+                            "scene_count": 1,
+                            "dialogue_ratio": 0.55,
+                            "narration_ratio": 0.45,
+                            "state_changes_required": 1,
+                            "major_decisions_required": int(
+                                any(
+                                    function in {"choice", "decision"}
+                                    for function in realization["scene_functions"]
+                                )
+                            ),
+                            "unresolved_elements_required": len(
+                                thread_open.get(beat_id, [])
                             ),
                         },
                         "must_not_repeat": [

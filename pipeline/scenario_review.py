@@ -1678,6 +1678,10 @@ class ReviewSectionsStep(Step):
         restored["chapter_no"] = original_section["chapter_no"]
         restored["section_no"] = original_section["section_no"]
         restored["section_title"] = original_section["section_title"]
+        if "structure_metrics" in original_section:
+            restored["structure_metrics"] = deepcopy(
+                original_section["structure_metrics"]
+            )
         restored["state_updates"]["completed_event_ids"] = [
             event["event_id"] for event in outline_section["key_events"]
         ]
