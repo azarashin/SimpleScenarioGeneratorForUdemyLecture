@@ -73,6 +73,8 @@ def test_section_prompt_contains_all_generation_inputs(make_context) -> None:
     assert "never recreate its opening" in prompt.text
     assert "must_not_repeat" in prompt.text
     assert "planned_state_updates is a binding prose contract" in prompt.text
+    assert "explanation_ledger as a strict anti-repetition contract" in prompt.text
+    assert "forbidden_restatements" in prompt.text
     assert "plan_progress records already executed" in prompt.text
     assert "Aim for approximately 1200 non-whitespace characters" in prompt.text
     assert "Accepted length is 850 to 1600 non-whitespace characters" in prompt.text

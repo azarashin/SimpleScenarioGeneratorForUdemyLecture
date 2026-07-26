@@ -89,6 +89,9 @@ story-requirements
 - 各ビートの `character_states` は、その局面に参加する全人物について目的、
   恐れ、信念、盲点、既知情報、誤認、支持選択、個人的代償、合理的根拠を
   保持します。`participating_character_ids`との完全一致を意味検証します。
+- `scenario-sections.state_updates` は説明重複台帳への差分として
+  `explained_concepts`、`demonstrated_claims`、`forbidden_restatements` を任意で返します。
+  差分は累積状態の `explanation_ledger` へ重複なく統合されます。
 - `story-plot` はビート間の因果、プロットスレッド、クライマックス、要件充足状況を保持します。
 - `story-design` は監査済みプロットを基に、テーマ、人物アーク、伏線、情報開示、連続性、シーン編成条件を確定します。章・シーンそのものは後続工程で生成します。
 

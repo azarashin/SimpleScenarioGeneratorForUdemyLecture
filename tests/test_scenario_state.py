@@ -12,6 +12,7 @@ from pipeline.scenario_state import (
     validate_scenario_state,
 )
 from pipeline.steps import build_minimal_steps
+from pipeline.steps import GenerateSectionsStep
 
 
 def _section() -> dict[str, object]:
@@ -39,6 +40,9 @@ def _section() -> dict[str, object]:
                 {"character_id": "c001", "items": ["key", "archive map"]}
             ],
             "known_information": ["the sealed archive reacts to the key"],
+            "explained_concepts": ["the key activates the archive seal"],
+            "demonstrated_claims": ["access requires both the key and the map"],
+            "forbidden_restatements": ["the key alone is not enough"],
             "relationship_changes": ["c001 now relies on c002"],
             "introduced_entities": [
                 {
@@ -88,6 +92,11 @@ def test_scenario_state_merges_durable_updates_into_compact_state() -> None:
         "the archive is locked",
         "the sealed archive reacts to the key",
     ]
+    assert state["explanation_ledger"] == {
+        "explained_concepts": ["the key activates the archive seal"],
+        "demonstrated_claims": ["access requires both the key and the map"],
+        "forbidden_restatements": ["the key alone is not enough"],
+    }
     assert state["relationship_changes"] == [
         "c001 now trusts c002",
         "c001 now relies on c002",
@@ -214,3 +223,54 @@ def test_section_checkpoint_state_is_restored_and_passed_to_next_prompt(
         provider.requests[1].prompt
     )
     assert state["recent_context"] in provider.requests[1].prompt
+    assert "explanation_ledger" in provider.requests[1].prompt
+
+
+def test_forward_progress_rejects_repeated_explanation() -> None:
+    previous_state = create_initial_scenario_state({"c001"})
+    previous_state["explanation_ledger"]["explained_concepts"] = [
+        "profit and cash are different"
+    ]
+    section = _section()
+    section["state_updates"]["explained_concepts"] = [
+        "profit and cash are different"
+    ]
+
+    with pytest.raises(ValueError, match="already explained"):
+        GenerateSectionsStep._validate_forward_progress(
+            section,
+            previous_state=previous_state,
+            target_section={
+                "key_events": [
+                    {
+                        "event_id": "phase-1-beat-1",
+                        "description": "A new decision is made.",
+                    }
+                ]
+            },
+        )
+
+
+def test_forward_progress_rejects_forbidden_restatement_in_prose() -> None:
+    previous_state = create_initial_scenario_state({"c001"})
+    previous_state["explanation_ledger"]["forbidden_restatements"] = [
+        "short-term success guarantees nothing"
+    ]
+    section = _section()
+    section["narrative_blocks"][0]["text"] = (
+        "They repeat that short-term success guarantees nothing."
+    )
+
+    with pytest.raises(ValueError, match="forbidden prior conclusions"):
+        GenerateSectionsStep._validate_forward_progress(
+            section,
+            previous_state=previous_state,
+            target_section={
+                "key_events": [
+                    {
+                        "event_id": "phase-1-beat-1",
+                        "description": "A new decision is made.",
+                    }
+                ]
+            },
+        )

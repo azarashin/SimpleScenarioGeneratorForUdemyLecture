@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 
-STATE_VERSION = 5
+STATE_VERSION = 6
 
 
 def create_initial_scenario_state(character_ids: set[str]) -> dict[str, Any]:
@@ -18,6 +18,11 @@ def create_initial_scenario_state(character_ids: set[str]) -> dict[str, Any]:
         },
         "possessions": {character_id: [] for character_id in sorted(character_ids)},
         "known_information": [],
+        "explanation_ledger": {
+            "explained_concepts": [],
+            "demonstrated_claims": [],
+            "forbidden_restatements": [],
+        },
         "relationship_changes": [],
         "introduced_entities": [],
         "occurred_events": [],
@@ -74,6 +79,13 @@ def advance_scenario_state(
     state["known_information"] = _merge_strings(
         state["known_information"], updates["known_information"]
     )
+    ledger = state["explanation_ledger"]
+    for field in (
+        "explained_concepts",
+        "demonstrated_claims",
+        "forbidden_restatements",
+    ):
+        ledger[field] = _merge_strings(ledger[field], updates.get(field, []))
     state["relationship_changes"] = _merge_strings(
         state["relationship_changes"], updates["relationship_changes"]
     )
@@ -158,6 +170,7 @@ def validate_scenario_state(
         "character_locations",
         "possessions",
         "known_information",
+        "explanation_ledger",
         "relationship_changes",
         "introduced_entities",
         "occurred_events",
@@ -189,6 +202,16 @@ def validate_scenario_state(
     ):
         if not isinstance(state[field], list):
             raise ValueError(f"Scenario {field} must be an array")
+    ledger = state["explanation_ledger"]
+    ledger_fields = {
+        "explained_concepts",
+        "demonstrated_claims",
+        "forbidden_restatements",
+    }
+    if not isinstance(ledger, dict) or set(ledger) != ledger_fields:
+        raise ValueError("Scenario explanation_ledger has missing or unknown fields")
+    if any(not isinstance(ledger[field], list) for field in ledger_fields):
+        raise ValueError("Scenario explanation_ledger fields must be arrays")
     if state["current_section"] is not None and not isinstance(
         state["current_section"], dict
     ):

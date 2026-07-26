@@ -266,6 +266,9 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
                         "known_information": list(
                             planned_updates["known_information"]
                         ),
+                        "explained_concepts": [],
+                        "demonstrated_claims": [],
+                        "forbidden_restatements": [],
                         "relationship_changes": list(
                             planned_updates["relationship_changes"]
                         ),
@@ -450,6 +453,18 @@ def _scenario_section_response_schema() -> dict[str, Any]:
                 "items": possession_schema,
             },
             "known_information": {
+                "type": "array",
+                "items": non_empty_string,
+            },
+            "explained_concepts": {
+                "type": "array",
+                "items": non_empty_string,
+            },
+            "demonstrated_claims": {
+                "type": "array",
+                "items": non_empty_string,
+            },
+            "forbidden_restatements": {
                 "type": "array",
                 "items": non_empty_string,
             },

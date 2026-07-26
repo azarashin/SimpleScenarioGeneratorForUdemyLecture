@@ -1108,7 +1108,10 @@ class ReviewSectionsStep(Step):
                 "unique block IDs. Preserve all durable state_updates facts unless the repair explicitly makes "
                 "one invalid. Continue from PREVIOUS REVIEWED SECTION without resetting its outcome. Only "
                 "report this section's SECTION OUTLINE event IDs in completed_event_ids; never copy completed "
-                "event IDs from PREVIOUS REVIEWED SECTION. "
+                "event IDs from PREVIOUS REVIEWED SECTION. Preserve explained_concepts, "
+                "demonstrated_claims, and forbidden_restatements as an anti-repetition "
+                "ledger. Do not re-explain or restate an item recorded by the previous "
+                "reviewed section. "
                 "character IDs in the profiles may speak; render incidental NPC speech as "
                 "narration unless that NPC has a profile. Do not merely describe the repair."
             )

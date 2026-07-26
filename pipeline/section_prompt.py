@@ -93,7 +93,8 @@ class ScenarioSectionPromptBuilder:
             "Continue from PREVIOUS SECTION STATE OR SUMMARY without contradicting "
             "character_locations, possessions, known_information, relationship_changes, "
             "introduced_entities, occurred_events, unresolved_plot_threads, or "
-            "recent_context. This compact cumulative state is authoritative context.\n"
+            "explanation_ledger, or recent_context. This compact cumulative state is "
+            "authoritative context.\n"
             "- Populate state_updates with every durable fact introduced or changed by "
             "this section. Use character_locations and possessions only for characters "
             "changed here; known_information for durable discoveries; "
@@ -102,7 +103,17 @@ class ScenarioSectionPromptBuilder:
             "unresolved_plot_threads for newly opened questions; resolved_plot_threads "
             "for existing thread strings resolved here; and continuity_summary for a "
             "concise account of the resulting situation needed by the next section. Use "
-            "empty arrays or objects when there are no updates.",
+            "empty arrays or objects when there are no updates.\n"
+            "- Treat PREVIOUS SECTION STATE OR SUMMARY.explanation_ledger as a strict "
+            "anti-repetition contract. Do not explain an explained_concepts item again. "
+            "Do not restage a demonstrated_claims item as the same lesson. Never state "
+            "a forbidden_restatements item in narration or dialogue. A previously "
+            "explained concept may reappear only through new consequences or choices.\n"
+            "- In state_updates, report concepts explicitly explained for the first "
+            "time in explained_concepts, claims newly shown through action in "
+            "demonstrated_claims, and conclusions that future sections must not state "
+            "again in forbidden_restatements. Use concise canonical wording and empty "
+            "arrays when none are added.",
         )
         template_text += (
             "\n- Obey every SCENARIO IDEA.story_rules item whose applies_to includes "

@@ -2021,6 +2021,9 @@ class GenerateSectionsStep(Step):
                 "character_locations": [],
                 "possessions": [],
                 "known_information": [],
+                "explained_concepts": [],
+                "demonstrated_claims": [],
+                "forbidden_restatements": [],
                 "relationship_changes": [],
                 "introduced_entities": [],
                 "unresolved_plot_threads": [],
@@ -2042,13 +2045,16 @@ class GenerateSectionsStep(Step):
 
         for field in (
             "known_information",
+            "explained_concepts",
+            "demonstrated_claims",
+            "forbidden_restatements",
             "relationship_changes",
             "unresolved_plot_threads",
             "resolved_plot_threads",
             "completed_event_ids",
         ):
             accumulated[field] = list(
-                dict.fromkeys([*accumulated[field], *updates[field]])
+                dict.fromkeys([*accumulated[field], *updates.get(field, [])])
             )
         accumulated["continuity_summary"] = updates["continuity_summary"]
         return accumulated
@@ -2204,6 +2210,54 @@ class GenerateSectionsStep(Step):
                 f"{sorted(leaked_event_ids)}"
             )
 
+        ledger = previous_state.get("explanation_ledger", {})
+        explained_before = {
+            cls._normalize_ledger_text(item)
+            for item in ledger.get("explained_concepts", [])
+        }
+        demonstrated_before = {
+            cls._normalize_ledger_text(item)
+            for item in ledger.get("demonstrated_claims", [])
+        }
+        forbidden_before = {
+            cls._normalize_ledger_text(item)
+            for item in ledger.get("forbidden_restatements", [])
+        }
+        updates = generated_section["state_updates"]
+        repeated_explanations = {
+            item
+            for item in updates.get("explained_concepts", [])
+            if cls._normalize_ledger_text(item)
+            in explained_before | demonstrated_before | forbidden_before
+        }
+        if repeated_explanations:
+            raise ValueError(
+                "Subsection repeats concepts already explained or closed: "
+                f"{sorted(repeated_explanations)}"
+            )
+        repeated_demonstrations = {
+            item
+            for item in updates.get("demonstrated_claims", [])
+            if cls._normalize_ledger_text(item)
+            in demonstrated_before | forbidden_before
+        }
+        if repeated_demonstrations:
+            raise ValueError(
+                "Subsection repeats claims already demonstrated or closed: "
+                f"{sorted(repeated_demonstrations)}"
+            )
+        restated_forbidden = {
+            item
+            for item in ledger.get("forbidden_restatements", [])
+            if cls._normalize_ledger_text(item)
+            and cls._normalize_ledger_text(item) in normalized_body
+        }
+        if restated_forbidden:
+            raise ValueError(
+                "Subsection restates forbidden prior conclusions: "
+                f"{sorted(restated_forbidden)}"
+            )
+
         previous_summary = previous_state.get("recent_context")
         current_summary = generated_section["state_updates"]["continuity_summary"]
         if previous_summary and cls._text_similarity(
@@ -2213,6 +2267,10 @@ class GenerateSectionsStep(Step):
                 "Continuity summary is too similar to the previous scene; the "
                 "subsection must create a new state instead of replaying it"
             )
+
+    @staticmethod
+    def _normalize_ledger_text(value: str) -> str:
+        return re.sub(r"\s+", "", value).casefold()
 
     @staticmethod
     def _text_similarity(left: str, right: str) -> float:
