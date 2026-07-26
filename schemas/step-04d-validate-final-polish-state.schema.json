@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/step-04d-validate-final-polish-state.schema.json",
+  "type": "object",
+  "required": ["input", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "input": {
+      "type": "object",
+      "required": [
+        "story_state_snapshot",
+        "story_causal_debts",
+        "scenario_sections",
+        "causal_debt_queue"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "story_state_snapshot": {"$ref": "story-state-snapshot.schema.json"},
+        "story_causal_debts": {"$ref": "story-causal-debts.schema.json"},
+        "scenario_sections": {"$ref": "scenario-sections.schema.json"},
+        "causal_debt_queue": {"$ref": "causal-debt-runtime.schema.json"}
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["final_polish_state_validation"],
+      "additionalProperties": false,
+      "properties": {
+        "final_polish_state_validation": {
+          "$ref": "final-polish-state-validation.schema.json"
+        }
+      }
+    }
+  }
+}

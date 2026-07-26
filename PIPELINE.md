@@ -77,6 +77,18 @@ Step 04直後の本文レビューも実行します。一シーンを一節、
 スナップショットも検出します。将来の最終推敲後は同じ入力から再構築した状態と比較し、
 イベント、判断、情報開示、状態差分、因果債務、話者、ブロック構造の変更を失敗にできます。
 
+因果債務終了レビューの後に、独立した
+`step-04c-final-polish` を実行します。この工程がモデルへ渡す変更対象は
+各ブロックの本文だけです。ブロックの追加、削除、統合、分割、並べ替え、
+話者変更は許可せず、読みやすさ、リズム、人物の話し方、説明重複だけを調整します。
+推敲済み本文は `scenario-sections.final.json` に保存します。
+
+直後の `step-04d-validate-final-polish-state` は、推敲済み本文から意味状態を
+再構築して `story-state-snapshot.json` と比較します。イベント、判断、情報開示、
+状態差分、因果債務キュー、構造メトリクス、話者・ブロック構造のいずれかが
+変化していればパイプラインを停止します。本文テキストだけの変更は許可し、
+成功結果を `final-polish-state-validation.json` に保存します。
+
 未払い債務は失敗ではありません。計画どおりの `intentionally_open`、
 `expired_unrealized`、`superseded`、または計画外の `unplanned_open` として記録できます。
 全債務IDの網羅、最終キューとの実行状態一致、完了済み根拠イベントだけの参照、
@@ -97,6 +109,8 @@ output/<run-id>/artifacts/story-causal-gaps.json
 output/<run-id>/artifacts/story-causal-debts.json
 output/<run-id>/artifacts/story-state-snapshot.json
 output/<run-id>/artifacts/causal-debt-ending-review.json
+output/<run-id>/artifacts/scenario-sections.final.json
+output/<run-id>/artifacts/final-polish-state-validation.json
 output/<run-id>/artifacts/story-beats.draft.json
 output/<run-id>/artifacts/story-beat-review.json
 output/<run-id>/artifacts/story-beats.reviewed.json

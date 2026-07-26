@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/final-polish-state-validation.schema.json",
+  "type": "object",
+  "required": [
+    "passed",
+    "snapshot_version",
+    "semantic_fingerprint",
+    "validated_section_count",
+    "validated_event_count",
+    "validated_state_change_count",
+    "validated_causal_debt_count"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "passed": {"const": true},
+    "snapshot_version": {"const": 1},
+    "semantic_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "validated_section_count": {"type": "integer", "minimum": 1},
+    "validated_event_count": {"type": "integer", "minimum": 0},
+    "validated_state_change_count": {"type": "integer", "minimum": 0},
+    "validated_causal_debt_count": {"type": "integer", "minimum": 0}
+  }
+}

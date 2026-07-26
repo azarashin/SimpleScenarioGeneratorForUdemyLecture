@@ -83,6 +83,23 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
     )
     assert state_snapshot["snapshot_version"] == 1
     assert len(state_snapshot["semantic_fingerprint"]) == 64
+    final_sections_path = artifacts_dir / "scenario-sections.final.json"
+    assert final_sections_path.is_file()
+    assert json.loads(final_sections_path.read_text(encoding="utf-8")) == output[
+        "scenario_sections"
+    ]
+    polish_validation_path = (
+        artifacts_dir / "final-polish-state-validation.json"
+    )
+    assert polish_validation_path.is_file()
+    polish_validation = json.loads(
+        polish_validation_path.read_text(encoding="utf-8")
+    )
+    assert polish_validation["passed"] is True
+    assert (
+        polish_validation["semantic_fingerprint"]
+        == state_snapshot["semantic_fingerprint"]
+    )
     assert not (artifacts_dir / "step-02-generate-outline.json").exists()
     assert len(output["scenario_sections"]) == 9
     assert len(output["rendered_html_pages"]["section_pages"]) == 9
@@ -167,6 +184,15 @@ def test_beat_first_pipeline_inserts_section_review_after_generation() -> None:
     assert "step-02-review-outline" not in names
     assert names.index("step-04-review-sections") == names.index(
         "step-04-generate-sections"
+    ) + 1
+    assert names.index("step-04a-snapshot-story-state") == names.index(
+        "step-04-review-sections"
+    ) + 1
+    assert names.index("step-04c-final-polish") == names.index(
+        "step-04b-review-causal-debt-endings"
+    ) + 1
+    assert names.index("step-04d-validate-final-polish-state") == names.index(
+        "step-04c-final-polish"
     ) + 1
 
 

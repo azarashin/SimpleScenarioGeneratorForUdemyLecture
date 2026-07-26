@@ -2694,6 +2694,7 @@ def build_minimal_steps(
             )
             steps.insert(sections_index + 1, ReviewSectionsStep())
         from .causal_debt_ending_review import ReviewCausalDebtEndingsStep
+        from .final_polish import FinalPolishStep, ValidateFinalPolishStateStep
         from .story_state_snapshot import SnapshotStoryStateStep
 
         content_anchor_name = (
@@ -2708,6 +2709,8 @@ def build_minimal_steps(
         )
         steps.insert(content_anchor_index + 1, SnapshotStoryStateStep())
         steps.insert(content_anchor_index + 2, ReviewCausalDebtEndingsStep())
+        steps.insert(content_anchor_index + 3, FinalPolishStep())
+        steps.insert(content_anchor_index + 4, ValidateFinalPolishStateStep())
         if include_planning_input_generation:
             steps.insert(0, GeneratePlanningInputStep())
         return steps
