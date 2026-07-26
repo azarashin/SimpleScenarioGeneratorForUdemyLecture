@@ -68,6 +68,22 @@ def collect_story_scene_validation_issues(
             elif beat_id in order:
                 positions.append(order[beat_id])
                 required_functions = set(beat_by_id[beat_id]["scene_functions"])
+                active_character_ids = {
+                    state["character_id"]
+                    for state in beat_by_id[beat_id]["character_states"]
+                } & set(scene["participating_character_ids"])
+                if not active_character_ids:
+                    issues.append(
+                        StorySceneValidationIssue(
+                            "beat_realization_without_active_character",
+                            f"scenes[{scene_index}].beat_realizations[{ref_index}]",
+                            (
+                                "scene must include at least one character whose "
+                                "moment state belongs to the realized beat"
+                            ),
+                            beat_id,
+                        )
+                    )
                 for function_index, scene_function in enumerate(
                     realization["scene_functions"]
                 ):

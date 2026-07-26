@@ -190,6 +190,12 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
             "- Declare the ordered scene_functions needed to make the beat observable: "
             "signal, recognition, conflict, choice, execution, and/or immediate_result. "
             "Use only functions the beat genuinely needs.\n"
+            "- Give every participating character exactly one character_states entry "
+            "for this beat. Define goal, fear, current belief, blind spot, known "
+            "information, possible misunderstanding, preferred choice, personal cost, "
+            "and the rational basis for that preference.\n"
+            "- Do not designate one character as always correct and another as merely "
+            "wrong. Every preference needs partial rationality and a meaningful flaw.\n"
             "- Do not add beats to satisfy a target count.\n"
             "- Remove repeated warnings, explanations, decisions, and conclusions.\n"
             "- Do not assign chapter, section, or scene numbers.\n"
@@ -282,6 +288,9 @@ class InterpolateStoryBeatsStep(_BeatFirstGenerationStep):
             "source_gap_ids.\n"
             "- Declare the minimal scene_functions required to show each supporting "
             "state change rather than explain it.\n"
+            "- Add one character_states entry for every participating character. Base "
+            "their knowledge and misunderstanding on what is available at this point, "
+            "not on later outcomes.\n"
             "- Every gap_id must be covered by at least one supporting beat. Do not "
             "reference sufficient assessments or invent gap IDs.\n"
             "- Do not turn proposals into one beat each when one state-changing beat "
@@ -465,7 +474,9 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
             "references an existing major beat, and each supporting beat provides a "
             "necessary causal bridge rather than a restatement or extra description. "
             "Preserve the major-beat spine exactly, retain source_gap_ids provenance, "
-            "and leave every declared gap covered by at least one supporting beat."
+            "and leave every declared gap covered by at least one supporting beat. "
+            "Check that every participant has one distinct, locally rational "
+            "character_states entry and that no character knows later information."
         )
 
     def _validate_review(

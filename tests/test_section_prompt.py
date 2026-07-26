@@ -66,6 +66,7 @@ def test_section_prompt_contains_all_generation_inputs(make_context) -> None:
     assert "dialogue requires a speaker_id" in prompt.text
     assert "6 to 14 dialogue blocks" in prompt.text
     assert "TARGET SUBSECTION" in prompt.text
+    assert "character_states" in prompt.text
     assert "Populate state_updates with every durable fact" in prompt.text
     assert "compact cumulative state is authoritative" in prompt.text
     assert "Start after recent_context" in prompt.text

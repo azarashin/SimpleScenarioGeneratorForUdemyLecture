@@ -181,6 +181,12 @@ def convert_beat_first_outline(
                             if is_final_realization
                             else scene["state_after"]
                         ),
+                        "character_states": [
+                            state
+                            for state in beat["character_states"]
+                            if state["character_id"]
+                            in scene["participating_character_ids"]
+                        ],
                         "planned_state_updates": {
                             "character_locations": [],
                             "possessions": [],

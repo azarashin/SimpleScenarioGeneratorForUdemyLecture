@@ -127,6 +127,38 @@ def test_story_requires_at_least_one_major_beat(
     assert "missing_major_beat" in _codes(artifacts)
 
 
+def test_every_participant_requires_character_moment_state(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    artifacts["beats"]["beats"][0]["character_states"].pop()
+
+    assert "missing_character_moment_state" in _codes(artifacts)
+
+
+def test_character_moment_state_rejects_non_participant(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    state = copy.deepcopy(
+        artifacts["beats"]["beats"][0]["character_states"][0]
+    )
+    state["character_id"] = "c-kamiya"
+    artifacts["beats"]["beats"][0]["character_states"].append(state)
+
+    assert "unexpected_character_moment_state" in _codes(artifacts)
+
+
+def test_character_moment_state_rejects_duplicate_character(
+    artifacts: dict[str, dict[str, Any]],
+) -> None:
+    artifacts["beats"]["beats"][0]["character_states"].append(
+        copy.deepcopy(
+            artifacts["beats"]["beats"][0]["character_states"][0]
+        )
+    )
+
+    assert "duplicate_character_moment_state" in _codes(artifacts)
+
+
 def test_causal_self_reference_is_reported(
     artifacts: dict[str, dict[str, Any]],
 ) -> None:

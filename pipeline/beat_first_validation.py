@@ -94,6 +94,39 @@ def collect_story_beat_hierarchy_issues(
         beat_id = beat["beat_id"]
         parent_id = beat["parent_major_beat_id"]
         path = f"beats[{index}].parent_major_beat_id"
+        participating_ids = beat["participating_character_ids"]
+        state_ids = [
+            state["character_id"] for state in beat["character_states"]
+        ]
+        if len(state_ids) != len(set(state_ids)):
+            add(
+                "duplicate_character_moment_state",
+                f"beats[{index}].character_states",
+                "character_states must contain each character at most once",
+                beat_id,
+            )
+        missing_state_ids = set(participating_ids) - set(state_ids)
+        unknown_state_ids = set(state_ids) - set(participating_ids)
+        if missing_state_ids:
+            add(
+                "missing_character_moment_state",
+                f"beats[{index}].character_states",
+                (
+                    "every participating character requires a moment state: "
+                    f"{sorted(missing_state_ids)}"
+                ),
+                beat_id,
+            )
+        if unknown_state_ids:
+            add(
+                "unexpected_character_moment_state",
+                f"beats[{index}].character_states",
+                (
+                    "character_states contains non-participants: "
+                    f"{sorted(unknown_state_ids)}"
+                ),
+                beat_id,
+            )
         if beat["beat_level"] == "major":
             if parent_id is not None:
                 add(

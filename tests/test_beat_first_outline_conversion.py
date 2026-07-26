@@ -68,6 +68,10 @@ def test_conversion_uses_one_scene_per_section_and_one_beat_per_subsection() -> 
     assert first_chapter["sections"][1]["section_title"] == "安全な融資の消失"
     assert len(first_chapter["sections"][1]["subsections"]) == 2
     assert first_trace["sections"][1]["scene_id"] == "scene-bank-offer"
+    first_subsection = first_chapter["sections"][1]["subsections"][0]
+    assert {
+        state["character_id"] for state in first_subsection["character_states"]
+    } == {"c-takase", "c-kamiya"}
     assert first_trace["sections"][1]["beat_event_mappings"] == [
         {
             "beat_id": "beat-unsecured-loan-refused",
