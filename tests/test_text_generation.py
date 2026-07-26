@@ -421,6 +421,9 @@ def test_openai_provider_uses_responses_api_and_parses_json() -> None:
         "character_locations",
         "possessions",
         "known_information",
+        "explained_concepts",
+        "demonstrated_claims",
+        "forbidden_restatements",
         "relationship_changes",
         "introduced_entities",
         "unresolved_plot_threads",
@@ -429,6 +432,9 @@ def test_openai_provider_uses_responses_api_and_parses_json() -> None:
         "completed_event_ids",
         "continuity_summary",
     }
+    assert set(section_schema["properties"]["state_updates"]["required"]) == set(
+        section_schema["properties"]["state_updates"]["properties"]
+    )
 
 
 def test_openai_provider_accepts_step_specific_response_schema() -> None:
