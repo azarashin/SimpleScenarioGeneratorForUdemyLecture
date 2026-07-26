@@ -297,6 +297,18 @@ Step 02 Reviewは巨大なアウトラインを一括再出力せず、全体台
 主要判断数を報告し、完了イベント、状態差分、未解決要素、本文ブロックから算出した比率と
 合わせて検証されます。会話／叙述比率には文字数比で ±0.15 の許容幅を設けています。
 
+本文検証は責務別Validatorへ分割されています。
+
+- `StateContinuityValidator`: 登場人物の現在地、参加範囲、発話可能状態
+- `ProseQualityValidator`: 文字数、会話ブロック数、会話と叙述の存在
+- `StructuralBudgetValidator`: ビート、シーン、状態変化、判断、未解決要素、文章比率
+- `EventRealizationValidator`: 計画イベントの完了、予定外イベント、内部IDの本文混入
+
+`ScenarioBodyQualityChecker` は互換性のある統合窓口としてこれらを順番に実行します。
+因果ギャップとビート階層は `beat_first_validation`、計画状態差分の実現は
+`beat_first_state_validation` が独立して担当します。生成直後、補修後、チェックポイント復元時、
+レビュー後のすべてで同じ責務別Validator群を使用します。
+
 設定値の詳しい考え方は `SCENARIO_GENERATION_KNOWHOW.md` を参照してください。
 
 OpenAIプロバイダーはJSON Schemaに従った出力を要求します。返却内容は単一のJSONオブジェクトである必要があります。
