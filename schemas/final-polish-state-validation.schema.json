@@ -9,7 +9,8 @@
     "validated_section_count",
     "validated_event_count",
     "validated_state_change_count",
-    "validated_causal_debt_count"
+    "validated_causal_debt_count",
+    "interaction_warnings"
   ],
   "additionalProperties": false,
   "properties": {
@@ -19,6 +20,26 @@
     "validated_section_count": {"type": "integer", "minimum": 1},
     "validated_event_count": {"type": "integer", "minimum": 0},
     "validated_state_change_count": {"type": "integer", "minimum": 0},
-    "validated_causal_debt_count": {"type": "integer", "minimum": 0}
+    "validated_causal_debt_count": {"type": "integer", "minimum": 0},
+    "interaction_warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "chapter_no", "section_no", "entity_id", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "chapter_no": {"$ref": "common.schema.json#/$defs/positiveInteger"},
+          "section_no": {"$ref": "common.schema.json#/$defs/positiveInteger"},
+          "entity_id": {
+            "oneOf": [
+              {"type": "null"},
+              {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+            ]
+          },
+          "message": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }
+    }
   }
 }

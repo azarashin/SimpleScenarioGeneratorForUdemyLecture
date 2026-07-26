@@ -9,6 +9,7 @@
       "type": "object",
       "required": [
         "story_state_snapshot",
+        "scenario_outline",
         "story_causal_debts",
         "scenario_sections",
         "causal_debt_queue"
@@ -16,6 +17,7 @@
       "additionalProperties": false,
       "properties": {
         "story_state_snapshot": {"$ref": "story-state-snapshot.schema.json"},
+        "scenario_outline": {"$ref": "scenario-outline.schema.json"},
         "story_causal_debts": {"$ref": "story-causal-debts.schema.json"},
         "scenario_sections": {"$ref": "scenario-sections.schema.json"},
         "causal_debt_queue": {"$ref": "causal-debt-runtime.schema.json"}

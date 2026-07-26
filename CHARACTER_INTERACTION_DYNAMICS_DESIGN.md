@@ -181,3 +181,16 @@ JSON Schemaだけでは配列間のID一致や物語上の時系列を検証で�
   Step 04レビューのwarning対象とし、それだけを理由に`passed=false`にしない。
 - Step 04の生成・補修・レビューのいずれも、dialogue block数や固定された応酬順序を
   品質条件として使用しない。
+
+## 実装済みの最終推敲保護
+
+- `step-04c-final-polish`は`scenario_outline`を入力とし、対象セクションの
+  `psychological_focus`を推敲プロンプトへ渡す。
+- 推敲は表現経路、会話導入、自己像、誤読、未開示内容、期待変化を維持し、
+  サブテキストを説明へ置き換えない。
+- 推敲直後に本文人物間力学Validatorを実行し、Hard errorは
+  `FinalPolishResponseError`としてprompt revisionへ戻す。
+- `step-04d-validate-final-polish-state`でも全セクションを再検証するため、
+  キャッシュから復元された最終本文も検証を迂回できない。
+- 非停止警告は`final-polish-state-validation.json`の
+  `interaction_warnings`へ記録する。

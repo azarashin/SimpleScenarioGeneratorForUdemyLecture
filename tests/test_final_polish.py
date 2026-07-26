@@ -7,6 +7,7 @@ import pytest
 from pipeline.final_polish import (
     FinalPolishStep,
     FinalPolishResponseError,
+    ValidateFinalPolishStateStep,
     _apply_polished_texts,
     _build_polish_prompt,
     _polish_response_schema,
@@ -16,6 +17,7 @@ from pipeline.story_state_snapshot import (
     build_story_state_snapshot,
     validate_story_state_unchanged,
 )
+from pipeline.text_generation import MockTextGenerationProvider
 
 
 def _plan() -> dict:
@@ -74,6 +76,49 @@ def _section() -> dict:
     }
 
 
+def _outline_section(*, channel: str = "mixed") -> dict:
+    return {
+        "section_no": 1,
+        "subsections": [
+            {
+                "subsection_no": 1,
+                "subsection_title": "Threshold",
+                "psychological_focus": {
+                    "source_dynamic_ids": ["dynamic-threshold"],
+                    "active_character_ids": ["c001"],
+                    "expression_channel": channel,
+                    "conversation_onset": None,
+                    "surface_conflict": "Whether to enter.",
+                    "underlying_conflict": "Fear of losing control.",
+                    "protected_self_images": [],
+                    "active_misreadings": [],
+                    "unspoken_material": [
+                        {
+                            "character_id": "c001",
+                            "statement": "I am afraid to enter.",
+                        }
+                    ],
+                    "intended_change": None,
+                },
+            }
+        ],
+    }
+
+
+def _profiles() -> list[dict]:
+    return [
+        {
+            "character_id": "c001",
+            "name": "Character",
+            "speech": {
+                "style": "concise",
+                "first_person": "I",
+                "verbal_tics": [],
+            },
+        }
+    ]
+
+
 def test_final_polish_changes_only_block_text() -> None:
     original = _section()
     polished = _apply_polished_texts(
@@ -111,6 +156,7 @@ def test_final_polish_schema_uses_fixed_block_id_keys() -> None:
 def test_final_polish_prompt_revision_includes_exact_failure_reason() -> None:
     prompt = _build_polish_prompt(
         section=_section(),
+        outline_section=_outline_section(),
         character_profiles=[
             {
                 "character_id": "c001",
@@ -133,6 +179,9 @@ def test_final_polish_prompt_revision_includes_exact_failure_reason() -> None:
         in prompt
     )
     assert "return every response-schema block_id key exactly once" in prompt
+    assert "PSYCHOLOGICAL FOCUS CONTRACT" in prompt
+    assert "Never turn nonverbal pressure into dialogue" in prompt
+    assert "dialogue-count target" in prompt
 
 
 def test_final_polish_routes_format_failure_to_prompt_revision() -> None:
@@ -142,6 +191,76 @@ def test_final_polish_routes_format_failure_to_prompt_revision() -> None:
         )
         == "prompt_revision"
     )
+
+
+def test_final_polish_rejects_interaction_contract_violation(
+    make_context,
+) -> None:
+    context, _trace = make_context("final-polish-interaction")
+    context.shared_data["scenario_sections"] = [_section()]
+    context.shared_data["scenario_outline"] = {
+        "chapters": [
+            {
+                "chapter_no": 1,
+                "sections": [_outline_section(channel="nonverbal")],
+            }
+        ]
+    }
+    context.shared_data["character_profiles"] = _profiles()
+    context.text_generation_provider = MockTextGenerationProvider(
+        [
+            {
+                "polished_texts": {
+                    "n1": "The door opens.",
+                    "d1": "Enter.",
+                }
+            }
+        ]
+    )
+
+    with pytest.raises(
+        FinalPolishResponseError,
+        match="nonverbal_focus_contains_dialogue",
+    ):
+        FinalPolishStep().run(context)
+
+
+def test_final_validation_records_nonblocking_interaction_warning(
+    make_context,
+) -> None:
+    context, _trace = make_context("final-polish-warning")
+    section = _section()
+    section["narrative_blocks"] = [section["narrative_blocks"][0]]
+    snapshot = build_story_state_snapshot(
+        causal_debt_plan=_plan(),
+        scenario_sections=[section],
+        causal_debt_queue=_queue(),
+    )
+    context.shared_data.update(
+        {
+            "story_state_snapshot": snapshot,
+            "story_causal_debts": _plan(),
+            "scenario_sections": [section],
+            "causal_debt_queue": _queue(),
+            "scenario_outline": {
+                "chapters": [
+                    {
+                        "chapter_no": 1,
+                        "sections": [_outline_section(channel="mixed")],
+                    }
+                ]
+            },
+        }
+    )
+
+    result = ValidateFinalPolishStateStep().run(context)
+    warnings = result.output["final_polish_state_validation"][
+        "interaction_warnings"
+    ]
+
+    assert [warning["code"] for warning in warnings] == [
+        "expected_dialogue_not_observed"
+    ]
 
 
 def test_post_polish_validator_accepts_text_only_changes() -> None:

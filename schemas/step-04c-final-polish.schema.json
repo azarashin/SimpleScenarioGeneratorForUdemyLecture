@@ -7,10 +7,11 @@
   "properties": {
     "input": {
       "type": "object",
-      "required": ["character_profiles", "scenario_sections", "story_state_snapshot"],
+      "required": ["character_profiles", "scenario_outline", "scenario_sections", "story_state_snapshot"],
       "additionalProperties": false,
       "properties": {
         "character_profiles": {"$ref": "character-profiles.schema.json"},
+        "scenario_outline": {"$ref": "scenario-outline.schema.json"},
         "scenario_sections": {"$ref": "scenario-sections.schema.json"},
         "story_state_snapshot": {"$ref": "story-state-snapshot.schema.json"}
       }
