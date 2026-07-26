@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-beats.schema.json",
+  "title": "Story Beats",
+  "type": "object",
+  "required": [
+    "requirements_title",
+    "beats"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "requirements_title": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "beats": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/beat"
+      }
+    }
+  },
+  "$defs": {
+    "beatId": {
+      "type": "string",
+      "pattern": "^beat-[a-z0-9][a-z0-9-]*$"
+    },
+    "plotThreadId": {
+      "type": "string",
+      "pattern": "^thread-[a-z0-9][a-z0-9-]*$"
+    },
+    "beat": {
+      "type": "object",
+      "required": [
+        "beat_id",
+        "goal",
+        "conflict",
+        "state_before",
+        "turning_action",
+        "state_after",
+        "next_cause",
+        "requirement_ids",
+        "affected_plot_thread_ids",
+        "participating_character_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "beat_id": {
+          "$ref": "#/$defs/beatId"
+        },
+        "goal": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "conflict": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "state_before": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "turning_action": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "state_after": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "next_cause": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/nonEmptyString"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requirement_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "story-requirements.schema.json#/$defs/requirementId"
+          }
+        },
+        "affected_plot_thread_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/plotThreadId"
+          }
+        },
+        "participating_character_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/characterId"
+          }
+        },
+        "decision": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "new_information": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "relationship_change": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "irreversible_consequence": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "reader_perception_change": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    }
+  }
+}

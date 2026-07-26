@@ -12,6 +12,10 @@ from jsonschema import Draft202012Validator
 
 from .asset_manager import CharacterAssetResolver
 from .artifact_loader import PipelineArtifactLoader
+from .beat_first_state_validation import (
+    validate_final_beat_first_state,
+    validate_subsection_state_realization,
+)
 from .character_image_prompt import CharacterImagePromptBuilder, EXPRESSION_CONCEPTS
 from .consistency import PipelineConsistencyChecker
 from .errors import ScenarioGenerationFallbackError
@@ -27,7 +31,7 @@ from .section_prompt import ScenarioSectionPromptBuilder
 from .html_templates import render_chapter_page, render_index_page, render_section_page
 from .html_output import HtmlOutputWriter
 from .html_validation import HtmlOutputValidator
-from .input_normalization import normalize_story_rules
+from .input_normalization import normalize_story_rules, validate_structure_settings
 from .types import Step, StepContext, StepResult
 
 
@@ -43,11 +47,24 @@ class GeneratePlanningInputStep(Step):
             / "ai-pipeline-input.schema.json"
         )
         response_schema = json.loads(schema_path.read_text(encoding="utf-8"))
-        api_response_schema = dict(response_schema)
-        api_response_schema.pop("$schema", None)
+        # OpenAI Structured Outputs accepts only a subset of JSON Schema.
+        # Keep the full artifact schema for local validation, while sending a
+        # dereferenced strict-compatible form to the API.
+        from .beat_first_steps import _dereference_schema, _strict_api_schema
+
+        api_response_schema = _strict_api_schema(
+            _dereference_schema(response_schema, response_schema)
+        )
         rough_idea = str(context.shared_data["rough_idea"]).strip()
         if not rough_idea:
             raise ValueError("The free-form scenario idea must not be empty.")
+        structure_instruction = (
+            "Use optional preferred_chapter_count, max_chapter_count, "
+            "max_scenes_per_chapter, and target_total_length. Do not invent fixed "
+            "chapter_count or sections_per_chapter."
+            if context.config.beat_first_outline.enabled
+            else "Generate fixed chapter_count and sections_per_chapter."
+        )
         generation_prompt = (
             "Convert the following free-form scenario idea into a concrete planning input "
             "for a scenario generation pipeline. Preserve explicit user intent and fill only "
@@ -64,6 +81,8 @@ class GeneratePlanningInputStep(Step):
             "continuity, character identity, chronology, or presentation; otherwise return an "
             "empty array. Do not put per-section treatment assignments in story_rules. "
             "the schema.\n\n"
+            "STRUCTURE MODE\n"
+            f"{structure_instruction}\n\n"
             "FREE-FORM IDEA\n"
             f"{rough_idea}\n\n"
             "OUTPUT JSON SCHEMA\n"
@@ -87,6 +106,11 @@ class GeneratePlanningInputStep(Step):
                 f"AI planning input schema validation failed at {location}: "
                 f"{error.message}"
             )
+        normalize_story_rules(response.data["scenario_idea"])
+        validate_structure_settings(
+            response.data["scenario_idea"],
+            beat_first_enabled=context.config.beat_first_outline.enabled,
+        )
         character_ids = [
             item["character_id"] for item in response.data["character_overviews"]
         ]
@@ -145,6 +169,34 @@ class GenerateCharacterProfilesStep(Step):
     def run(self, context: StepContext) -> StepResult:
         prompt = resolve_step_prompt(context, self.name)
         input_data = context.shared_data["input"]
+        if context.config.beat_first_outline.enabled:
+            from .text_generation import ScenarioBodyMockTextGenerationProvider
+
+            if isinstance(
+                context.text_generation_provider,
+                ScenarioBodyMockTextGenerationProvider,
+            ):
+                context.shared_data["_beat_first_golden_mock"] = True
+                profiles = json.loads(
+                    (
+                        Path(__file__).resolve().parent.parent
+                        / "examples"
+                        / "beat-first"
+                        / "character-profiles.json"
+                    ).read_text(encoding="utf-8")
+                )
+                return StepResult(
+                    output={"character_profiles": profiles},
+                    prompt=prompt.text,
+                    prompt_version=prompt.version,
+                    prompt_hash=prompt.content_hash,
+                    model="beat-first-golden-mock",
+                    temperature=context.config.temperature_for(self.name),
+                    input_tokens=max(1, len(prompt.text) // 4),
+                    output_tokens=max(
+                        1, len(json.dumps(profiles, ensure_ascii=False)) // 4
+                    ),
+                )
         if context.config.character_profile_generation.enabled:
             schema_path = (
                 Path(__file__).resolve().parent.parent
@@ -317,6 +369,10 @@ class GenerateOutlineStep(Step):
 
     def prepare_context(self, context: StepContext) -> None:
         normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+        validate_structure_settings(
+            context.shared_data["input"]["scenario_idea"],
+            beat_first_enabled=False,
+        )
 
     def run(self, context: StepContext) -> StepResult:
         prompt = resolve_step_prompt(context, self.name)
@@ -1356,6 +1412,21 @@ class GenerateSectionsStep(Step):
 
     def prepare_context(self, context: StepContext) -> None:
         normalize_story_rules(context.shared_data["input"]["scenario_idea"])
+        if context.config.beat_first_outline.enabled:
+            loaded = PipelineArtifactLoader(Path(context.artifacts_dir)).load_missing(
+                context.shared_data,
+                required_keys=(),
+                optional_keys=("scenario_outline_traceability",),
+            )
+            if loaded:
+                context.trace_logger.log(
+                    {
+                        "run_id": context.run_id,
+                        "step": self.name,
+                        "event": "artifacts_auto_loaded",
+                        "outputs": list(loaded),
+                    }
+                )
 
     def run(self, context: StepContext) -> StepResult:
         return self._run(context, retry_feedback=None)
@@ -1412,9 +1483,12 @@ class GenerateSectionsStep(Step):
             for section in chapter["sections"]:
                 merged_blocks: list[dict[str, Any]] = []
                 merged_updates: dict[str, Any] | None = None
-                subsections = self._subsections_for(
-                    section, quality_config.subsections_per_section
+                subsection_count = (
+                    len(section.get("subsections", []))
+                    if "story_chapters" in context.shared_data
+                    else quality_config.subsections_per_section
                 )
+                subsections = self._subsections_for(section, subsection_count)
                 for subsection in subsections:
                     subsection_no = int(subsection["subsection_no"])
                     target_section = {
@@ -1480,6 +1554,8 @@ class GenerateSectionsStep(Step):
                         quality_config.min_dialogue_blocks,
                         quality_config.max_dialogue_blocks,
                         quality_config.require_event_mentions,
+                        previous_state,
+                        "scenario_outline_traceability" in context.shared_data,
                     )
                     if checkpoint is not None:
                         generated_section, state_after = checkpoint
@@ -1509,6 +1585,12 @@ class GenerateSectionsStep(Step):
                             }
                         )
                         generation_prompt = rendered_prompt.text
+                        if "scenario_outline_traceability" in context.shared_data:
+                            generation_prompt += (
+                                "\n\nBEAT_FIRST_STATE_CONTRACT\n"
+                                "The structured beat-first state realization rules above "
+                                "are mandatory."
+                            )
                         if retry_feedback:
                             generation_prompt += self._prompt_revision(retry_feedback)
                         response = context.text_generation_provider.generate_json(
@@ -1558,6 +1640,11 @@ class GenerateSectionsStep(Step):
                             previous_state=previous_state,
                             target_section=target_section,
                         )
+                        if "scenario_outline_traceability" in context.shared_data:
+                            validate_subsection_state_realization(
+                                subsection=subsection,
+                                generated_section=generated_section,
+                            )
                         repair_input_tokens = 0
                         repair_output_tokens = 0
                         try:
@@ -1665,6 +1752,14 @@ class GenerateSectionsStep(Step):
                                         previous_state=previous_state,
                                         target_section=target_section,
                                     )
+                                    if (
+                                        "scenario_outline_traceability"
+                                        in context.shared_data
+                                    ):
+                                        validate_subsection_state_realization(
+                                            subsection=subsection,
+                                            generated_section=repaired_section,
+                                        )
                                     quality_checker.check_section(
                                         generated_section=repaired_section,
                                         outline_section=target_section,
@@ -1783,6 +1878,18 @@ class GenerateSectionsStep(Step):
                     }
                 )
 
+        if "scenario_outline_traceability" in context.shared_data:
+            self._validate_traceability_completion(
+                context.shared_data["scenario_outline_traceability"],
+                sections_out,
+            )
+            validate_final_beat_first_state(
+                outline=outline,
+                traceability=context.shared_data[
+                    "scenario_outline_traceability"
+                ],
+                final_state=previous_state,
+            )
         prompt = rendered_prompts[0]
 
         return StepResult(
@@ -1805,6 +1912,28 @@ class GenerateSectionsStep(Step):
                 ],
             },
         )
+
+    @staticmethod
+    def _validate_traceability_completion(
+        traceability: dict[str, Any],
+        sections: list[dict[str, Any]],
+    ) -> None:
+        expected = [
+            mapping["event_id"]
+            for chapter in traceability["chapters"]
+            for section in chapter["sections"]
+            for mapping in section["beat_event_mappings"]
+        ]
+        completed = [
+            event_id
+            for section in sections
+            for event_id in section["state_updates"]["completed_event_ids"]
+        ]
+        if completed != expected:
+            raise ValueError(
+                "Generated prose event completion differs from beat-first "
+                "traceability order or coverage"
+            )
 
     @staticmethod
     def _subsections_for(
@@ -1969,6 +2098,8 @@ class GenerateSectionsStep(Step):
         min_dialogue_blocks: int,
         max_dialogue_blocks: int,
         require_event_mentions: bool,
+        previous_state: dict[str, Any],
+        enforce_planned_state: bool,
     ) -> tuple[dict[str, Any], dict[str, Any]] | None:
         if not path.exists():
             return None
@@ -2001,6 +2132,12 @@ class GenerateSectionsStep(Step):
                 max_dialogue_blocks=max_dialogue_blocks,
                 require_event_mentions=require_event_mentions,
             )
+            if enforce_planned_state:
+                subsection = target_section["subsections"][0]
+                validate_subsection_state_realization(
+                    subsection=subsection,
+                    generated_section=section,
+                )
             validate_scenario_state(
                 state_after,
                 expected_character_ids=valid_character_ids,
@@ -2015,6 +2152,17 @@ class GenerateSectionsStep(Step):
             ) if "-subsection-" in Path(path).stem else 1
             if state_after["current_subsection"] != expected_subsection:
                 raise ValueError("Checkpoint state does not match its generated subsection")
+            recomputed_state = advance_scenario_state(
+                previous_state,
+                chapter_no=chapter["chapter_no"],
+                subsection_no=expected_subsection,
+                outline_section=target_section,
+                generated_section=section,
+            )
+            if state_after != recomputed_state:
+                raise ValueError(
+                    "Checkpoint state_after cannot be reproduced from the prior state"
+                )
         except (KeyError, TypeError, ValueError):
             return None
         return section, state_after
@@ -2433,7 +2581,32 @@ def build_minimal_steps(
     *,
     include_planning_input_generation: bool = False,
     include_scenario_review: bool = False,
+    include_beat_first_outline: bool = False,
 ) -> list[Step]:
+    if include_beat_first_outline:
+        from .beat_first_steps import build_beat_first_steps
+
+        steps = [
+            GenerateCharacterProfilesStep(),
+            *build_beat_first_steps(),
+            GenerateCharacterImagesStep(),
+            GenerateSectionsStep(),
+            GenerateDialogueTagsStep(),
+            RenderHtmlStep(),
+        ]
+        if include_scenario_review:
+            from .scenario_review import ReviewSectionsStep
+
+            sections_index = next(
+                index
+                for index, step in enumerate(steps)
+                if step.name == "step-04-generate-sections"
+            )
+            steps.insert(sections_index + 1, ReviewSectionsStep())
+        if include_planning_input_generation:
+            steps.insert(0, GeneratePlanningInputStep())
+        return steps
+
     steps: list[Step] = [
         GenerateCharacterProfilesStep(),
         GenerateOutlineStep(),

@@ -2,7 +2,35 @@
 
 シナリオの入力情報から、キャラクタープロフィール、アウトライン、キャラクター画像、章・節本文を段階的に生成するパイプラインです。
 
+アウトライン生成は次の2方式に対応しています。
+
+- 固定構造: 入力で章数と一章あたりの節数を決めてからアウトラインを生成する
+- ビート先行: 物語要件、ビート、プロット、シーン、章の順に構築し、必要なシーン数から構成を決める
+
+設定ファイルの`beat_first_outline.enabled`で方式を切り替えます。固定構造とビート先行は
+別のrunとして保存でき、生成後に構造・品質・APIコストを比較できます。
+
+## 最初に選ぶ実行方法
+
+| 目的 | 設定例 | 入力例 |
+|---|---|---|
+| 固定構造をモックで確認 | `examples/pipeline.config.json` | `examples/input.json` |
+| ビート先行をモックで確認 | `examples/pipeline.beat-first.config.json` | `examples/input.json` |
+| 固定構造をOpenAIで生成 | `examples/pipeline.openai.config.json` | JSONまたは自由記述 |
+| ビート先行をOpenAIで生成 | `examples/pipeline.beat-first.openai.config.json` | JSONまたは自由記述 |
+
+正式なJSON入力ではStep 01から開始します。自由記述入力ではStep 00で正式入力を生成し、
+人間のレビュー後にStep 01へ進みます。OpenAI用サンプル設定ではStep 00とStep 01の
+2か所でレビュー待ちになります。
+
+`run-id`は1回のパイプライン実行を識別し、成果物を`output/<run-id>/`へ保存します。
+固定構造とビート先行には異なる`run-id`を使用してください。
+
 ## 処理フロー
+
+次の図は固定構造を中心に、Step 00、Step 01、本文生成、状態管理、HTML出力までの共通フローを
+示します。ビート先行では図中のStep 02を、物語要件整理、ビート生成・監査、プロット構築・監査、
+シーン集約・監査、章編成・監査、本文用アウトライン変換に置き換えます。Step 03以降は両方式で共通です。
 
 ```mermaid
 flowchart TD
@@ -143,6 +171,15 @@ python run_pipeline.py `
   --run-id openai-scenario-001
 ```
 
+ビート先行をOpenAI APIで実行します。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.openai.config.json `
+  --input examples/input.json `
+  --run-id openai-beat-first-001
+```
+
 ### 自由形式のアイデアから開始する（Step 00）
 
 `--input`にはJSONだけでなく、文章、箇条書き、Markdownなどの自由形式ファイルを指定できます。
@@ -165,7 +202,9 @@ Review artifact: output/<run-id>/artifacts/step-00-generate-planning-input.json
 ```
 
 成果物内の`input.scenario_idea`と`input.character_overviews`を確認し、必要なら直接編集します。
-企画については題名、テーマ、前提、必須・禁止要素、章数、節数を確認してください。人物については
+企画については題名、テーマ、前提、必須・禁止要素、構成条件を確認してください。固定構造では
+章数と各章の節数、ビート先行では希望章数・章数上限・一章のシーン数上限・希望総文字数を扱います。
+人物については
 人数と役割だけでなく、外見、背景、性格、価値観、長所・短所、成長軸、話し方、人物関係、感情範囲、
 表情ルールまで生成されるため、それぞれが企画意図に合っているか確認してください。
 承認後は、元の自由形式ファイルと同じrun IDを指定してStep 01から再開します。
@@ -193,6 +232,38 @@ python run_pipeline.py `
 }
 ```
 
+### 構成設定
+
+従来の固定章節方式では、次の指定が引き続き必須です。
+
+```json
+{
+  "target_length": {
+    "chapter_count": 4,
+    "sections_per_chapter": 3
+  }
+}
+```
+
+`beat_first_outline.enabled=true`では`target_length`自体を省略できます。構成上の
+希望や上限がある場合だけ、次の項目を指定します。
+
+```json
+{
+  "target_length": {
+    "preferred_chapter_count": 4,
+    "max_chapter_count": 6,
+    "max_scenes_per_chapter": 4,
+    "target_total_length": 30000
+  }
+}
+```
+
+`preferred_chapter_count`と`target_total_length`は達成義務ではありません。
+`max_chapter_count`と`max_scenes_per_chapter`は上限として検証されます。既存入力との
+互換性のため、ビート先行モードでも従来の二項目は受理しますが、章や節を水増しする
+割当枠としては使用しません。
+
 ### Step 01の人物設定を確認・承認する
 
 OpenAI設定では、Step 01で人物設定をAI生成した直後にパイプラインが正常終了ではなく
@@ -216,8 +287,8 @@ output/<run-id>/artifacts/step-01-generate-character-profiles.json
 3. 修正が必要なら、このJSONファイルを直接編集して保存します。
 4. 内容を承認できたら、同じrun IDを指定してStep 02から再開します。
 
-専用の対話式承認コマンドはありません。`--from-step step-02-generate-outline`による再開を
-明示的な承認として扱います。
+専用の対話式承認コマンドはありません。固定構造では
+`--from-step step-02-generate-outline`による再開を明示的な承認として扱います。
 
 ```powershell
 python run_pipeline.py `
@@ -225,6 +296,16 @@ python run_pipeline.py `
   --input examples/input.json `
   --run-id openai-scenario-001 `
   --from-step step-02-generate-outline
+```
+
+ビート先行では開始するStep 02の名前が異なります。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.openai.config.json `
+  --input examples/input.json `
+  --run-id openai-beat-first-001 `
+  --from-step step-02a-organize-story-requirements
 ```
 
 再開時には、編集済みの人物設定をJSON Schemaで検証し、キャラクターID、人物関係の参照先、
@@ -260,6 +341,100 @@ python run_pipeline.py `
 
 参考スキーマに含まれていた監査作業固有の態度・疑念度・証拠厳格度・ヒント方針と、生成前には
 確定しない画像ID・初登場シナリオIDは、汎用シナリオ生成への寄与が低いため採用していません。
+
+## 固定構造とビート先行を比較する
+
+同じ入力で両方式を実行し、構造、状態変化、イベント重複、因果関係、本文へのイベント反映、
+シーン種別と場所の偏り、文章量、再試行、トークン、実行時間を比較できます。
+
+`comparison-id`は比較一組のIDです。設定ファイルを指定して新規実行する場合、次のIDが
+自動的に使われます。
+
+| 用途 | 保存先 |
+|---|---|
+| 固定構造run | `output/<comparison-id>-fixed/` |
+| ビート先行run | `output/<comparison-id>-beat-first/` |
+| 比較レポート | `output/comparisons/<comparison-id>/` |
+
+### レビューのない比較実行
+
+正式なJSON入力とモック設定なら、両方式の実行からレポート生成まで一度に完了します。
+
+```powershell
+python compare_pipeline_modes.py `
+  --input examples/input.json `
+  --fixed-config examples/pipeline.config.json `
+  --beat-first-config examples/pipeline.beat-first.config.json `
+  --comparison-id mock-structure-comparison
+```
+
+### レビューがあるOpenAI実行
+
+自由記述入力とOpenAI用サンプル設定では、比較CLIも各runのStep 00またはStep 01で停止します。
+比較CLIはレビューの承認操作を代行しません。次の順序で進めます。
+
+1. 比較CLIを実行し、固定構造とビート先行のStep 00成果物を生成する。
+2. 両方の`step-00-generate-planning-input.json`を確認・編集する。
+3. `run_pipeline.py`で両runをStep 01から再開する。
+4. 両方の`step-01-generate-character-profiles.json`を確認・編集する。
+5. 固定構造は`step-02-generate-outline`、ビート先行は
+   `step-02a-organize-story-requirements`から再開して完了させる。
+6. 完了済みrunを指定して比較レポートだけを生成する。
+
+最初の実行:
+
+```powershell
+python compare_pipeline_modes.py `
+  --fixed-config examples/pipeline.openai.config.json `
+  --beat-first-config examples/pipeline.beat-first.openai.config.json `
+  --input examples/compile-idea.txt `
+  --comparison-id compile-compare
+```
+
+Step 00レビュー後の再開:
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.openai.config.json `
+  --input examples/compile-idea.txt `
+  --run-id compile-compare-fixed `
+  --from-step step-01-generate-character-profiles
+
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.openai.config.json `
+  --input examples/compile-idea.txt `
+  --run-id compile-compare-beat-first `
+  --from-step step-01-generate-character-profiles
+```
+
+Step 01レビュー後の再開:
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.openai.config.json `
+  --input examples/compile-idea.txt `
+  --run-id compile-compare-fixed `
+  --from-step step-02-generate-outline
+
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.openai.config.json `
+  --input examples/compile-idea.txt `
+  --run-id compile-compare-beat-first `
+  --from-step step-02a-organize-story-requirements
+```
+
+両run完了後の比較:
+
+```powershell
+python compare_pipeline_modes.py `
+  --fixed-run output/compile-compare-fixed `
+  --beat-first-run output/compile-compare-beat-first `
+  --comparison-id compile-compare
+```
+
+比較レポートは`comparison-report.json`と`comparison-report.md`として保存されます。
+診断指標は作品全体の優劣を自動決定するものではありません。作品としての評価は本文と
+Markdownレポートを併せて判断してください。詳細は [PIPELINE.md](PIPELINE.md) を参照してください。
 
 ## 画像を維持してStep 02から再生成する
 

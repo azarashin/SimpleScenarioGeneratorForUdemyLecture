@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-chapters.schema.json",
+  "title": "Story Chapters",
+  "type": "object",
+  "required": ["plot_id", "chapters"],
+  "additionalProperties": false,
+  "properties": {
+    "plot_id": {"$ref": "story-plot.schema.json#/$defs/plotId"},
+    "chapters": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["chapter_id", "chapter_title", "chapter_question", "chapter_goal", "state_before", "included_scene_ids", "turning_point", "state_after", "next_chapter_cause"],
+        "additionalProperties": false,
+        "properties": {
+          "chapter_id": {"type": "string", "pattern": "^chapter-[a-z0-9][a-z0-9-]*$"},
+          "chapter_title": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "chapter_question": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "chapter_goal": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "state_before": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "included_scene_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^scene-[a-z0-9][a-z0-9-]*$"}},
+          "turning_point": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "state_after": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "next_chapter_cause": {"anyOf": [{"$ref": "common.schema.json#/$defs/nonEmptyString"}, {"type": "null"}]}
+        }
+      }
+    }
+  }
+}

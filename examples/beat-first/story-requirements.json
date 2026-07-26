@@ -1,0 +1,123 @@
+{
+  "title": "担保にした物語",
+  "premise": "倒産寸前のゲーム制作会社を救うため、社長の高瀬は代表作の知的財産を担保に融資を受けるが、再建策の失敗によって作品の権利を失う危機に直面する。",
+  "genre": "企業ヒューマンドラマ",
+  "themes": [
+    "組織を守る選択が創作物を危険にさらす",
+    "責任を一人で背負うことと仲間を信頼することの違い"
+  ],
+  "tone": "現実的で緊張感があり、登場人物の選択と代償を重視する",
+  "audience": "仕事、経営、創作活動に関心のある成人",
+  "requirements": [
+    {
+      "requirement_id": "req-cash-crisis",
+      "category": "required_event",
+      "obligation": "must",
+      "statement": "会社の運転資金が一か月以内に尽きる事実を、登場人物が実際に確認する。",
+      "source": {
+        "kind": "input",
+        "reference": "scenario_idea.must_include[0]"
+      }
+    },
+    {
+      "requirement_id": "req-ip-collateral",
+      "category": "required_event",
+      "obligation": "must",
+      "statement": "銀行が融資条件として代表作の知的財産への担保設定を要求し、高瀬が承認する。",
+      "source": {
+        "kind": "input",
+        "reference": "scenario_idea.must_include[1]"
+      }
+    },
+    {
+      "requirement_id": "req-partner-conflict",
+      "category": "relationship",
+      "obligation": "must",
+      "statement": "共同創業者の水野は、高瀬が重要な判断を一人で進めることに反対し、二人の信頼関係が悪化する。",
+      "source": {
+        "kind": "input",
+        "reference": "character_overviews[c-mizuno].relationship"
+      }
+    },
+    {
+      "requirement_id": "req-collateral-consequence",
+      "category": "ending_condition",
+      "obligation": "must",
+      "statement": "知財担保の承認を契約上の説明だけで終わらせず、終盤で作品の権利喪失につながる現実の結果を描く。",
+      "source": {
+        "kind": "user_clarification",
+        "reference": "outline review: decision must produce an actual consequence"
+      }
+    },
+    {
+      "requirement_id": "req-earned-reconciliation",
+      "category": "relationship",
+      "obligation": "must",
+      "statement": "高瀬と水野の関係改善は、謝罪だけでなく情報共有と共同決断によって示す。",
+      "source": {
+        "kind": "user_clarification",
+        "reference": "outline review: relationship change must be enacted"
+      }
+    },
+    {
+      "requirement_id": "req-no-windfall",
+      "category": "forbidden_element",
+      "obligation": "must_not",
+      "statement": "偶然の大口契約、富豪の援助、根拠のない売上急増で資金問題を解決しない。",
+      "source": {
+        "kind": "input",
+        "reference": "scenario_idea.must_avoid[0]"
+      }
+    },
+    {
+      "requirement_id": "req-no-offscreen-contract",
+      "category": "forbidden_element",
+      "obligation": "must_not",
+      "statement": "融資契約、担保設定、権利移転などの重要な法的変化を場面外の報告だけで処理しない。",
+      "source": {
+        "kind": "input",
+        "reference": "scenario_idea.must_avoid[1]"
+      }
+    }
+  ],
+  "preferences": [
+    {
+      "preference_id": "pref-chapter-limit",
+      "category": "structure",
+      "statement": "物語上自然であれば全体を3章から5章程度にまとめる。",
+      "source": {
+        "kind": "user_clarification",
+        "reference": "target structure preference"
+      }
+    },
+    {
+      "preference_id": "pref-exposition-ratio",
+      "category": "structure",
+      "statement": "説明だけを主目的とするシーンを全体の20パーセント以下に抑える。",
+      "source": {
+        "kind": "system_default",
+        "reference": "beat-first outline quality policy"
+      }
+    },
+    {
+      "preference_id": "pref-target-length",
+      "category": "length",
+      "statement": "本文は約30000字を目安とし、独立した状態変化が不足する場合は水増ししない。",
+      "source": {
+        "kind": "user_clarification",
+        "reference": "target length preference"
+      }
+    }
+  ],
+  "open_issues": [
+    {
+      "issue_id": "issue-company-after-ending",
+      "kind": "ambiguous",
+      "description": "結末後に会社が長期存続できるかまでは要件で指定されていない。",
+      "related_requirement_ids": [
+        "req-collateral-consequence"
+      ],
+      "blocking": false
+    }
+  ]
+}

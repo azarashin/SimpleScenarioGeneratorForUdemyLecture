@@ -35,3 +35,21 @@ def test_loader_does_not_partially_update_when_required_artifact_is_missing(tmp_
         )
 
     assert shared == {}
+
+
+def test_loader_reads_raw_beat_first_outline_artifacts(tmp_path):
+    (tmp_path / "scenario-outline.json").write_text(
+        json.dumps({"title": "beat-first"}), encoding="utf-8"
+    )
+    (tmp_path / "scenario-outline-traceability.json").write_text(
+        json.dumps({"plot_id": "plot-main", "chapters": []}), encoding="utf-8"
+    )
+    shared = {}
+
+    loaded = PipelineArtifactLoader(tmp_path).load_missing(
+        shared,
+        required_keys=("scenario_outline", "scenario_outline_traceability"),
+    )
+
+    assert loaded == ("scenario_outline", "scenario_outline_traceability")
+    assert shared["scenario_outline"]["title"] == "beat-first"

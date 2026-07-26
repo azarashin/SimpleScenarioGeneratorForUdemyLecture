@@ -1,0 +1,150 @@
+[
+  {
+    "character_id": "c-takase",
+    "name": "高瀬",
+    "role": "制作会社社長",
+    "personality": {
+      "core_traits": ["責任感が強い", "決断を一人で抱え込む"],
+      "values": ["会社と社員を守ること"],
+      "strengths": ["危機でも決断できる"],
+      "weaknesses": ["情報共有を後回しにする"]
+    },
+    "speech": {
+      "style": "簡潔で結論を急ぐ",
+      "first_person": "私",
+      "verbal_tics": ["責任は私が取る"]
+    },
+    "appearance": {
+      "age_impression": "四十代",
+      "gender": "male",
+      "position": "制作会社社長",
+      "features": ["疲労の残る表情"],
+      "costume": "濃紺のスーツ",
+      "standing_pose": "書類を握って正面を見る",
+      "image_prompt_hint": "現実的な企業ドラマの制作会社社長"
+    },
+    "background": "共同創業した会社と社員を守ろうとして判断を抱え込む。",
+    "narrative": {
+      "conversation_role": "重大な選択を行い代償を引き受ける",
+      "growth_arc": "単独決定から共同決定へ変わる",
+      "relationship_to_protagonist": "本人"
+    },
+    "relationships": [],
+    "emotion_model": {
+      "available_expressions": ["neutral", "smile", "serious", "thinking", "surprised", "worried", "confused", "angry", "sad", "relieved", "embarrassed", "nervous", "confident", "doubtful", "shocked", "determined"],
+      "preferred_expressions": ["neutral", "serious", "worried", "determined"],
+      "expression_rules": []
+    }
+  },
+  {
+    "character_id": "c-mizuno",
+    "name": "水野",
+    "role": "共同創業者",
+    "personality": {
+      "core_traits": ["創作物への責任感が強い", "率直"],
+      "values": ["作品の権利を守ること"],
+      "strengths": ["危険な判断へ反対できる"],
+      "weaknesses": ["対立時に経営から距離を置く"]
+    },
+    "speech": {
+      "style": "感情を抑えながら論点を明確にする",
+      "first_person": "俺",
+      "verbal_tics": ["作品まで失ったら意味がない"]
+    },
+    "appearance": {
+      "age_impression": "四十代",
+      "gender": "male",
+      "position": "共同創業者兼開発責任者",
+      "features": ["鋭い視線"],
+      "costume": "シャツとカーディガン",
+      "standing_pose": "腕を組んで相手を見る",
+      "image_prompt_hint": "現実的な企業ドラマの開発責任者"
+    },
+    "background": "高瀬と会社を創業し、代表作の制作を率いた。",
+    "narrative": {
+      "conversation_role": "主人公の単独判断へ異議を唱える",
+      "growth_arc": "反対するだけでなく共同で代償を選ぶ",
+      "relationship_to_protagonist": "共同創業者"
+    },
+    "relationships": [],
+    "emotion_model": {
+      "available_expressions": ["neutral", "smile", "serious", "thinking", "surprised", "worried", "confused", "angry", "sad", "relieved", "embarrassed", "nervous", "confident", "doubtful", "shocked", "determined"],
+      "preferred_expressions": ["neutral", "serious", "angry", "relieved"],
+      "expression_rules": []
+    }
+  },
+  {
+    "character_id": "c-saeki",
+    "name": "佐伯",
+    "role": "経理責任者",
+    "personality": {
+      "core_traits": ["現実的", "慎重"],
+      "values": ["数字と事実を共有すること"],
+      "strengths": ["資金状況を正確に把握する"],
+      "weaknesses": ["強い決定を止め切れない"]
+    },
+    "speech": {
+      "style": "数字と期限を具体的に示す",
+      "first_person": "私",
+      "verbal_tics": ["入金日では間に合いません"]
+    },
+    "appearance": {
+      "age_impression": "三十代",
+      "gender": "female",
+      "position": "経理責任者",
+      "features": ["落ち着いた表情"],
+      "costume": "実務的なオフィスウェア",
+      "standing_pose": "資料を開いて説明する",
+      "image_prompt_hint": "現実的な企業ドラマの経理責任者"
+    },
+    "background": "会社の資金繰りを管理し、経営陣へ期限を伝える。",
+    "narrative": {
+      "conversation_role": "選択の現実的な制約と結果を示す",
+      "growth_arc": "数字の報告者から共同判断の支援者になる",
+      "relationship_to_protagonist": "部下"
+    },
+    "relationships": [],
+    "emotion_model": {
+      "available_expressions": ["neutral", "smile", "serious", "thinking", "surprised", "worried", "confused", "angry", "sad", "relieved", "embarrassed", "nervous", "confident", "doubtful", "shocked", "determined"],
+      "preferred_expressions": ["neutral", "serious", "worried"],
+      "expression_rules": []
+    }
+  },
+  {
+    "character_id": "c-kamiya",
+    "name": "神谷",
+    "role": "銀行担当者",
+    "personality": {
+      "core_traits": ["冷静", "手続きを重視する"],
+      "values": ["契約条件を明確にすること"],
+      "strengths": ["条件と結果を曖昧にしない"],
+      "weaknesses": ["会社側の感情へ踏み込まない"]
+    },
+    "speech": {
+      "style": "丁寧で事務的",
+      "first_person": "私",
+      "verbal_tics": ["契約上の条件です"]
+    },
+    "appearance": {
+      "age_impression": "四十代",
+      "gender": "male",
+      "position": "銀行法人融資担当",
+      "features": ["感情を抑えた表情"],
+      "costume": "整ったグレーのスーツ",
+      "standing_pose": "契約書を机上へ示す",
+      "image_prompt_hint": "現実的な企業ドラマの銀行担当者"
+    },
+    "background": "融資条件と担保権実行手続きを会社側へ説明する。",
+    "narrative": {
+      "conversation_role": "選択に伴う契約上の代償を具体化する",
+      "growth_arc": "一貫して手続きの現実を示す",
+      "relationship_to_protagonist": "融資交渉の相手"
+    },
+    "relationships": [],
+    "emotion_model": {
+      "available_expressions": ["neutral", "smile", "serious", "thinking", "surprised", "worried", "confused", "angry", "sad", "relieved", "embarrassed", "nervous", "confident", "doubtful", "shocked", "determined"],
+      "preferred_expressions": ["neutral", "serious"],
+      "expression_rules": []
+    }
+  }
+]

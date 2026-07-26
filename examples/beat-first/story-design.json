@@ -1,0 +1,229 @@
+{
+  "title": "担保にした物語",
+  "plot_id": "plot-collateral-main",
+  "central_question": "高瀬は代表作を守りながら会社と社員を救えるのか。",
+  "initial_state": "会社は資金難にあるが、高瀬は次回作の売上で会社と代表作の両方を守れると考え、水野との共同判断も維持されている。",
+  "final_state": "会社と雇用は当面維持され、高瀬と水野は共同判断を回復するが、代表作の続編権と商品化許諾権を失う。",
+  "theme_progression": [
+    {
+      "stage_id": "theme-stage-protection-appears-compatible",
+      "statement": "序盤では、高瀬は会社を守ることと作品を守ることを同時に達成できると考える。",
+      "beat_ids": [
+        "beat-cash-deadline",
+        "beat-unsecured-loan-refused"
+      ]
+    },
+    {
+      "stage_id": "theme-stage-protection-becomes-tradeoff",
+      "statement": "融資条件によって、会社を守る選択が作品を危険にさらす二者択一へ変わる。",
+      "beat_ids": [
+        "beat-collateral-offer",
+        "beat-partner-opposition",
+        "beat-collateral-signed"
+      ]
+    },
+    {
+      "stage_id": "theme-stage-control-causes-loss",
+      "statement": "高瀬が責任を一人で管理しようとするほど、会社の選択肢と共同創業者の信頼を失う。",
+      "beat_ids": [
+        "beat-expansion-budget-approved",
+        "beat-event-fails",
+        "beat-enforcement-notice"
+      ]
+    },
+    {
+      "stage_id": "theme-stage-shared-responsibility",
+      "statement": "最後に二人はすべてを守るのではなく、失うものを共同で選び、その代償へ責任を負う。",
+      "beat_ids": [
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ]
+    }
+  ],
+  "character_arcs": [
+    {
+      "arc_id": "arc-takase-shared-responsibility",
+      "character_id": "c-takase",
+      "initial_state": "高瀬は社長である自分が最終判断と責任を一人で背負うべきだと考えている。",
+      "turning_beat_ids": [
+        "beat-collateral-signed",
+        "beat-event-fails",
+        "beat-enforcement-notice",
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "final_state": "高瀬は情報と決定権を共有し、選択の代償を水野と共同で引き受ける。"
+    },
+    {
+      "arc_id": "arc-mizuno-engaged-opposition",
+      "character_id": "c-mizuno",
+      "initial_state": "水野は作品を守るためなら危険な経営判断から距離を置くべきだと考えている。",
+      "turning_beat_ids": [
+        "beat-partner-opposition",
+        "beat-collateral-signed",
+        "beat-enforcement-notice",
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "final_state": "水野は反対だけでなく、避けられない損失の範囲を決める責任にも参加する。"
+    }
+  ],
+  "relationship_arcs": [
+    {
+      "relationship_arc_id": "relationship-arc-founders-trust",
+      "character_ids": [
+        "c-takase",
+        "c-mizuno"
+      ],
+      "initial_state": "意見の違いはあっても、会社と作品に関する重要事項は共同で決めている。",
+      "turning_beat_ids": [
+        "beat-partner-opposition",
+        "beat-collateral-signed",
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "final_state": "互いの判断を無条件に信じる関係ではなく、情報と代償を共有して共同決断できる関係になる。"
+    }
+  ],
+  "foreshadowing": [
+    {
+      "foreshadow_id": "foreshadow-collateral-scope",
+      "plant_beat_id": "beat-collateral-offer",
+      "payoff_beat_id": "beat-enforcement-notice",
+      "description": "条件書で示した続編権と商品化許諾権の範囲を、担保権実行通知で具体的な喪失対象として再提示する。"
+    },
+    {
+      "foreshadow_id": "foreshadow-single-bet-risk",
+      "plant_beat_id": "beat-expansion-budget-approved",
+      "payoff_beat_id": "beat-event-fails",
+      "description": "融資金を一度のイベントへ集中する決断を、返金と返済不能の直接原因として回収する。"
+    },
+    {
+      "foreshadow_id": "foreshadow-shared-signature",
+      "plant_beat_id": "beat-collateral-signed",
+      "payoff_beat_id": "beat-rights-transfer-agreed",
+      "description": "高瀬の単独署名で壊れた共同判断を、結末の共同署名によって対照的に回収する。"
+    }
+  ],
+  "information_reveals": [
+    {
+      "reveal_id": "reveal-cash-deadline",
+      "information": "会社の運転資金は四週間後に尽きる。",
+      "revealed_in_beat_id": "beat-cash-deadline",
+      "known_by_character_ids": [
+        "c-takase",
+        "c-mizuno",
+        "c-saeki"
+      ]
+    },
+    {
+      "reveal_id": "reveal-collateral-scope",
+      "information": "担保対象には代表作の続編制作権と商品化許諾権が含まれる。",
+      "revealed_in_beat_id": "beat-collateral-offer",
+      "known_by_character_ids": [
+        "c-takase",
+        "c-kamiya"
+      ]
+    },
+    {
+      "reveal_id": "reveal-enforcement-deadline",
+      "information": "七日後から代表作の続編と商品化には銀行の許諾が必要になる。",
+      "revealed_in_beat_id": "beat-enforcement-notice",
+      "known_by_character_ids": [
+        "c-takase",
+        "c-kamiya"
+      ]
+    },
+    {
+      "reveal_id": "reveal-no-complete-rescue",
+      "information": "会社と代表作の全権利を同時に守れる返済案は存在しない。",
+      "revealed_in_beat_id": "beat-founders-share-control",
+      "known_by_character_ids": [
+        "c-takase",
+        "c-mizuno",
+        "c-saeki"
+      ]
+    }
+  ],
+  "continuity_constraints": [
+    {
+      "constraint_id": "constraint-cash-four-weeks",
+      "category": "time",
+      "statement": "資金枯渇の確認から融資成立までは四週間以内でなければならない。",
+      "established_by_beat_id": "beat-cash-deadline"
+    },
+    {
+      "constraint_id": "constraint-collateral-active",
+      "category": "possession",
+      "statement": "担保契約後、返済または契約変更まで代表作の重要な知財利用は契約上の制約を受ける。",
+      "established_by_beat_id": "beat-collateral-signed"
+    },
+    {
+      "constraint_id": "constraint-mizuno-does-not-know-signing",
+      "category": "knowledge",
+      "statement": "水野は高瀬から開示されるまで、担保契約の詳細とイベント後の返済不能額を知らない。",
+      "established_by_beat_id": "beat-collateral-signed"
+    },
+    {
+      "constraint_id": "constraint-enforcement-seven-days",
+      "category": "time",
+      "statement": "担保権実行通知から最終合意までは七日以内でなければならない。",
+      "established_by_beat_id": "beat-enforcement-notice"
+    },
+    {
+      "constraint_id": "constraint-rights-after-ending",
+      "category": "possession",
+      "statement": "結末後、会社は代表作の原作著作権を保持するが、続編制作権と商品化許諾権を独占的に行使できない。",
+      "established_by_beat_id": "beat-rights-transfer-agreed"
+    }
+  ],
+  "scene_assembly_requirements": [
+    {
+      "assembly_requirement_id": "assembly-financial-deadline-shown",
+      "beat_ids": [
+        "beat-cash-deadline"
+      ],
+      "instruction": "数字の読み上げだけにせず、給与支払日と入金日の不一致によって期限が確定する過程を描く。"
+    },
+    {
+      "assembly_requirement_id": "assembly-offer-and-refusal-separate",
+      "beat_ids": [
+        "beat-unsecured-loan-refused",
+        "beat-collateral-offer"
+      ],
+      "instruction": "通常融資の拒否を受けた結果として担保案が提示される因果を、同じ銀行交渉シーン内で描いてよい。"
+    },
+    {
+      "assembly_requirement_id": "assembly-opposition-before-signing",
+      "beat_ids": [
+        "beat-partner-opposition",
+        "beat-collateral-signed"
+      ],
+      "instruction": "水野の反対と高瀬の署名は別シーンとし、高瀬が反対を知ったうえで単独決定する構造を維持する。"
+    },
+    {
+      "assembly_requirement_id": "assembly-decision-consequence-distance",
+      "beat_ids": [
+        "beat-collateral-signed",
+        "beat-enforcement-notice",
+        "beat-rights-transfer-agreed"
+      ],
+      "instruction": "担保契約の条件を終盤の実行通知と権利移転へ直接反映し、別の救済手段で無効化しない。"
+    },
+    {
+      "assembly_requirement_id": "assembly-reconciliation-through-action",
+      "beat_ids": [
+        "beat-founders-share-control",
+        "beat-rights-transfer-agreed"
+      ],
+      "instruction": "高瀬と水野の関係改善を謝罪だけで完了させず、情報開示、共同提案、共同署名として描く。"
+    },
+    {
+      "assembly_requirement_id": "assembly-climax-shown",
+      "beat_ids": [
+        "beat-rights-transfer-agreed"
+      ],
+      "instruction": "権利移転を後日談で報告せず、誰が何を失うか確認したうえで二人が署名する場面として描く。"
+    }
+  ]
+}

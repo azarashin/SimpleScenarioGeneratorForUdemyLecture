@@ -15,6 +15,84 @@
 - `step-05-generate-dialogue-tags`: セリフ単位の話者・表情タグ生成
 - `step-06-render-html`: 目次・章・節HTMLと話者画像表示の生成
 
+## ビート先行前半パイプライン
+
+`beat_first_outline.enabled=true`の場合は、固定章節方式のStep 02以降へ進まず、人物プロフィール生成後に次の工程を実行します。
+
+このモードでは入力の`target_length`を省略できます。指定する場合は
+`preferred_chapter_count`、`max_chapter_count`、`max_scenes_per_chapter`、
+`target_total_length`を使用します。希望値は生成数の達成義務ではなく、上限値だけを
+章監査後に強制します。固定構造モードでは従来どおり`chapter_count`と
+`sections_per_chapter`が必須です。
+
+- `step-02a-organize-story-requirements`: 入力由来の物語要件を整理
+- `step-02b-generate-story-beats`: 章節番号のないビート候補を生成
+- `step-02c-review-story-beats`: ビート候補を意味監査し、統合・削除・追加・修正
+- `step-02d-build-story-plot`: 監査済みビートから因果構造とプロットスレッドを構築
+- `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
+- `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
+- `step-02g-assemble-story-scenes`: 監査済みビートを描写可能なシーンへ集約
+- `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
+- `step-02i-assemble-story-chapters`: 監査済みシーンを状態変化のまとまりで章へ編成
+- `step-02j-review-story-chapters`: シーンの所属、順序、章境界、章間因果を意味監査
+- `step-02k-convert-to-scenario-outline`: 監査済み章・シーンを既存の本文生成用アウトラインへ決定的に変換
+
+02kの変換後は、既存のStep 03画像生成、Step 04本文生成、Step 05会話タグ、
+Step 06 HTML出力へ接続します。`scenario_review.enabled=true`の場合は、
+Step 04直後の本文レビューも実行します。移行期間中は一シーンを一節、
+シーン内の各ビートを一サブセクションとして扱います。本文生成完了時には
+追跡表と照合し、全ビート由来イベントが順番どおり一度ずつ完了したことを
+検証します。さらに各サブセクションの`planned_state_updates`について、
+情報開示、関係変化、プロットスレッドの開始・解決、結果状態の要約が本文の
+`state_updates`へ反映されたことを検証します。節結合後や本文レビュー後にも
+同じ契約を再検証し、最終累積状態ではイベント、伏線、人物アーク、未解決
+スレッドを物語全体設計と照合します。
+
+```text
+output/<run-id>/artifacts/story-requirements.json
+output/<run-id>/artifacts/story-beats.draft.json
+output/<run-id>/artifacts/story-beat-review.json
+output/<run-id>/artifacts/story-beats.reviewed.json
+output/<run-id>/artifacts/story-plot.draft.json
+output/<run-id>/artifacts/story-plot-review.json
+output/<run-id>/artifacts/story-plot.reviewed.json
+output/<run-id>/artifacts/story-design.json
+output/<run-id>/artifacts/story-scenes.draft.json
+output/<run-id>/artifacts/story-scene-review.json
+output/<run-id>/artifacts/story-scenes.reviewed.json
+output/<run-id>/artifacts/story-chapters.draft.json
+output/<run-id>/artifacts/story-chapter-review.json
+output/<run-id>/artifacts/story-chapters.reviewed.json
+output/<run-id>/artifacts/scenario-outline.json
+output/<run-id>/artifacts/scenario-outline-traceability.json
+```
+
+ローカルの決定的モックで実行する例です。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.config.json `
+  --input examples/input.json `
+  --run-id beat-first-sample
+```
+
+途中から再開する場合も通常の`--from-step`を使用します。
+
+Step 04のサブセクションチェックポイントを再利用するときは、保存済みの
+`state_after`を直前の累積状態と本文出力から再計算します。再計算結果が一致
+しないチェックポイントは破棄し、そのサブセクションを再生成します。
+
+```powershell
+python run_pipeline.py `
+  --config examples/pipeline.beat-first.config.json `
+  --input examples/input.json `
+  --run-id beat-first-sample `
+  --from-step step-02d-build-story-plot
+```
+
+`require_human_review=true`の場合は、章監査と全成果物間検証が成功した後、
+02kの本文用アウトライン変換へ進む前に停止します。
+
 Step 06を単独で実行する場合、メモリ上にないStep 01〜05の生成結果は
 `artifacts/step-NN-*.json` から自動的に読み込まれます。画像マニフェストのパスは
 runディレクトリを基準に解決され、HTML生成前に画像ファイルの存在が確認されます。
@@ -366,6 +444,37 @@ python compare_prompt_runs.py output/run-baseline output/run-candidate
 ```
 
 比較結果には、試行回数、失敗数、実行時間、入出力トークン、成果物変更の差分が表示されます。
+
+## 固定構造とビート先行の自動比較
+
+同じ入力を固定構造とビート先行で生成し、構造・重複・因果関係・本文イベント完了状況・
+シーン種別の偏り・文章量・再試行・トークン・実行時間を一括比較できます。
+
+```powershell
+python compare_pipeline_modes.py `
+  --input examples/input.json `
+  --fixed-config examples/pipeline.config.json `
+  --beat-first-config examples/pipeline.beat-first.config.json `
+  --comparison-id mock-structure-comparison
+```
+
+OpenAIプロバイダで比較する場合は、設定ファイルを
+`examples/pipeline.openai.config.json` と
+`examples/pipeline.beat-first.openai.config.json` に置き換えます。両runと比較結果は
+それぞれ `output/<comparison-id>-fixed`、`output/<comparison-id>-beat-first`、
+`output/comparisons/<comparison-id>/` に保存されます。
+
+完了済みrunだけを再分析する場合:
+
+```powershell
+python compare_pipeline_modes.py `
+  --fixed-run output/existing-fixed-run `
+  --beat-first-run output/existing-beat-first-run `
+  --comparison-id existing-runs-comparison
+```
+
+`quality_signals` は「少ないほど望ましい」診断指標ごとの優位を示します。作品全体の
+優劣は自動決定せず、JSONとMarkdownの結果を判断材料として残します。
 
 ## 出力ファイル
 

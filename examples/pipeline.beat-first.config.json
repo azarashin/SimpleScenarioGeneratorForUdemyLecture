@@ -1,0 +1,12 @@
+{
+  "beat_first_outline": {
+    "enabled": true,
+    "require_human_review": false
+  },
+  "text_generation": {
+    "provider": "mock",
+    "model": "gpt-5.3-codex",
+    "timeout_seconds": 60,
+    "api_key_env": "TEXT_GENERATION_API_KEY"
+  }
+}

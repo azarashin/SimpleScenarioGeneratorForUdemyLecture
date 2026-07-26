@@ -1,0 +1,791 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from .beat_first_validation import validate_beat_first_artifacts
+from .beat_first_outline_conversion import convert_beat_first_outline
+from .input_normalization import (
+    normalize_story_rules,
+    validate_structure_settings,
+)
+from .story_scene_validation import validate_story_scenes
+from .story_chapter_validation import validate_story_chapters
+from .text_generation import ScenarioBodyMockTextGenerationProvider
+from .types import Step, StepContext, StepResult
+
+
+_ROOT = Path(__file__).resolve().parent.parent
+_SCHEMAS = _ROOT / "schemas"
+_GOLDEN = _ROOT / "examples" / "beat-first"
+
+
+class _BeatFirstGenerationStep(Step):
+    artifact_key: str
+    artifact_schema_name: str
+    canonical_filename: str
+    mock_filename: str
+    response_name: str
+    prompt_version = "v1"
+
+    def artifact_filename(self) -> str:
+        return self.canonical_filename
+
+    def artifact_payload(self, output: dict[str, Any]) -> Any:
+        return output[self.artifact_key]
+
+    def restore_artifact(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise ValueError(f"{self.canonical_filename} must contain a JSON object")
+        return {self.artifact_key: payload}
+
+    def run(self, context: StepContext) -> StepResult:
+        prompt = self._build_prompt(context)
+        temperature = context.config.temperature_for(self.name)
+        if isinstance(
+            context.text_generation_provider,
+            ScenarioBodyMockTextGenerationProvider,
+        ):
+            artifact = json.loads(
+                (_GOLDEN / self.mock_filename).read_text(encoding="utf-8")
+            )
+            model = "beat-first-golden-mock"
+            input_tokens = max(1, len(prompt) // 4)
+            output_tokens = max(
+                1, len(json.dumps(artifact, ensure_ascii=False)) // 4
+            )
+        else:
+            response_schema = _load_dereferenced_schema(self.artifact_schema_name)
+            api_schema = _strict_api_schema(response_schema)
+            response = context.text_generation_provider.generate_json(
+                prompt=prompt,
+                model=context.config.text_generation.model,
+                temperature=temperature,
+                response_schema=api_schema,
+                response_name=self.response_name,
+            )
+            artifact = _strip_optional_nulls(response.data, response_schema)
+            model = response.model
+            input_tokens = response.input_tokens
+            output_tokens = response.output_tokens
+
+        self._validate_semantics(context, artifact)
+        return StepResult(
+            output={self.artifact_key: artifact},
+            prompt=prompt,
+            prompt_version=self.prompt_version,
+            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            model=model,
+            temperature=temperature,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            metadata={"canonical_artifact": self.canonical_filename},
+        )
+
+    def _build_prompt(self, context: StepContext) -> str:
+        raise NotImplementedError
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        del context, artifact
+
+    @staticmethod
+    def _json(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False, indent=2)
+
+
+class OrganizeStoryRequirementsStep(_BeatFirstGenerationStep):
+    name = "step-02a-organize-story-requirements"
+    schema_name = "step-02a-organize-story-requirements.schema.json"
+    input_keys = ("input", "character_profiles")
+    artifact_key = "story_requirements"
+    artifact_schema_name = "story-requirements.schema.json"
+    canonical_filename = "story-requirements.json"
+    mock_filename = "story-requirements.json"
+    response_name = "story_requirements"
+
+    def prepare_context(self, context: StepContext) -> None:
+        scenario_idea = context.shared_data["input"]["scenario_idea"]
+        normalize_story_rules(scenario_idea)
+        validate_structure_settings(
+            scenario_idea,
+            beat_first_enabled=True,
+        )
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Organize explicit story requirements without inventing a plot.\n\n"
+            "PIPELINE INPUT\n"
+            f"{self._json(context.shared_data['input'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Preserve only requirements supported by input, user clarification, or "
+            "system defaults.\n"
+            "- Separate hard requirements from preferences.\n"
+            "- Record ambiguity and conflicts in open_issues.\n"
+            "- Treat preferred_chapter_count as a preference, max_chapter_count and "
+            "max_scenes_per_chapter as upper bounds, and target_total_length as a "
+            "length preference. Fixed legacy counts are not fill quotas.\n"
+            "- Do not decide chapters, scenes, a climax, or an unrequested ending.\n"
+            "- Return only one JSON object matching story-requirements.schema.json."
+        )
+
+
+class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
+    name = "step-02b-generate-story-beats"
+    schema_name = "step-02b-generate-story-beats.schema.json"
+    input_keys = ("story_requirements", "character_profiles")
+    artifact_key = "story_beats_draft"
+    artifact_schema_name = "story-beats.schema.json"
+    canonical_filename = "story-beats.draft.json"
+    mock_filename = "story-beats.reviewed.json"
+    response_name = "story_beats_draft"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Generate a draft causal list of story beats.\n\n"
+            "STORY REQUIREMENTS\n"
+            f"{self._json(context.shared_data['story_requirements'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- A beat is one meaningful state change, not a chapter or scene.\n"
+            "- Every beat needs a concrete goal, conflict, before state, turning "
+            "action, after state, and causal handoff.\n"
+            "- Do not add beats to satisfy a target count.\n"
+            "- Remove repeated warnings, explanations, decisions, and conclusions.\n"
+            "- Do not assign chapter, section, or scene numbers.\n"
+            "- Use only defined character IDs and requirement IDs.\n"
+            "- Return only one JSON object matching story-beats.schema.json."
+        )
+
+
+class BuildStoryPlotStep(_BeatFirstGenerationStep):
+    name = "step-02d-build-story-plot"
+    schema_name = "step-02d-build-story-plot.schema.json"
+    input_keys = ("story_requirements", "story_beats", "character_profiles")
+    artifact_key = "story_plot_draft"
+    artifact_schema_name = "story-plot.schema.json"
+    canonical_filename = "story-plot.draft.json"
+    mock_filename = "story-plot.reviewed.json"
+    response_name = "story_plot_draft"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Build a draft plot from reviewed story beats.\n\n"
+            "STORY REQUIREMENTS\n"
+            f"{self._json(context.shared_data['story_requirements'])}\n\n"
+            "REVIEWED STORY BEATS\n"
+            f"{self._json(context.shared_data['story_beats'])}\n\n"
+            "Rules:\n"
+            "- Connect beats by therefore or but, not mere chronology.\n"
+            "- Every reviewed beat must occur exactly once in main_beat_ids.\n"
+            "- Make the climax a result of prior choices and consequences.\n"
+            "- Track every plot thread from opening through resolution or an explicit "
+            "intentional non-resolution.\n"
+            "- Plot-thread membership must exactly match each beat's "
+            "affected_plot_thread_ids: include a beat in a thread if and only if "
+            "that beat declares the thread. Do not infer additional memberships.\n"
+            "- Give every hard requirement one coverage decision.\n"
+            "- Do not create chapters or scenes.\n"
+            "- Return only one JSON object matching story-plot.schema.json."
+        )
+
+
+class _BeatFirstReviewStep(Step):
+    primary_key: str
+    primary_filename: str
+    report_key: str
+    report_filename: str
+    response_name: str
+    mock_primary_filename: str
+    mock_report_extra: dict[str, Any] = {}
+
+    def artifact_filename(self) -> str:
+        return self.primary_filename
+
+    def artifact_payload(self, output: dict[str, Any]) -> Any:
+        return output[self.primary_key]
+
+    def restore_artifact(self, payload: Any) -> dict[str, Any]:
+        return {self.primary_key: payload}
+
+    def supplementary_artifacts(self, output: dict[str, Any]) -> dict[str, Any]:
+        return {self.report_filename: output[self.report_key]}
+
+    def run(self, context: StepContext) -> StepResult:
+        prompt = self._build_prompt(context)
+        temperature = context.config.temperature_for(self.name)
+        if isinstance(
+            context.text_generation_provider,
+            ScenarioBodyMockTextGenerationProvider,
+        ):
+            primary = json.loads(
+                (_GOLDEN / self.mock_primary_filename).read_text(encoding="utf-8")
+            )
+            report = {
+                "passed": True,
+                "summary": "Deterministic golden artifact passed semantic review.",
+                "findings": [],
+                **self.mock_report_extra,
+            }
+            model = "beat-first-golden-mock"
+            input_tokens = max(1, len(prompt) // 4)
+            output_tokens = max(1, len(json.dumps(primary)) // 4)
+        else:
+            step_schema = _load_dereferenced_schema(self.schema_name)
+            response_schema = step_schema["properties"]["output"]
+            response = context.text_generation_provider.generate_json(
+                prompt=prompt,
+                model=context.config.text_generation.model,
+                temperature=temperature,
+                response_schema=_strict_api_schema(response_schema),
+                response_name=self.response_name,
+            )
+            normalized = _strip_optional_nulls(response.data, response_schema)
+            primary = normalized[self.primary_key]
+            report = normalized[self.report_key]
+            model = response.model
+            input_tokens = response.input_tokens
+            output_tokens = response.output_tokens
+        output = {self.primary_key: primary, self.report_key: report}
+        if not report["passed"]:
+            detail = report["summary"]
+            findings = report.get("findings", [])
+            if findings:
+                first = findings[0]
+                reason = first.get("reason") or first.get("message")
+                instruction = first.get("instruction")
+                if reason:
+                    detail += f"; first finding: {reason}"
+                if instruction:
+                    detail += f"; required correction: {instruction}"
+            raise ValueError(
+                f"{self.report_filename} reports unresolved semantic findings: "
+                f"{detail}"
+            )
+        self._validate_review(context, primary, report)
+        return StepResult(
+            output=output,
+            prompt=prompt,
+            prompt_version="v1",
+            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            model=model,
+            temperature=temperature,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+
+    def _build_prompt(self, context: StepContext) -> str:
+        raise NotImplementedError
+
+    def _validate_review(
+        self,
+        context: StepContext,
+        primary: dict[str, Any],
+        report: dict[str, Any],
+    ) -> None:
+        del context, primary, report
+
+
+class ReviewStoryBeatsStep(_BeatFirstReviewStep):
+    name = "step-02c-review-story-beats"
+    schema_name = "step-02c-review-story-beats.schema.json"
+    input_keys = ("story_requirements", "story_beats_draft", "character_profiles")
+    primary_key = "story_beats"
+    primary_filename = "story-beats.reviewed.json"
+    report_key = "story_beat_review"
+    report_filename = "story-beat-review.json"
+    response_name = "story_beat_review"
+    mock_primary_filename = "story-beats.reviewed.json"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit and revise the draft story beats. Return both a review report and "
+            "the complete reviewed beat artifact.\n\nSTORY REQUIREMENTS\n"
+            f"{json.dumps(context.shared_data['story_requirements'], ensure_ascii=False, indent=2)}"
+            "\n\nDRAFT STORY BEATS\n"
+            f"{json.dumps(context.shared_data['story_beats_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nDetect missing state changes, repeated facts or warnings, weak turning "
+            "actions, unexplained causes, offscreen key events, and removable beats. "
+            "Apply every necessary merge, removal, addition, or revision in story_beats. "
+            "Preserve hard requirements and do not create chapters or scenes."
+        )
+
+    def _validate_review(
+        self,
+        context: StepContext,
+        primary: dict[str, Any],
+        report: dict[str, Any],
+    ) -> None:
+        draft_ids = {
+            beat["beat_id"] for beat in context.shared_data["story_beats_draft"]["beats"]
+        }
+        reviewed_ids = {beat["beat_id"] for beat in primary["beats"]}
+        known_ids = draft_ids | reviewed_ids
+        requirement_ids = {
+            item["requirement_id"]
+            for item in context.shared_data["story_requirements"]["requirements"]
+        }
+        for finding in report["findings"]:
+            unknown_beats = set(finding["target_beat_ids"]) - known_ids
+            if unknown_beats:
+                raise ValueError(
+                    f"Beat review finding references unknown beats: {sorted(unknown_beats)}"
+                )
+            unknown_requirements = (
+                set(finding["requirement_ids_to_preserve"]) - requirement_ids
+            )
+            if unknown_requirements:
+                raise ValueError(
+                    "Beat review finding references unknown requirements: "
+                    f"{sorted(unknown_requirements)}"
+                )
+
+
+class ReviewStoryPlotStep(_BeatFirstReviewStep):
+    name = "step-02e-review-story-plot"
+    schema_name = "step-02e-review-story-plot.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_beats",
+        "story_plot_draft",
+        "character_profiles",
+    )
+    primary_key = "story_plot"
+    primary_filename = "story-plot.reviewed.json"
+    report_key = "story_plot_review"
+    report_filename = "story-plot-review.json"
+    response_name = "story_plot_review"
+    mock_primary_filename = "story-plot.reviewed.json"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit and revise the draft plot. Return both a review report and the "
+            "complete reviewed plot artifact.\n\nSTORY REQUIREMENTS\n"
+            f"{json.dumps(context.shared_data['story_requirements'], ensure_ascii=False, indent=2)}"
+            "\n\nREVIEWED STORY BEATS\n"
+            f"{json.dumps(context.shared_data['story_beats'], ensure_ascii=False, indent=2)}"
+            "\n\nDRAFT STORY PLOT\n"
+            f"{json.dumps(context.shared_data['story_plot_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nDetect causal gaps, passive protagonist structure, weak consequences, "
+            "stalled or unrelated threads, an unearned climax, resolution mismatch, "
+            "and coincidental rescue. Ensure plot_threads[].beat_ids exactly match "
+            "the reviewed beats' affected_plot_thread_ids in both directions; remove "
+            "any inferred membership that the beat does not declare. Apply every "
+            "correction in story_plot without creating chapters or scenes."
+        )
+
+    def _validate_review(
+        self,
+        context: StepContext,
+        primary: dict[str, Any],
+        report: dict[str, Any],
+    ) -> None:
+        del report
+        beat_memberships = {
+            (beat["beat_id"], thread_id)
+            for beat in context.shared_data["story_beats"]["beats"]
+            for thread_id in beat["affected_plot_thread_ids"]
+        }
+        thread_memberships = {
+            (beat_id, thread["thread_id"])
+            for thread in primary["plot_threads"]
+            for beat_id in thread["beat_ids"]
+        }
+        missing_from_plot = sorted(beat_memberships - thread_memberships)
+        undeclared_by_beats = sorted(thread_memberships - beat_memberships)
+        if missing_from_plot or undeclared_by_beats:
+            details: list[str] = []
+            if missing_from_plot:
+                details.append(
+                    "missing from plot threads: "
+                    + ", ".join(
+                        f"{beat_id}/{thread_id}"
+                        for beat_id, thread_id in missing_from_plot[:8]
+                    )
+                )
+            if undeclared_by_beats:
+                details.append(
+                    "not declared by beats: "
+                    + ", ".join(
+                        f"{beat_id}/{thread_id}"
+                        for beat_id, thread_id in undeclared_by_beats[:8]
+                    )
+                )
+            raise ValueError(
+                "Reviewed plot thread membership does not match reviewed beats ("
+                + "; ".join(details)
+                + ")."
+            )
+        requirements_by_id = {
+            requirement["requirement_id"]: requirement
+            for requirement in context.shared_data["story_requirements"]["requirements"]
+        }
+        invalid_coverage: list[str] = []
+        for coverage in primary["requirement_coverage"]:
+            requirement = requirements_by_id.get(coverage["requirement_id"])
+            if requirement is None or requirement["obligation"] != "must":
+                continue
+            deferred = requirement["category"] in {"length", "structure"}
+            if coverage["status"] == "satisfied":
+                continue
+            if deferred and coverage["status"] == "not_applicable":
+                continue
+            invalid_coverage.append(coverage["requirement_id"])
+        if invalid_coverage:
+            raise ValueError(
+                "Reviewed plot leaves hard narrative requirements unsatisfied: "
+                f"{sorted(invalid_coverage)}"
+            )
+
+
+class FinalizeStoryDesignStep(_BeatFirstGenerationStep):
+    name = "step-02f-finalize-story-design"
+    schema_name = "step-02f-finalize-story-design.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_beats",
+        "story_plot",
+        "character_profiles",
+    )
+    artifact_key = "story_design"
+    artifact_schema_name = "story-design.schema.json"
+    canonical_filename = "story-design.json"
+    mock_filename = "story-design.json"
+    response_name = "story_design"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Finalize the whole-story design from an already reviewed plot.\n\n"
+            "STORY REQUIREMENTS\n"
+            f"{self._json(context.shared_data['story_requirements'])}\n\n"
+            "REVIEWED STORY BEATS\n"
+            f"{self._json(context.shared_data['story_beats'])}\n\n"
+            "REVIEWED STORY PLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Preserve plot_id, central_question, initial_state, and final_state.\n"
+            "- Derive theme progression, character and relationship arcs, "
+            "foreshadowing, information reveals, and continuity constraints from "
+            "existing beats.\n"
+            "- Add scene assembly requirements, but do not create scenes or chapters.\n"
+            "- Reference only existing beat and character IDs.\n"
+            "- Return only one JSON object matching story-design.schema.json."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_beat_first_artifacts(
+            requirements=context.shared_data["story_requirements"],
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            design=artifact,
+        )
+
+
+class AssembleStoryScenesStep(_BeatFirstGenerationStep):
+    name = "step-02g-assemble-story-scenes"
+    schema_name = "step-02g-assemble-story-scenes.schema.json"
+    input_keys = ("story_beats", "story_plot", "story_design", "character_profiles")
+    artifact_key = "story_scenes_draft"
+    artifact_schema_name = "story-scenes.schema.json"
+    canonical_filename = "story-scenes.draft.json"
+    mock_filename = "story-scenes.reviewed.json"
+    response_name = "story_scenes_draft"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Aggregate reviewed beats into draft dramatic scenes.\n\nREVIEWED BEATS\n"
+            f"{self._json(context.shared_data['story_beats'])}\n\nPLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\nSTORY DESIGN\n"
+            f"{self._json(context.shared_data['story_design'])}\n\n"
+            "Combine beats when time, place, goal, and conflict remain continuous. "
+            "Split when goal, strategy, viewpoint, or conflict changes. Assign every "
+            "beat exactly once, preserve plot order, and do not create chapters."
+        )
+
+
+class ReviewStoryScenesStep(_BeatFirstReviewStep):
+    name = "step-02h-review-story-scenes"
+    schema_name = "step-02h-review-story-scenes.schema.json"
+    input_keys = (
+        "story_beats", "story_plot", "story_design",
+        "story_scenes_draft", "character_profiles",
+    )
+    primary_key = "story_scenes"
+    primary_filename = "story-scenes.reviewed.json"
+    report_key = "story_scene_review"
+    report_filename = "story-scene-review.json"
+    response_name = "story_scene_review"
+    mock_primary_filename = "story-scenes.reviewed.json"
+    mock_report_extra = {"warnings": []}
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit and revise draft scenes. Return a review report and complete "
+            "reviewed scenes.\n\nDRAFT SCENES\n"
+            f"{json.dumps(context.shared_data['story_scenes_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nDetect missing state change, repeated conclusions or warnings, "
+            "offscreen key events, unjustified participants, missing consequences, "
+            "deletable scenes, unnecessary splits, and overloaded conflicts.\n\n"
+            "Rules:\n"
+            "- Apply every blocking correction to the returned story_scenes; do not "
+            "only describe corrections in findings.\n"
+            "- Findings document changes already applied to the returned scenes. "
+            "Warnings are non-blocking diversity observations.\n"
+            "- Set passed=true when the returned revised scenes have no unresolved "
+            "blocking issue, even when the original draft required corrections.\n"
+            "- Set passed=false only when a blocking issue cannot be corrected in "
+            "story_scenes, and explain that remaining issue in the first finding.\n"
+            "- Assign every beat exactly once, preserve plot order, and reference "
+            "only existing beat and character IDs."
+        )
+
+    def _validate_review(
+        self, context: StepContext, primary: dict[str, Any], report: dict[str, Any]
+    ) -> None:
+        scene_ids = {scene["scene_id"] for scene in primary["scenes"]}
+        for finding in report["findings"]:
+            unknown = set(finding["target_scene_ids"]) - scene_ids
+            if unknown:
+                raise ValueError(f"Scene review references unknown scenes: {sorted(unknown)}")
+        validate_story_scenes(
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            design=context.shared_data["story_design"],
+            scenes=primary,
+        )
+
+
+class AssembleStoryChaptersStep(_BeatFirstGenerationStep):
+    name = "step-02i-assemble-story-chapters"
+    schema_name = "step-02i-assemble-story-chapters.schema.json"
+    input_keys = ("story_requirements", "story_plot", "story_design", "story_scenes", "character_profiles")
+    artifact_key = "story_chapters_draft"
+    artifact_schema_name = "story-chapters.schema.json"
+    canonical_filename = "story-chapters.draft.json"
+    mock_filename = "story-chapters.reviewed.json"
+    response_name = "story_chapters_draft"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        structure_settings = context.shared_data["input"]["scenario_idea"].get(
+            "target_length", {}
+        )
+        return (
+            "Assemble reviewed scenes into draft chapters based on dramatic stages "
+            "and turning points, never equal scene counts.\n\nREVIEWED SCENES\n"
+            f"{self._json(context.shared_data['story_scenes'])}\n\nPLOT\n"
+            f"{self._json(context.shared_data['story_plot'])}\n\n"
+            "STRUCTURE PREFERENCES AND UPPER BOUNDS\n"
+            f"{self._json(structure_settings)}\n\n"
+            "Every scene must appear exactly once and in order. Each chapter needs "
+            "a question, goal, state change, turning point, and a cause for the next "
+            "chapter except the final chapter."
+        )
+
+
+class ReviewStoryChaptersStep(_BeatFirstReviewStep):
+    name = "step-02j-review-story-chapters"
+    schema_name = "step-02j-review-story-chapters.schema.json"
+    input_keys = ("story_plot", "story_design", "story_scenes", "story_chapters_draft")
+    primary_key = "story_chapters"
+    primary_filename = "story-chapters.reviewed.json"
+    report_key = "story_chapter_review"
+    report_filename = "story-chapter-review.json"
+    response_name = "story_chapter_review"
+    mock_primary_filename = "story-chapters.reviewed.json"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit and revise draft chapter boundaries. Return a review report and "
+            "complete reviewed chapters.\n\nDRAFT CHAPTERS\n"
+            f"{json.dumps(context.shared_data['story_chapters_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nReject chapters without a distinct question or turning point, page-"
+            "count-only splits, overloaded stages, repeated problems, weak handoffs, "
+            "and a final chapter that does not answer prior choices."
+        )
+
+    def _validate_review(
+        self, context: StepContext, primary: dict[str, Any], report: dict[str, Any]
+    ) -> None:
+        chapter_ids = {chapter["chapter_id"] for chapter in primary["chapters"]}
+        for finding in report["findings"]:
+            unknown = set(finding["target_chapter_ids"]) - chapter_ids
+            if unknown:
+                raise ValueError(f"Chapter review references unknown chapters: {sorted(unknown)}")
+        validate_story_chapters(
+            plot=context.shared_data["story_plot"],
+            scenes=context.shared_data["story_scenes"],
+            chapters=primary,
+            structure_settings=context.shared_data["input"]["scenario_idea"].get(
+                "target_length"
+            ),
+        )
+
+    def requires_review_after_success(self, context: StepContext) -> bool:
+        return context.config.beat_first_outline.require_human_review
+
+
+class ConvertToScenarioOutlineStep(Step):
+    name = "step-02k-convert-to-scenario-outline"
+    schema_name = "step-02k-convert-to-scenario-outline.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_beats",
+        "story_plot",
+        "story_design",
+        "story_scenes",
+        "story_chapters",
+    )
+
+    def artifact_filename(self) -> str:
+        return "scenario-outline.json"
+
+    def artifact_payload(self, output: dict[str, Any]) -> Any:
+        return output["scenario_outline"]
+
+    def restore_artifact(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise ValueError("scenario-outline.json must contain a JSON object")
+        return {"scenario_outline": payload}
+
+    def supplementary_artifacts(self, output: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "scenario-outline-traceability.json": output[
+                "scenario_outline_traceability"
+            ]
+        }
+
+    def run(self, context: StepContext) -> StepResult:
+        outline, traceability = convert_beat_first_outline(
+            requirements=context.shared_data["story_requirements"],
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
+            design=context.shared_data["story_design"],
+            scenes=context.shared_data["story_scenes"],
+            chapters=context.shared_data["story_chapters"],
+        )
+        return StepResult(
+            output={
+                "scenario_outline": outline,
+                "scenario_outline_traceability": traceability,
+            },
+            model="deterministic-beat-first-outline-converter",
+            temperature=context.config.temperature_for(self.name),
+            metadata={
+                "chapter_count": len(outline["chapters"]),
+                "section_count": sum(
+                    len(chapter["sections"]) for chapter in outline["chapters"]
+                ),
+                "event_count": sum(
+                    len(section["key_events"])
+                    for chapter in outline["chapters"]
+                    for section in chapter["sections"]
+                ),
+            },
+        )
+
+
+def build_beat_first_steps() -> list[Step]:
+    return [
+        OrganizeStoryRequirementsStep(),
+        GenerateStoryBeatsStep(),
+        ReviewStoryBeatsStep(),
+        BuildStoryPlotStep(),
+        ReviewStoryPlotStep(),
+        FinalizeStoryDesignStep(),
+        AssembleStoryScenesStep(),
+        ReviewStoryScenesStep(),
+        AssembleStoryChaptersStep(),
+        ReviewStoryChaptersStep(),
+        ConvertToScenarioOutlineStep(),
+    ]
+
+
+def _load_dereferenced_schema(schema_name: str) -> dict[str, Any]:
+    document = json.loads((_SCHEMAS / schema_name).read_text(encoding="utf-8"))
+    return _dereference_schema(document, document)
+
+
+def _dereference_schema(value: Any, document: dict[str, Any]) -> Any:
+    if isinstance(value, list):
+        return [_dereference_schema(item, document) for item in value]
+    if not isinstance(value, dict):
+        return value
+    reference = value.get("$ref")
+    if reference:
+        if reference.startswith("#"):
+            target_document = document
+            pointer = reference[1:]
+        else:
+            filename, _, pointer = reference.partition("#")
+            target_document = json.loads(
+                (_SCHEMAS / filename).read_text(encoding="utf-8")
+            )
+        target: Any = target_document
+        for part in pointer.strip("/").split("/") if pointer else ():
+            target = target[part.replace("~1", "/").replace("~0", "~")]
+        siblings = {key: item for key, item in value.items() if key != "$ref"}
+        resolved = _dereference_schema(target, target_document)
+        if siblings:
+            resolved = {**resolved, **_dereference_schema(siblings, document)}
+        return resolved
+    return {
+        key: _dereference_schema(item, document)
+        for key, item in value.items()
+        if key not in {"$schema", "$id", "$defs"}
+    }
+
+
+def _strict_api_schema(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_strict_api_schema(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {
+        key: _strict_api_schema(item)
+        for key, item in value.items()
+        if key not in {"allOf", "if", "then", "else", "uniqueItems"}
+    }
+    properties = result.get("properties")
+    if isinstance(properties, dict):
+        originally_required = set(value.get("required", ()))
+        strict_properties: dict[str, Any] = {}
+        for key, schema in properties.items():
+            strict_schema = schema
+            if key not in originally_required:
+                strict_schema = {"anyOf": [schema, {"type": "null"}]}
+            strict_properties[key] = strict_schema
+        result["properties"] = strict_properties
+        result["required"] = list(properties)
+        result["additionalProperties"] = False
+    return result
+
+
+def _strip_optional_nulls(value: Any, schema: dict[str, Any]) -> Any:
+    if isinstance(value, list):
+        item_schema = schema.get("items", {})
+        return [_strip_optional_nulls(item, item_schema) for item in value]
+    if not isinstance(value, dict):
+        return value
+    properties = schema.get("properties", {})
+    required = set(schema.get("required", ()))
+    normalized: dict[str, Any] = {}
+    for key, item in value.items():
+        property_schema = properties.get(key, {})
+        if item is None and key not in required:
+            continue
+        normalized[key] = _strip_optional_nulls(item, property_schema)
+    return normalized

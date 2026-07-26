@@ -6,7 +6,11 @@
     "premise": "失われた記憶を本として管理する図書館で、見習い司書が禁書事件に巻き込まれる。",
     "target_length": {
       "chapter_count": 2,
-      "sections_per_chapter": 2
+      "sections_per_chapter": 2,
+      "preferred_chapter_count": 4,
+      "max_chapter_count": 5,
+      "max_scenes_per_chapter": 3,
+      "target_total_length": 30000
     }
   },
   "character_overviews": [

@@ -105,6 +105,50 @@ def test_scenario_state_merges_durable_updates_into_compact_state() -> None:
     assert state["plan_progress"]["last_planned_state_summary"] is None
 
 
+def test_thread_opened_and_resolved_by_same_event_does_not_remain_open() -> None:
+    section = _section()
+    section["state_updates"]["unresolved_plot_threads"] = ["thread-one-beat"]
+    section["state_updates"]["resolved_plot_threads"] = ["thread-one-beat"]
+    outline_section = {
+        "section_no": 1,
+        "key_events": [
+            {
+                "event_id": "phase-1-beat-1",
+                "description": "A self-contained question is answered.",
+            }
+        ],
+        "subsections": [
+            {
+                "key_events": [
+                    {
+                        "event_id": "phase-1-beat-1",
+                        "description": "A self-contained question is answered.",
+                    }
+                ],
+                "planned_state_updates": {
+                    "opened_thread_ids": ["thread-one-beat"],
+                    "resolved_thread_ids": ["thread-one-beat"],
+                    "planted_clue_ids": [],
+                    "paid_off_clue_ids": [],
+                    "character_arc_changes": [],
+                    "resulting_state_summary": "The question is settled.",
+                },
+            }
+        ],
+    }
+
+    state = advance_scenario_state(
+        create_initial_scenario_state({"c001", "c002"}),
+        chapter_no=1,
+        subsection_no=1,
+        outline_section=outline_section,
+        generated_section=section,
+    )
+
+    assert state["unresolved_plot_threads"] == []
+    assert state["plan_progress"]["open_thread_ids"] == []
+
+
 def test_scenario_state_rejects_updates_for_unknown_characters() -> None:
     section = _section()
     section["state_updates"]["character_locations"] = [

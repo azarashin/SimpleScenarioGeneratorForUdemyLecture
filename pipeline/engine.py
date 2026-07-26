@@ -95,9 +95,10 @@ class StepExecutionEngine:
                         and existing.artifact_path
                         and Path(existing.artifact_path).exists()
                     ):
-                        output = json.loads(
+                        payload = json.loads(
                             Path(existing.artifact_path).read_text(encoding="utf-8")
                         )
+                        output = step.restore_artifact(payload)
                         context.shared_data.update(output)
                         context.trace_logger.log(
                             {
@@ -124,7 +125,8 @@ class StepExecutionEngine:
             if should_skip:
                 artifact = Path(existing.artifact_path)
                 if artifact.exists():
-                    output = json.loads(artifact.read_text(encoding="utf-8"))
+                    payload = json.loads(artifact.read_text(encoding="utf-8"))
+                    output = step.restore_artifact(payload)
                     context.shared_data.update(output)
                     context.trace_logger.log(
                         {
@@ -174,7 +176,7 @@ class StepExecutionEngine:
                 "step": step.name,
                 "event": "pipeline_paused_for_review",
                 "artifact_path": str(
-                    Path(context.artifacts_dir) / f"{step.name}.json"
+                    Path(context.artifacts_dir) / step.artifact_filename()
                 ),
             }
         )
@@ -261,20 +263,17 @@ class StepExecutionEngine:
                         ),
                         "min_characters": (
                             context.config.scenario_body_generation.min_characters
-                            * context.config.scenario_body_generation.subsections_per_section
                         ),
                         "max_characters": (
                             context.config.scenario_body_generation.max_characters
-                            * context.config.scenario_body_generation.subsections_per_section
                         ),
                         "min_dialogue_blocks": (
                             context.config.scenario_body_generation.min_dialogue_blocks
-                            * context.config.scenario_body_generation.subsections_per_section
                         ),
                         "max_dialogue_blocks": (
                             context.config.scenario_body_generation.max_dialogue_blocks
-                            * context.config.scenario_body_generation.subsections_per_section
                         ),
+                        "scale_by_outline_subsections": True,
                         "require_event_mentions": (
                             context.config.scenario_body_generation.require_event_mentions
                         ),
@@ -296,14 +295,28 @@ class StepExecutionEngine:
                 )
                 elapsed_ms = int((time.perf_counter() - started) * 1000)
 
-                artifact_path = Path(context.artifacts_dir) / f"{step.name}.json"
+                artifact_path = Path(context.artifacts_dir) / step.artifact_filename()
                 artifact_path.parent.mkdir(parents=True, exist_ok=True)
                 temp_artifact_path = artifact_path.with_suffix(".tmp")
                 temp_artifact_path.write_text(
-                    json.dumps(result.output, ensure_ascii=False, indent=2),
+                    json.dumps(
+                        step.artifact_payload(result.output),
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
                     encoding="utf-8",
                 )
                 temp_artifact_path.replace(artifact_path)
+                for filename, payload in step.supplementary_artifacts(
+                    result.output
+                ).items():
+                    supplementary_path = Path(context.artifacts_dir) / filename
+                    supplementary_temp = supplementary_path.with_suffix(".tmp")
+                    supplementary_temp.write_text(
+                        json.dumps(payload, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    supplementary_temp.replace(supplementary_path)
 
                 context.shared_data.update(result.output)
                 context.state_store.upsert_step(

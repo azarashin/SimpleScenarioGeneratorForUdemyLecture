@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-scenes.schema.json",
+  "title": "Story Scenes",
+  "type": "object",
+  "required": ["plot_id", "scenes"],
+  "additionalProperties": false,
+  "properties": {
+    "plot_id": {"$ref": "story-plot.schema.json#/$defs/plotId"},
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["scene_id", "scene_title", "scene_goal", "conflict", "scene_type", "setting", "participating_character_ids", "included_beat_ids", "state_before", "state_after", "next_cause", "dramatic_function"],
+        "additionalProperties": false,
+        "properties": {
+          "scene_id": {"type": "string", "pattern": "^scene-[a-z0-9][a-z0-9-]*$"},
+          "scene_title": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "scene_goal": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "conflict": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "scene_type": {"enum": ["action", "decision", "confrontation", "discovery", "consequence", "relationship", "reflection", "exposition"]},
+          "setting": {
+            "type": "object",
+            "required": ["location_id", "location_name", "time"],
+            "additionalProperties": false,
+            "properties": {
+              "location_id": {"type": "string", "pattern": "^loc-[a-z0-9][a-z0-9-]*$"},
+              "location_name": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+              "time": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+            }
+          },
+          "participating_character_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "common.schema.json#/$defs/characterId"}},
+          "included_beat_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "story-beats.schema.json#/$defs/beatId"}},
+          "state_before": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "state_after": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "next_cause": {"anyOf": [{"$ref": "common.schema.json#/$defs/nonEmptyString"}, {"type": "null"}]},
+          "dramatic_function": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }
+    }
+  }
+}

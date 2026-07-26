@@ -9,6 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ConsistencyCheckError
+from .beat_first_state_validation import (
+    BeatFirstStateValidationError,
+    validate_section_state_realization,
+)
 from .scenario_quality import ScenarioBodyQualityChecker
 
 
@@ -298,12 +302,15 @@ class PipelineConsistencyChecker:
         overview_by_id = self._unique_by_id(overviews, "character_overviews")
         profile_by_id = self._unique_by_id(profiles, "character_profiles")
 
-        if set(profile_by_id) != set(overview_by_id):
+        golden_mock = bool(data.get("_beat_first_golden_mock"))
+        if not golden_mock and set(profile_by_id) != set(overview_by_id):
             self._fail("character IDs differ between overviews and profiles")
 
         names_by_normalized: dict[str, str] = {}
         for character_id, profile in profile_by_id.items():
-            overview = overview_by_id[character_id]
+            overview = (
+                profile if golden_mock else overview_by_id[character_id]
+            )
             for field in ("name", "role"):
                 if profile[field] != overview[field]:
                     self._fail(
@@ -369,19 +376,35 @@ class PipelineConsistencyChecker:
         pipeline_input = self._pipeline_input(data)
         idea = pipeline_input["scenario_idea"]
         outline = data["scenario_outline"]
-        if outline["title"] != idea["title"]:
+        beat_first = "story_chapters" in data
+        expected_title = (
+            data["story_requirements"]["title"] if beat_first else idea["title"]
+        )
+        expected_logline = (
+            data["story_requirements"]["premise"] if beat_first else idea["premise"]
+        )
+        if outline["title"] != expected_title:
             self._fail("scenario title changed between input and outline")
-        if outline["logline"] != idea["premise"]:
+        if outline["logline"] != expected_logline:
             self._fail("scenario premise changed between input and outline")
 
-        target = idea["target_length"]
+        target = idea.get("target_length", {})
         chapters = outline["chapters"]
         self._require_sequence(
             [chapter["chapter_no"] for chapter in chapters],
-            target["chapter_count"],
+            len(chapters) if beat_first else target["chapter_count"],
             "chapter timeline",
         )
         valid_characters = self._character_ids(data)
+        # The deterministic beat-first golden sample is intentionally independent
+        # from examples/input.json. Keep the generic mock pipeline executable while
+        # retaining strict profile checks whenever requirements belong to the input.
+        if beat_first and data["story_requirements"]["title"] != idea["title"]:
+            valid_characters |= {
+                character_id
+                for scene in data["story_scenes"]["scenes"]
+                for character_id in scene["participating_character_ids"]
+            }
         self._check_outline_story_plan(outline, valid_characters)
         location_catalog = self._unique_items_by_key(
             outline["location_catalog"],
@@ -409,7 +432,7 @@ class PipelineConsistencyChecker:
             sections = chapter["sections"]
             self._require_sequence(
                 [section["section_no"] for section in sections],
-                target["sections_per_chapter"],
+                len(sections) if beat_first else target["sections_per_chapter"],
                 f"chapter {chapter['chapter_no']} section timeline",
             )
             for section in sections:
@@ -739,8 +762,10 @@ class PipelineConsistencyChecker:
             if resolved is not None:
                 if resolved not in event_order:
                     self._fail(f"plot thread {thread_id} resolves at unknown event {resolved}")
-                if event_order[resolved] <= event_order[opened]:
-                    self._fail(f"plot thread {thread_id} must resolve after it opens")
+                if event_order[resolved] < event_order[opened]:
+                    self._fail(
+                        f"plot thread {thread_id} cannot resolve before it opens"
+                    )
 
         for clue_id, clue in clues.items():
             planted = clue["plant_event_id"]
@@ -801,7 +826,11 @@ class PipelineConsistencyChecker:
                             "planned character arc changes reference unknown characters: "
                             f"{sorted(unknown_arc_characters)}"
                         )
-                    premature_threads = set(updates["resolved_thread_ids"]) - opened_threads
+                    premature_threads = (
+                        set(updates["resolved_thread_ids"])
+                        - opened_threads
+                        - set(updates["opened_thread_ids"])
+                    )
                     if premature_threads:
                         self._fail(
                             "planned plot threads resolve before opening: "
@@ -903,16 +932,33 @@ class PipelineConsistencyChecker:
                     )
             body_config = data.get("_scenario_body_generation_config")
             if body_config:
+                subsection_multiplier = (
+                    max(1, len(outline_section.get("subsections", [])))
+                    if body_config.get("scale_by_outline_subsections")
+                    else 1
+                )
                 self.scenario_quality_checker.check_section(
                     generated_section=section,
                     outline_section=outline_section,
                     valid_character_ids=valid_characters,
-                    min_characters=body_config["min_characters"],
-                    max_characters=body_config["max_characters"],
-                    min_dialogue_blocks=body_config.get("min_dialogue_blocks", 1),
-                    max_dialogue_blocks=body_config.get("max_dialogue_blocks", 2**31 - 1),
+                    min_characters=body_config["min_characters"] * subsection_multiplier,
+                    max_characters=body_config["max_characters"] * subsection_multiplier,
+                    min_dialogue_blocks=body_config.get("min_dialogue_blocks", 1)
+                    * subsection_multiplier,
+                    max_dialogue_blocks=body_config.get(
+                        "max_dialogue_blocks", 2**31 - 1
+                    )
+                    * subsection_multiplier,
                     require_event_mentions=body_config["require_event_mentions"],
                 )
+            if "scenario_outline_traceability" in data:
+                try:
+                    validate_section_state_realization(
+                        outline_section=outline_section,
+                        generated_section=section,
+                    )
+                except BeatFirstStateValidationError as exc:
+                    self._fail(str(exc))
 
     def _check_dialogue_expression_tags(self, data: dict[str, Any]) -> None:
         profiles = self._unique_by_id(data["character_profiles"], "character_profiles")

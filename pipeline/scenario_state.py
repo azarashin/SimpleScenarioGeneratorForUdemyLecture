@@ -103,14 +103,14 @@ def advance_scenario_state(
     state["occurred_events"] = occurred_events
 
     resolved = set(updates["resolved_plot_threads"])
-    unresolved = [
+    state["unresolved_plot_threads"] = [
         thread
-        for thread in state["unresolved_plot_threads"]
+        for thread in _merge_strings(
+            state["unresolved_plot_threads"],
+            updates["unresolved_plot_threads"],
+        )
         if thread not in resolved
     ]
-    state["unresolved_plot_threads"] = _merge_strings(
-        unresolved, updates["unresolved_plot_threads"]
-    )
     planned = _planned_updates_for_completed_events(
         outline_section, completed_event_ids
     )
@@ -118,14 +118,15 @@ def advance_scenario_state(
     progress["completed_event_ids"] = _merge_strings(
         progress["completed_event_ids"], completed_event_id_list
     )
-    progress["open_thread_ids"] = _merge_strings(
-        [
-            item
-            for item in progress["open_thread_ids"]
-            if item not in set(planned["resolved_thread_ids"])
-        ],
-        planned["opened_thread_ids"],
-    )
+    resolved_planned = set(planned["resolved_thread_ids"])
+    progress["open_thread_ids"] = [
+        item
+        for item in _merge_strings(
+            progress["open_thread_ids"],
+            planned["opened_thread_ids"],
+        )
+        if item not in resolved_planned
+    ]
     progress["planted_clue_ids"] = _merge_strings(
         progress["planted_clue_ids"], planned["planted_clue_ids"]
     )

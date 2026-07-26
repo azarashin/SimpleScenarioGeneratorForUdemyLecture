@@ -107,6 +107,7 @@ def main() -> None:
         build_minimal_steps(
             include_planning_input_generation=not is_structured_input,
             include_scenario_review=config.scenario_review.enabled,
+            include_beat_first_outline=config.beat_first_outline.enabled,
         )
     )
     try:

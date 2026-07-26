@@ -9,6 +9,17 @@
 - `ai-character-profiles.schema.json`: Step 01がStructured Outputsで生成する詳細人物設定
 - `character-profiles.schema.json`: 登場人物プロフィール
 - `scenario-outline.schema.json`: シナリオアウトライン
+- `story-requirements.schema.json`: 入力から抽出した、変更してはならない物語要件
+- `story-beats.schema.json`: 章・節へ編成する前の状態変化の列
+- `story-plot.schema.json`: 監査済みビートの因果構造とプロットスレッド
+- `story-design.schema.json`: プロット監査後に確定する物語全体設計
+- `story-beat-review.schema.json`: ビート候補の意味監査報告
+- `story-plot-review.schema.json`: プロットの意味監査報告
+- `story-scenes.schema.json`: 監査済みビートを集約したシーン列
+- `story-scene-review.schema.json`: シーン構成の意味監査報告
+- `story-chapters.schema.json`: 監査済みシーンを状態変化で編成した章構成
+- `story-chapter-review.schema.json`: 章境界と章間因果の意味監査報告
+- `scenario-outline-traceability.schema.json`: 章・シーン・ビートと本文用番号の対応表
 - `scenario-sections.schema.json`: 章・節ごとのシナリオ本文
 - `dialogue-expression-tags.schema.json`: セリフ単位の話者・表情タグ
 - `character-image-assets.schema.json`: キャラクター画像アセット
@@ -21,6 +32,17 @@
 - `step-00-generate-planning-input.schema.json`
 - `step-01-generate-character-profiles.schema.json`
 - `step-02-generate-outline.schema.json`
+- `step-02a-organize-story-requirements.schema.json`
+- `step-02b-generate-story-beats.schema.json`
+- `step-02c-review-story-beats.schema.json`
+- `step-02d-build-story-plot.schema.json`
+- `step-02e-review-story-plot.schema.json`
+- `step-02f-finalize-story-design.schema.json`
+- `step-02g-assemble-story-scenes.schema.json`
+- `step-02h-review-story-scenes.schema.json`
+- `step-02i-assemble-story-chapters.schema.json`
+- `step-02j-review-story-chapters.schema.json`
+- `step-02k-convert-to-scenario-outline.schema.json`
 - `step-03-generate-character-images.schema.json`
 - `step-04-generate-sections.schema.json`
 - `step-05-generate-dialogue-tags.schema.json`
@@ -36,3 +58,37 @@
 
 JSON Schemaへの適合だけでは、登場人物や時系列などの意味的な整合性までは保証できません。
 そのため、パイプラインではスキーマ検証後に整合性・品質検証も実施します。
+
+## ビート先行アウトラインの中間成果物
+
+ビート先行方式では、次の順に中間成果物を生成します。
+
+```text
+story-requirements
+  → story-beats
+  → story-plot
+  → story-design
+```
+
+- `story-requirements` は入力由来の必須・禁止事項と希望条件を保持します。AIが創作した展開を要件として追加しません。
+- `story-beats` は一つの意味ある状態変化を一ビートとして保持し、章・節・シーン番号を持ちません。
+- `story-plot` はビート間の因果、プロットスレッド、クライマックス、要件充足状況を保持します。
+- `story-design` は監査済みプロットを基に、テーマ、人物アーク、伏線、情報開示、連続性、シーン編成条件を確定します。章・シーンそのものは後続工程で生成します。
+
+スキーマだけでは、別成果物に記載されたIDが実在するか、因果関係が循環していないか、必須要件がすべて網羅されているかまでは検証できません。これらは中間成果物間の意味検証で扱います。
+
+実運用に近い規模のJSON構造は、`examples/beat-first/` のゴールデンサンプルを参照してください。
+
+- `story-requirements.json`
+- `story-beats.reviewed.json`
+- `story-plot.reviewed.json`
+- `story-design.json`
+
+これらは同一作品の連続した中間成果物であり、`tests/test_beat_first_schemas.py` でスキーマ適合と基本的な相互参照を検証します。
+
+成果物間の正式な意味検証は `pipeline.beat_first_validation` が担当します。
+
+- `collect_beat_first_validation_issues(...)`: 全問題を構造化された一覧として返す
+- `validate_beat_first_artifacts(...)`: 問題がある場合に `BeatFirstValidationError` を送出する
+
+検証問題はエラーコード、成果物名、JSONパス、対象ID、メッセージを保持します。これにより、パイプラインの停止判定だけでなく、将来の局所再生成や修正プロンプトにも同じ検証結果を利用できます。

@@ -185,6 +185,7 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
             event["event_id"] for event in subsection["key_events"]
         ]
         purpose = subsection["subsection_purpose"]
+        planned_updates = subsection["planned_state_updates"]
         subsection_no = subsection["subsection_no"]
         previous_start = prompt.index(self.previous_state_marker) + len(
             self.previous_state_marker
@@ -262,15 +263,28 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
                     "state_updates": {
                         "character_locations": character_locations,
                         "possessions": [],
-                        "known_information": [events],
-                        "relationship_changes": [],
+                        "known_information": list(
+                            planned_updates["known_information"]
+                        ),
+                        "relationship_changes": list(
+                            planned_updates["relationship_changes"]
+                        ),
                         "introduced_entities": [],
-                        "unresolved_plot_threads": [],
-                        "resolved_plot_threads": [],
+                        "unresolved_plot_threads": list(
+                            planned_updates["opened_thread_ids"]
+                        ),
+                        "resolved_plot_threads": list(
+                            planned_updates["resolved_thread_ids"]
+                        ),
                         "completed_event_ids": completed_event_ids,
                         "continuity_summary": (
                             f"Chapter {chapter_no} section {section_no} beat "
                             f"{subsection_no} completed: {events}."
+                            + (
+                                f" {planned_updates['resulting_state_summary']}"
+                                if "BEAT_FIRST_STATE_CONTRACT" in prompt
+                                else ""
+                            )
                         ),
                     },
                 }

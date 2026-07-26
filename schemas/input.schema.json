@@ -8,7 +8,7 @@
   "properties": {
     "scenario_idea": {
       "type": "object",
-      "required": ["title", "genre", "theme", "premise", "target_length"],
+      "required": ["title", "genre", "theme", "premise"],
       "additionalProperties": false,
       "properties": {
         "title": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
@@ -27,11 +27,19 @@
         "audience": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
         "target_length": {
           "type": "object",
-          "required": ["chapter_count", "sections_per_chapter"],
+          "minProperties": 1,
           "additionalProperties": false,
+          "dependentRequired": {
+            "chapter_count": ["sections_per_chapter"],
+            "sections_per_chapter": ["chapter_count"]
+          },
           "properties": {
             "chapter_count": { "$ref": "common.schema.json#/$defs/positiveInteger" },
-            "sections_per_chapter": { "$ref": "common.schema.json#/$defs/positiveInteger" }
+            "sections_per_chapter": { "$ref": "common.schema.json#/$defs/positiveInteger" },
+            "preferred_chapter_count": { "$ref": "common.schema.json#/$defs/positiveInteger" },
+            "max_chapter_count": { "$ref": "common.schema.json#/$defs/positiveInteger" },
+            "max_scenes_per_chapter": { "$ref": "common.schema.json#/$defs/positiveInteger" },
+            "target_total_length": { "$ref": "common.schema.json#/$defs/positiveInteger" }
           }
         },
         "story_rules": {

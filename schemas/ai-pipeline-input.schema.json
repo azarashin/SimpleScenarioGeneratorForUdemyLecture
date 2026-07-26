@@ -22,12 +22,15 @@
         "must_avoid": { "$ref": "#/$defs/stringArray" },
         "audience": { "$ref": "#/$defs/nonEmptyString" },
         "target_length": {
-          "type": "object",
-          "required": ["chapter_count", "sections_per_chapter"],
+          "type": ["object", "null"],
           "additionalProperties": false,
           "properties": {
-            "chapter_count": { "type": "integer", "minimum": 1 },
-            "sections_per_chapter": { "type": "integer", "minimum": 1 }
+            "chapter_count": { "type": ["integer", "null"], "minimum": 1 },
+            "sections_per_chapter": { "type": ["integer", "null"], "minimum": 1 },
+            "preferred_chapter_count": { "type": ["integer", "null"], "minimum": 1 },
+            "max_chapter_count": { "type": ["integer", "null"], "minimum": 1 },
+            "max_scenes_per_chapter": { "type": ["integer", "null"], "minimum": 1 },
+            "target_total_length": { "type": ["integer", "null"], "minimum": 1 }
           }
         },
         "story_rules": { "$ref": "#/$defs/storyRules" }

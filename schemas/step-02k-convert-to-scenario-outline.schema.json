@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/step-02k-convert-to-scenario-outline.schema.json",
+  "type": "object",
+  "required": ["input", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "input": {
+      "type": "object",
+      "required": ["story_requirements", "story_beats", "story_plot", "story_design", "story_scenes", "story_chapters"],
+      "additionalProperties": false,
+      "properties": {
+        "story_requirements": {"$ref": "story-requirements.schema.json"},
+        "story_beats": {"$ref": "story-beats.schema.json"},
+        "story_plot": {"$ref": "story-plot.schema.json"},
+        "story_design": {"$ref": "story-design.schema.json"},
+        "story_scenes": {"$ref": "story-scenes.schema.json"},
+        "story_chapters": {"$ref": "story-chapters.schema.json"}
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["scenario_outline", "scenario_outline_traceability"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario_outline": {"$ref": "scenario-outline.schema.json"},
+        "scenario_outline_traceability": {"$ref": "scenario-outline-traceability.schema.json"}
+      }
+    }
+  }
+}

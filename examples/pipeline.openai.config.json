@@ -13,6 +13,10 @@
         "enabled": true,
         "require_review": true
     },
+    "beat_first_outline": {
+        "enabled": false,
+        "require_human_review": false
+    },
     "scenario_body_generation": {
         "subsections_per_section": 3,
         "target_characters": 1200,
@@ -31,6 +35,10 @@
         "diversity_temperature": 0.7,
         "diversity_steps": [
             "step-02-generate-outline",
+            "step-02b-generate-story-beats",
+            "step-02d-build-story-plot",
+            "step-02g-assemble-story-scenes",
+            "step-02i-assemble-story-chapters",
             "step-04-generate-sections"
         ]
     },
