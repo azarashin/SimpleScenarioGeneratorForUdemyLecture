@@ -161,8 +161,16 @@ def test_section_generation_rejects_missing_traced_event() -> None:
                 "sections": [
                     {
                         "beat_event_mappings": [
-                            {"beat_id": "beat-a", "event_id": "phase-1-beat-1"},
-                            {"beat_id": "beat-b", "event_id": "phase-1-beat-2"},
+                            {
+                                "beat_id": "beat-a",
+                                "scene_functions": ["signal"],
+                                "event_id": "phase-1-beat-1",
+                            },
+                            {
+                                "beat_id": "beat-b",
+                                "scene_functions": ["execution"],
+                                "event_id": "phase-1-beat-2",
+                            },
                         ]
                     }
                 ]

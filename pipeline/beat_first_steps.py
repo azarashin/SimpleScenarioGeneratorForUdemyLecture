@@ -187,6 +187,9 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
             "this step. A later step detects and fills causal gaps.\n"
             "- Every beat needs a concrete goal, conflict, before state, turning "
             "action, after state, and causal handoff.\n"
+            "- Declare the ordered scene_functions needed to make the beat observable: "
+            "signal, recognition, conflict, choice, execution, and/or immediate_result. "
+            "Use only functions the beat genuinely needs.\n"
             "- Do not add beats to satisfy a target count.\n"
             "- Remove repeated warnings, explanations, decisions, and conclusions.\n"
             "- Do not assign chapter, section, or scene numbers.\n"
@@ -277,6 +280,8 @@ class InterpolateStoryBeatsStep(_BeatFirstGenerationStep):
             "- Use beat_level=supporting, reference the major beat it prepares or "
             "complicates in parent_major_beat_id, and record every causal source in "
             "source_gap_ids.\n"
+            "- Declare the minimal scene_functions required to show each supporting "
+            "state change rather than explain it.\n"
             "- Every gap_id must be covered by at least one supporting beat. Do not "
             "reference sufficient assessments or invent gap IDs.\n"
             "- Do not turn proposals into one beat each when one state-changing beat "
@@ -661,9 +666,13 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             f"{self._json(context.shared_data['story_beats'])}\n\nPLOT\n"
             f"{self._json(context.shared_data['story_plot'])}\n\nSTORY DESIGN\n"
             f"{self._json(context.shared_data['story_design'])}\n\n"
-            "Combine beats when time, place, goal, and conflict remain continuous. "
-            "Split when goal, strategy, viewpoint, or conflict changes. Assign every "
-            "beat exactly once, preserve plot order, and do not create chapters."
+            "Combine beat functions when time, place, goal, and conflict remain "
+            "continuous. Split a beat across scenes when its signal, recognition, "
+            "conflict, choice, execution, or immediate result needs a distinct "
+            "dramatic setting. Populate beat_realizations so included_beat_ids match "
+            "their beat IDs in order. Realize every declared beat scene function "
+            "exactly once across all scenes; a beat may appear in multiple consecutive "
+            "scenes. Preserve plot order and do not create chapters."
         )
 
 
@@ -699,8 +708,10 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             "blocking issue, even when the original draft required corrections.\n"
             "- Set passed=false only when a blocking issue cannot be corrected in "
             "story_scenes, and explain that remaining issue in the first finding.\n"
-            "- Assign every beat exactly once, preserve plot order, and reference "
-            "only existing beat and character IDs."
+            "- Realize every declared beat scene function exactly once. A beat may "
+            "span multiple consecutive scenes, but the same function must not be "
+            "repeated. Keep included_beat_ids and beat_realizations aligned, preserve "
+            "plot order, and reference only existing beat and character IDs."
         )
 
     def _validate_review(

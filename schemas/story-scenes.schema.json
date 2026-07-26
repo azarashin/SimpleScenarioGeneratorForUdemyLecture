@@ -12,7 +12,7 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["scene_id", "scene_title", "scene_goal", "conflict", "scene_type", "setting", "participating_character_ids", "included_beat_ids", "state_before", "state_after", "next_cause", "dramatic_function"],
+        "required": ["scene_id", "scene_title", "scene_goal", "conflict", "scene_type", "setting", "participating_character_ids", "included_beat_ids", "beat_realizations", "state_before", "state_after", "next_cause", "dramatic_function"],
         "additionalProperties": false,
         "properties": {
           "scene_id": {"type": "string", "pattern": "^scene-[a-z0-9][a-z0-9-]*$"},
@@ -32,6 +32,24 @@
           },
           "participating_character_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "common.schema.json#/$defs/characterId"}},
           "included_beat_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "story-beats.schema.json#/$defs/beatId"}},
+          "beat_realizations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["beat_id", "scene_functions"],
+              "additionalProperties": false,
+              "properties": {
+                "beat_id": {"$ref": "story-beats.schema.json#/$defs/beatId"},
+                "scene_functions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {"$ref": "story-beats.schema.json#/$defs/sceneFunction"}
+                }
+              }
+            }
+          },
           "state_before": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
           "state_after": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
           "next_cause": {"anyOf": [{"$ref": "common.schema.json#/$defs/nonEmptyString"}, {"type": "null"}]},
