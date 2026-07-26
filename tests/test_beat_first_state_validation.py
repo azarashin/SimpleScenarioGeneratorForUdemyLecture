@@ -171,3 +171,19 @@ def test_merged_section_cannot_drop_an_earlier_beat_state_update(converted):
             outline_section=section,
             generated_section=merged,
         )
+
+
+def test_merged_section_may_omit_thread_resolved_in_same_section(converted):
+    outline, _traceability = converted
+    section = deepcopy(outline["chapters"][0]["sections"][0])
+    subsection = section["subsections"][0]
+    planned = subsection["planned_state_updates"]
+    planned["opened_thread_ids"] = ["thread-one-beat"]
+    planned["resolved_thread_ids"] = ["thread-one-beat"]
+    generated = _generated_for(subsection)
+    generated["state_updates"]["unresolved_plot_threads"] = []
+
+    validate_section_state_realization(
+        outline_section=section,
+        generated_section=generated,
+    )

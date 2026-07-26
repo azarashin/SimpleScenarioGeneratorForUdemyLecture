@@ -64,6 +64,11 @@ def validate_section_state_realization(
     ]
     if actual["completed_event_ids"] != expected_event_ids:
         _fail("section completed event IDs differ from subsection contracts")
+    all_resolved_thread_ids = {
+        value
+        for subsection in subsections
+        for value in subsection["planned_state_updates"]["resolved_thread_ids"]
+    }
     for planned_field, actual_field in (
         ("known_information", "known_information"),
         ("relationship_changes", "relationship_changes"),
@@ -75,6 +80,11 @@ def validate_section_state_realization(
             for subsection in subsections
             for value in subsection["planned_state_updates"][planned_field]
         ]
+        if planned_field == "opened_thread_ids":
+            expected = [
+                value for value in expected
+                if value not in all_resolved_thread_ids
+            ]
         _require_values(expected, actual[actual_field], planned_field)
     final_summary = subsections[-1]["planned_state_updates"][
         "resulting_state_summary"

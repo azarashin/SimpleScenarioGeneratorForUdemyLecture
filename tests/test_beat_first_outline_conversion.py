@@ -11,6 +11,7 @@ from pipeline.beat_first_outline_conversion import (
     BeatFirstOutlineConversionError,
     convert_beat_first_outline,
 )
+from pipeline.consistency import PipelineConsistencyChecker
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,3 +93,40 @@ def test_conversion_rejects_missing_scene_assignment() -> None:
             scenes=_load("story-scenes.reviewed.json"),
             chapters=chapters,
         )
+
+
+def test_conversion_allows_plot_thread_resolved_by_its_only_beat() -> None:
+    requirements = _load("story-requirements.json")
+    beats = _load("story-beats.reviewed.json")
+    plot = _load("story-plot.reviewed.json")
+    design = _load("story-design.json")
+    scenes = _load("story-scenes.reviewed.json")
+    chapters = _load("story-chapters.reviewed.json")
+    thread = plot["plot_threads"][0]
+    thread["beat_ids"] = thread["beat_ids"][:1]
+    thread["status"] = "resolved"
+    thread["resolution"] = "Resolved in the same state-changing beat."
+
+    outline, _traceability = convert_beat_first_outline(
+        requirements=requirements,
+        beats=beats,
+        plot=plot,
+        design=design,
+        scenes=scenes,
+        chapters=chapters,
+    )
+
+    converted_thread = outline["story_plan"]["plot_threads"][0]
+    assert converted_thread["open_event_id"] == converted_thread["resolve_event_id"]
+    PipelineConsistencyChecker().check(
+        {
+            "input": json.loads(
+                (ROOT / "examples" / "input.json").read_text(encoding="utf-8")
+            ),
+            "character_profiles": _load("character-profiles.json"),
+            "story_requirements": requirements,
+            "story_scenes": scenes,
+            "story_chapters": chapters,
+        },
+        {"scenario_outline": outline},
+    )

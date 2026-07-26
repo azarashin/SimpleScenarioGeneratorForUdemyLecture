@@ -762,8 +762,10 @@ class PipelineConsistencyChecker:
             if resolved is not None:
                 if resolved not in event_order:
                     self._fail(f"plot thread {thread_id} resolves at unknown event {resolved}")
-                if event_order[resolved] <= event_order[opened]:
-                    self._fail(f"plot thread {thread_id} must resolve after it opens")
+                if event_order[resolved] < event_order[opened]:
+                    self._fail(
+                        f"plot thread {thread_id} cannot resolve before it opens"
+                    )
 
         for clue_id, clue in clues.items():
             planted = clue["plant_event_id"]
@@ -824,7 +826,11 @@ class PipelineConsistencyChecker:
                             "planned character arc changes reference unknown characters: "
                             f"{sorted(unknown_arc_characters)}"
                         )
-                    premature_threads = set(updates["resolved_thread_ids"]) - opened_threads
+                    premature_threads = (
+                        set(updates["resolved_thread_ids"])
+                        - opened_threads
+                        - set(updates["opened_thread_ids"])
+                    )
                     if premature_threads:
                         self._fail(
                             "planned plot threads resolve before opening: "
