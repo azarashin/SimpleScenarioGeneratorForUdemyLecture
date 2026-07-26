@@ -102,12 +102,26 @@ def collect_story_beat_hierarchy_issues(
                     "a major beat must not reference a parent major beat",
                     beat_id,
                 )
+            if beat["source_gap_ids"]:
+                add(
+                    "major_beat_has_source_gap",
+                    f"beats[{index}].source_gap_ids",
+                    "a major beat must not be generated from a causal gap",
+                    beat_id,
+                )
             continue
         if parent_id is None:
             add(
                 "supporting_beat_missing_parent",
                 path,
                 "a supporting beat must reference one major beat",
+                beat_id,
+            )
+        if not beat["source_gap_ids"]:
+            add(
+                "supporting_beat_missing_source_gap",
+                f"beats[{index}].source_gap_ids",
+                "a supporting beat must reference at least one source gap",
                 beat_id,
             )
         elif parent_id == beat_id:
@@ -132,6 +146,227 @@ def collect_story_beat_hierarchy_issues(
                 parent_id,
             )
     return tuple(issues)
+
+
+def validate_major_beat_spine(beats: dict[str, Any]) -> None:
+    issues = list(collect_story_beat_hierarchy_issues(beats))
+    for index, beat in enumerate(beats["beats"]):
+        if beat["beat_level"] != "major":
+            issues.append(
+                BeatFirstValidationIssue(
+                    code="major_spine_contains_supporting_beat",
+                    artifact="story-beats",
+                    path=f"beats[{index}].beat_level",
+                    message="the initial beat spine may contain only major beats",
+                    entity_id=beat["beat_id"],
+                )
+            )
+    if issues:
+        raise BeatFirstValidationError(issues)
+
+
+def validate_story_causal_gaps(
+    *,
+    major_beats: dict[str, Any],
+    causal_gaps: dict[str, Any],
+) -> None:
+    validate_major_beat_spine(major_beats)
+    issues: list[BeatFirstValidationIssue] = []
+    expected_ids = [beat["beat_id"] for beat in major_beats["beats"]]
+    if causal_gaps["requirements_title"] != major_beats["requirements_title"]:
+        issues.append(
+            BeatFirstValidationIssue(
+                code="requirements_title_mismatch",
+                artifact="story-causal-gaps",
+                path="requirements_title",
+                message="requirements_title must match the major beat spine",
+            )
+        )
+    if causal_gaps["major_beat_ids"] != expected_ids:
+        issues.append(
+            BeatFirstValidationIssue(
+                code="major_beat_sequence_mismatch",
+                artifact="story-causal-gaps",
+                path="major_beat_ids",
+                message="major_beat_ids must exactly match the major beat spine",
+            )
+        )
+
+    expected_pairs = list(zip(expected_ids, expected_ids[1:]))
+    assessments = causal_gaps["transition_assessments"]
+    if len(assessments) != len(expected_pairs):
+        issues.append(
+            BeatFirstValidationIssue(
+                code="transition_assessment_count_mismatch",
+                artifact="story-causal-gaps",
+                path="transition_assessments",
+                message="every adjacent major-beat transition must be assessed once",
+            )
+        )
+    seen_assessment_ids: set[str] = set()
+    seen_gap_ids: set[str] = set()
+    for index, assessment in enumerate(assessments):
+        assessment_id = assessment["assessment_id"]
+        if assessment_id in seen_assessment_ids:
+            issues.append(
+                BeatFirstValidationIssue(
+                    code="duplicate_assessment_id",
+                    artifact="story-causal-gaps",
+                    path=f"transition_assessments[{index}].assessment_id",
+                    message="assessment_id is duplicated",
+                    entity_id=assessment_id,
+                )
+            )
+        seen_assessment_ids.add(assessment_id)
+        if index < len(expected_pairs):
+            actual_pair = (
+                assessment["from_major_beat_id"],
+                assessment["to_major_beat_id"],
+            )
+            if actual_pair != expected_pairs[index]:
+                issues.append(
+                    BeatFirstValidationIssue(
+                        code="transition_pair_mismatch",
+                        artifact="story-causal-gaps",
+                        path=f"transition_assessments[{index}]",
+                        message="assessment must follow adjacent major-beat order",
+                        entity_id=assessment_id,
+                    )
+                )
+        gap_id = assessment["gap_id"]
+        if assessment["status"] == "gap":
+            if gap_id is None:
+                issues.append(
+                    BeatFirstValidationIssue(
+                        code="gap_missing_id",
+                        artifact="story-causal-gaps",
+                        path=f"transition_assessments[{index}].gap_id",
+                        message="a gap assessment requires gap_id",
+                        entity_id=assessment_id,
+                    )
+                )
+            elif gap_id in seen_gap_ids:
+                issues.append(
+                    BeatFirstValidationIssue(
+                        code="duplicate_gap_id",
+                        artifact="story-causal-gaps",
+                        path=f"transition_assessments[{index}].gap_id",
+                        message="gap_id is duplicated",
+                        entity_id=gap_id,
+                    )
+                )
+            if not assessment["gap_types"]:
+                issues.append(
+                    BeatFirstValidationIssue(
+                        code="gap_missing_type",
+                        artifact="story-causal-gaps",
+                        path=f"transition_assessments[{index}].gap_types",
+                        message="a gap assessment requires at least one gap type",
+                        entity_id=assessment_id,
+                    )
+                )
+            if not assessment["missing_preconditions"]:
+                issues.append(
+                    BeatFirstValidationIssue(
+                        code="gap_missing_precondition",
+                        artifact="story-causal-gaps",
+                        path=f"transition_assessments[{index}].missing_preconditions",
+                        message="a gap assessment must identify missing preconditions",
+                        entity_id=assessment_id,
+                    )
+                )
+            if not assessment["supporting_beat_proposals"]:
+                issues.append(
+                    BeatFirstValidationIssue(
+                        code="gap_missing_proposal",
+                        artifact="story-causal-gaps",
+                        path=(
+                            f"transition_assessments[{index}]."
+                            "supporting_beat_proposals"
+                        ),
+                        message="a gap assessment requires a supporting beat proposal",
+                        entity_id=assessment_id,
+                    )
+                )
+            if gap_id is not None:
+                seen_gap_ids.add(gap_id)
+        elif (
+            gap_id is not None
+            or assessment["gap_types"]
+            or assessment["missing_preconditions"]
+            or assessment["supporting_beat_proposals"]
+        ):
+            issues.append(
+                BeatFirstValidationIssue(
+                    code="sufficient_transition_has_gap_data",
+                    artifact="story-causal-gaps",
+                    path=f"transition_assessments[{index}]",
+                    message="a sufficient transition must not declare gap repair data",
+                    entity_id=assessment_id,
+                )
+            )
+    if issues:
+        raise BeatFirstValidationError(issues)
+
+
+def validate_interpolated_story_beats(
+    *,
+    major_beats: dict[str, Any],
+    causal_gaps: dict[str, Any],
+    interpolated_beats: dict[str, Any],
+) -> None:
+    validate_story_causal_gaps(
+        major_beats=major_beats,
+        causal_gaps=causal_gaps,
+    )
+    issues = list(collect_story_beat_hierarchy_issues(interpolated_beats))
+    expected_major_beats = major_beats["beats"]
+    actual_major_beats = [
+        beat
+        for beat in interpolated_beats["beats"]
+        if beat["beat_level"] == "major"
+    ]
+    if actual_major_beats != expected_major_beats:
+        issues.append(
+            BeatFirstValidationIssue(
+                code="major_beat_spine_changed",
+                artifact="story-beats",
+                path="beats",
+                message="interpolation must preserve the complete major beat spine",
+            )
+        )
+    valid_gap_ids = {
+        assessment["gap_id"]
+        for assessment in causal_gaps["transition_assessments"]
+        if assessment["status"] == "gap"
+    }
+    covered_gap_ids: set[str] = set()
+    for index, beat in enumerate(interpolated_beats["beats"]):
+        for gap_id in beat["source_gap_ids"]:
+            if gap_id not in valid_gap_ids:
+                issues.append(
+                    BeatFirstValidationIssue(
+                        code="unknown_source_gap",
+                        artifact="story-beats",
+                        path=f"beats[{index}].source_gap_ids",
+                        message="supporting beat references an unknown causal gap",
+                        entity_id=gap_id,
+                    )
+                )
+            else:
+                covered_gap_ids.add(gap_id)
+    for gap_id in sorted(valid_gap_ids - covered_gap_ids):
+        issues.append(
+            BeatFirstValidationIssue(
+                code="unfilled_causal_gap",
+                artifact="story-beats",
+                path="beats",
+                message="causal gap has no supporting beat",
+                entity_id=gap_id,
+            )
+        )
+    if issues:
+        raise BeatFirstValidationError(issues)
 
 
 def validate_beat_first_artifacts(

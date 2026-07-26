@@ -92,6 +92,7 @@ def story_beats() -> dict[str, object]:
                 "beat_id": "beat-cash-shortage",
                 "beat_level": "major",
                 "parent_major_beat_id": None,
+                "source_gap_ids": [],
                 "goal": "会社の資金状態を確定する。",
                 "conflict": "経営陣は危機の深刻さを共有できていない。",
                 "state_before": "資金不足は懸念に留まっている。",
@@ -107,6 +108,7 @@ def story_beats() -> dict[str, object]:
                 "beat_id": "beat-ip-collateral-decision",
                 "beat_level": "supporting",
                 "parent_major_beat_id": "beat-default-risk",
+                "source_gap_ids": ["gap-cash-to-default"],
                 "goal": "融資条件を確定し、会社の資金を確保する。",
                 "conflict": "会社存続には融資が必要だが、失敗すれば作品の権利を失う。",
                 "state_before": "通常融資を受けられる可能性が残っている。",
@@ -126,6 +128,7 @@ def story_beats() -> dict[str, object]:
                 "beat_id": "beat-default-risk",
                 "beat_level": "major",
                 "parent_major_beat_id": None,
+                "source_gap_ids": [],
                 "goal": "事業失敗後の権利状態を確定する。",
                 "conflict": "返済猶予を得られなければ作品の権利を維持できない。",
                 "state_before": "担保権の実行は契約上の可能性に留まっている。",
@@ -142,6 +145,11 @@ def story_beats() -> dict[str, object]:
             },
         ],
     }
+
+
+@pytest.fixture
+def story_causal_gaps() -> dict[str, object]:
+    return _golden_example("story-causal-gaps.json")
 
 
 @pytest.fixture
@@ -285,6 +293,7 @@ def story_design() -> dict[str, object]:
     [
         ("story-requirements.schema.json", "story_requirements"),
         ("story-beats.schema.json", "story_beats"),
+        ("story-causal-gaps.schema.json", "story_causal_gaps"),
         ("story-plot.schema.json", "story_plot"),
         ("story-design.schema.json", "story_design"),
     ],

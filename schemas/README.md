@@ -11,6 +11,7 @@
 - `scenario-outline.schema.json`: シナリオアウトライン
 - `story-requirements.schema.json`: 入力から抽出した、変更してはならない物語要件
 - `story-beats.schema.json`: 章・節へ編成する前の状態変化の列
+- `story-causal-gaps.schema.json`: 隣接する主要ビート間の因果ギャップ監査
 - `story-plot.schema.json`: 監査済みビートの因果構造とプロットスレッド
 - `story-design.schema.json`: プロット監査後に確定する物語全体設計
 - `story-beat-review.schema.json`: ビート候補の意味監査報告
@@ -34,6 +35,8 @@
 - `step-02-generate-outline.schema.json`
 - `step-02a-organize-story-requirements.schema.json`
 - `step-02b-generate-story-beats.schema.json`
+- `step-02b1-detect-causal-gaps.schema.json`
+- `step-02b2-interpolate-story-beats.schema.json`
 - `step-02c-review-story-beats.schema.json`
 - `step-02d-build-story-plot.schema.json`
 - `step-02e-review-story-plot.schema.json`
@@ -65,7 +68,9 @@ JSON Schemaへの適合だけでは、登場人物や時系列などの意味的
 
 ```text
 story-requirements
-  → story-beats
+  → story-beats（主要ビート）
+  → story-causal-gaps
+  → story-beats（主要＋補助ビート）
   → story-plot
   → story-design
 ```
@@ -76,6 +81,8 @@ story-requirements
   `supporting`（因果を補強する補助ビート）に分類します。主要ビートの
   `parent_major_beat_id` は `null`、補助ビートは寄与先となる主要ビートIDを
   必ず指定します。
+- 補助ビートは `source_gap_ids` に補間元の因果ギャップIDを保持します。
+  主要ビートの `source_gap_ids` は空配列です。
 - `story-plot` はビート間の因果、プロットスレッド、クライマックス、要件充足状況を保持します。
 - `story-design` は監査済みプロットを基に、テーマ、人物アーク、伏線、情報開示、連続性、シーン編成条件を確定します。章・シーンそのものは後続工程で生成します。
 

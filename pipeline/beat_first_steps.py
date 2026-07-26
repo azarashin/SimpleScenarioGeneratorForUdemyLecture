@@ -7,7 +7,9 @@ from typing import Any
 
 from .beat_first_validation import (
     validate_beat_first_artifacts,
-    validate_story_beat_hierarchy,
+    validate_interpolated_story_beats,
+    validate_major_beat_spine,
+    validate_story_causal_gaps,
 )
 from .beat_first_outline_conversion import convert_beat_first_outline
 from .input_normalization import (
@@ -51,9 +53,7 @@ class _BeatFirstGenerationStep(Step):
             context.text_generation_provider,
             ScenarioBodyMockTextGenerationProvider,
         ):
-            artifact = json.loads(
-                (_GOLDEN / self.mock_filename).read_text(encoding="utf-8")
-            )
+            artifact = self._load_mock_artifact()
             model = "beat-first-golden-mock"
             input_tokens = max(1, len(prompt) // 4)
             output_tokens = max(
@@ -89,6 +89,11 @@ class _BeatFirstGenerationStep(Step):
 
     def _build_prompt(self, context: StepContext) -> str:
         raise NotImplementedError
+
+    def _load_mock_artifact(self) -> dict[str, Any]:
+        return json.loads(
+            (_GOLDEN / self.mock_filename).read_text(encoding="utf-8")
+        )
 
     def _validate_semantics(
         self,
@@ -144,11 +149,11 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
     name = "step-02b-generate-story-beats"
     schema_name = "step-02b-generate-story-beats.schema.json"
     input_keys = ("story_requirements", "character_profiles")
-    artifact_key = "story_beats_draft"
+    artifact_key = "story_major_beats"
     artifact_schema_name = "story-beats.schema.json"
-    canonical_filename = "story-beats.draft.json"
+    canonical_filename = "story-beats.major.json"
     mock_filename = "story-beats.reviewed.json"
-    response_name = "story_beats_draft"
+    response_name = "story_major_beats"
 
     def _validate_semantics(
         self,
@@ -156,25 +161,30 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
         artifact: dict[str, Any],
     ) -> None:
         del context
-        validate_story_beat_hierarchy(artifact)
+        validate_major_beat_spine(artifact)
+
+    def _load_mock_artifact(self) -> dict[str, Any]:
+        artifact = super()._load_mock_artifact()
+        artifact["beats"] = [
+            beat
+            for beat in artifact["beats"]
+            if beat["beat_level"] == "major"
+        ]
+        return artifact
 
     def _build_prompt(self, context: StepContext) -> str:
         return (
-            "Generate a draft causal list of story beats.\n\n"
+            "Generate the major-beat spine of the story.\n\n"
             "STORY REQUIREMENTS\n"
             f"{self._json(context.shared_data['story_requirements'])}\n\n"
             "CHARACTER PROFILES\n"
             f"{self._json(context.shared_data['character_profiles'])}\n\n"
             "Rules:\n"
             "- A beat is one meaningful state change, not a chapter or scene.\n"
-            "- Classify direction-changing beats as beat_level=major and causal "
-            "bridges as beat_level=supporting.\n"
-            "- A major beat must use parent_major_beat_id=null. A supporting beat "
-            "must reference exactly one existing major beat that it causally "
-            "prepares, complicates, or makes harder to avoid.\n"
-            "- Generate the major-beat spine first, then add supporting beats only "
-            "where a motivation, information, relationship, or state transition "
-            "would otherwise be missing.\n"
+            "- Output only direction-changing beats with beat_level=major, "
+            "parent_major_beat_id=null, and source_gap_ids=[].\n"
+            "- Do not add causal bridges, explanatory beats, chapters, or scenes in "
+            "this step. A later step detects and fills causal gaps.\n"
             "- Every beat needs a concrete goal, conflict, before state, turning "
             "action, after state, and causal handoff.\n"
             "- Do not add beats to satisfy a target count.\n"
@@ -182,6 +192,109 @@ class GenerateStoryBeatsStep(_BeatFirstGenerationStep):
             "- Do not assign chapter, section, or scene numbers.\n"
             "- Use only defined character IDs and requirement IDs.\n"
             "- Return only one JSON object matching story-beats.schema.json."
+        )
+
+
+class DetectCausalGapsStep(_BeatFirstGenerationStep):
+    name = "step-02b1-detect-causal-gaps"
+    schema_name = "step-02b1-detect-causal-gaps.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_major_beats",
+        "character_profiles",
+    )
+    artifact_key = "story_causal_gaps"
+    artifact_schema_name = "story-causal-gaps.schema.json"
+    canonical_filename = "story-causal-gaps.json"
+    mock_filename = "story-causal-gaps.json"
+    response_name = "story_causal_gaps"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Audit every adjacent transition in the major-beat spine for missing "
+            "causal preconditions. Do not add or rewrite beats.\n\n"
+            "STORY REQUIREMENTS\n"
+            f"{self._json(context.shared_data['story_requirements'])}\n\n"
+            "MAJOR BEAT SPINE\n"
+            f"{self._json(context.shared_data['story_major_beats'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Copy every major beat ID into major_beat_ids in exact order.\n"
+            "- Produce exactly one transition assessment for each adjacent pair.\n"
+            "- Mark status=sufficient only when motivation, required information, "
+            "relationship state, available options, and prior consequences already "
+            "make the next major beat credible.\n"
+            "- For status=gap, assign one unique gap_id, identify concrete missing "
+            "preconditions, and propose the minimum supporting state changes.\n"
+            "- A proposal describes a needed state change, not prose, atmosphere, "
+            "a repeated explanation, or a chapter/scene.\n"
+            "- For status=sufficient, use gap_id=null and empty gap repair arrays.\n"
+            "- Return only one JSON object matching "
+            "story-causal-gaps.schema.json."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_story_causal_gaps(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=artifact,
+        )
+
+
+class InterpolateStoryBeatsStep(_BeatFirstGenerationStep):
+    name = "step-02b2-interpolate-story-beats"
+    schema_name = "step-02b2-interpolate-story-beats.schema.json"
+    input_keys = (
+        "story_requirements",
+        "story_major_beats",
+        "story_causal_gaps",
+        "character_profiles",
+    )
+    artifact_key = "story_beats_draft"
+    artifact_schema_name = "story-beats.schema.json"
+    canonical_filename = "story-beats.draft.json"
+    mock_filename = "story-beats.reviewed.json"
+    response_name = "story_beats_draft"
+
+    def _build_prompt(self, context: StepContext) -> str:
+        return (
+            "Insert the minimum supporting beats required by the causal-gap audit.\n\n"
+            "MAJOR BEAT SPINE\n"
+            f"{self._json(context.shared_data['story_major_beats'])}\n\n"
+            "CAUSAL GAP AUDIT\n"
+            f"{self._json(context.shared_data['story_causal_gaps'])}\n\n"
+            "CHARACTER PROFILES\n"
+            f"{self._json(context.shared_data['character_profiles'])}\n\n"
+            "Rules:\n"
+            "- Preserve every major beat byte-for-byte and in the same order.\n"
+            "- Add supporting beats only for assessments with status=gap.\n"
+            "- Place each supporting beat where its state change causally connects "
+            "the assessed adjacent major beats.\n"
+            "- Use beat_level=supporting, reference the major beat it prepares or "
+            "complicates in parent_major_beat_id, and record every causal source in "
+            "source_gap_ids.\n"
+            "- Every gap_id must be covered by at least one supporting beat. Do not "
+            "reference sufficient assessments or invent gap IDs.\n"
+            "- Do not turn proposals into one beat each when one state-changing beat "
+            "can satisfy several preconditions.\n"
+            "- Do not add description-only, repeated-warning, or recap beats.\n"
+            "- Return the complete ordered major and supporting beat list matching "
+            "story-beats.schema.json."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_interpolated_story_beats(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+            interpolated_beats=artifact,
         )
 
 
@@ -316,7 +429,13 @@ class _BeatFirstReviewStep(Step):
 class ReviewStoryBeatsStep(_BeatFirstReviewStep):
     name = "step-02c-review-story-beats"
     schema_name = "step-02c-review-story-beats.schema.json"
-    input_keys = ("story_requirements", "story_beats_draft", "character_profiles")
+    input_keys = (
+        "story_requirements",
+        "story_major_beats",
+        "story_causal_gaps",
+        "story_beats_draft",
+        "character_profiles",
+    )
     primary_key = "story_beats"
     primary_filename = "story-beats.reviewed.json"
     report_key = "story_beat_review"
@@ -331,13 +450,17 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
             f"{json.dumps(context.shared_data['story_requirements'], ensure_ascii=False, indent=2)}"
             "\n\nDRAFT STORY BEATS\n"
             f"{json.dumps(context.shared_data['story_beats_draft'], ensure_ascii=False, indent=2)}"
+            "\n\nCAUSAL GAP AUDIT\n"
+            f"{json.dumps(context.shared_data['story_causal_gaps'], ensure_ascii=False, indent=2)}"
             "\n\nDetect missing state changes, repeated facts or warnings, weak turning "
             "actions, unexplained causes, offscreen key events, and removable beats. "
             "Apply every necessary merge, removal, addition, or revision in story_beats. "
             "Preserve hard requirements and do not create chapters or scenes. Ensure "
             "every major beat has parent_major_beat_id=null, every supporting beat "
             "references an existing major beat, and each supporting beat provides a "
-            "necessary causal bridge rather than a restatement or extra description."
+            "necessary causal bridge rather than a restatement or extra description. "
+            "Preserve the major-beat spine exactly, retain source_gap_ids provenance, "
+            "and leave every declared gap covered by at least one supporting beat."
         )
 
     def _validate_review(
@@ -346,7 +469,11 @@ class ReviewStoryBeatsStep(_BeatFirstReviewStep):
         primary: dict[str, Any],
         report: dict[str, Any],
     ) -> None:
-        validate_story_beat_hierarchy(primary)
+        validate_interpolated_story_beats(
+            major_beats=context.shared_data["story_major_beats"],
+            causal_gaps=context.shared_data["story_causal_gaps"],
+            interpolated_beats=primary,
+        )
         draft_ids = {
             beat["beat_id"] for beat in context.shared_data["story_beats_draft"]["beats"]
         }
@@ -725,6 +852,8 @@ def build_beat_first_steps() -> list[Step]:
     return [
         OrganizeStoryRequirementsStep(),
         GenerateStoryBeatsStep(),
+        DetectCausalGapsStep(),
+        InterpolateStoryBeatsStep(),
         ReviewStoryBeatsStep(),
         BuildStoryPlotStep(),
         ReviewStoryPlotStep(),

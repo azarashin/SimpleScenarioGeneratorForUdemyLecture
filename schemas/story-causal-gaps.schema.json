@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/story-causal-gaps.schema.json",
+  "title": "Story Causal Gaps",
+  "type": "object",
+  "required": [
+    "requirements_title",
+    "major_beat_ids",
+    "transition_assessments"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "requirements_title": {
+      "$ref": "common.schema.json#/$defs/nonEmptyString"
+    },
+    "major_beat_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "story-beats.schema.json#/$defs/beatId"
+      }
+    },
+    "transition_assessments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/transitionAssessment"
+      }
+    }
+  },
+  "$defs": {
+    "gapId": {
+      "type": "string",
+      "pattern": "^gap-[a-z0-9][a-z0-9-]*$"
+    },
+    "gapType": {
+      "type": "string",
+      "enum": [
+        "motivation",
+        "information",
+        "relationship",
+        "state_transition",
+        "option_constraint",
+        "consequence"
+      ]
+    },
+    "supportingBeatProposal": {
+      "type": "object",
+      "required": [
+        "purpose",
+        "required_state_change"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "purpose": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "required_state_change": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "transitionAssessment": {
+      "type": "object",
+      "required": [
+        "assessment_id",
+        "from_major_beat_id",
+        "to_major_beat_id",
+        "status",
+        "gap_id",
+        "gap_types",
+        "explanation",
+        "missing_preconditions",
+        "supporting_beat_proposals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "assessment_id": {
+          "type": "string",
+          "pattern": "^assessment-[a-z0-9][a-z0-9-]*$"
+        },
+        "from_major_beat_id": {
+          "$ref": "story-beats.schema.json#/$defs/beatId"
+        },
+        "to_major_beat_id": {
+          "$ref": "story-beats.schema.json#/$defs/beatId"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "sufficient",
+            "gap"
+          ]
+        },
+        "gap_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/gapId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gap_types": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/gapType"
+          }
+        },
+        "explanation": {
+          "$ref": "common.schema.json#/$defs/nonEmptyString"
+        },
+        "missing_preconditions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/nonEmptyString"
+          }
+        },
+        "supporting_beat_proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/supportingBeatProposal"
+          }
+        }
+      }
+    }
+  }
+}

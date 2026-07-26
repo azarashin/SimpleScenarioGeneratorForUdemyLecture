@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from pipeline.beat_first_steps import (
+    DetectCausalGapsStep,
+    InterpolateStoryBeatsStep,
     ReviewStoryBeatsStep,
     ReviewStoryPlotStep,
     ReviewStoryScenesStep,
@@ -43,6 +45,8 @@ def test_beat_first_pipeline_saves_canonical_artifacts(
     artifacts_dir = Path(context.artifacts_dir)
     expected_files = {
         "story-requirements.json": "story_requirements",
+        "story-beats.major.json": "story_major_beats",
+        "story-causal-gaps.json": "story_causal_gaps",
         "story-beats.draft.json": "story_beats_draft",
         "story-beats.reviewed.json": "story_beats",
         "story-plot.draft.json": "story_plot_draft",
@@ -105,6 +109,8 @@ def test_beat_first_pipeline_can_resume_from_plot_step(
         "step-01-generate-character-profiles",
         "step-02a-organize-story-requirements",
         "step-02b-generate-story-beats",
+        "step-02b1-detect-causal-gaps",
+        "step-02b2-interpolate-story-beats",
         "step-02c-review-story-beats",
     } <= preloaded
 
@@ -223,6 +229,15 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
     provider = MockTextGenerationProvider(
         [
             _load_example("story-requirements.json"),
+            {
+                **_load_example("story-beats.reviewed.json"),
+                "beats": [
+                    beat
+                    for beat in _load_example("story-beats.reviewed.json")["beats"]
+                    if beat["beat_level"] == "major"
+                ],
+            },
+            _load_example("story-causal-gaps.json"),
             _load_example("story-beats.reviewed.json"),
             {
                 "story_beat_review": {
@@ -267,7 +282,7 @@ def test_beat_first_steps_use_text_provider_for_non_scenario_mock(
 
     output = StepExecutionEngine(build_beat_first_steps()).run(context)
 
-    assert len(provider.requests) == 10
+    assert len(provider.requests) == 12
     assert output["story_design"]["plot_id"] == "plot-collateral-main"
 
 
@@ -339,6 +354,17 @@ def test_beat_review_rejects_unresolved_findings(make_context) -> None:
     context.shared_data["story_beats_draft"] = _load_example(
         "story-beats.reviewed.json"
     )
+    context.shared_data["story_major_beats"] = {
+        **_load_example("story-beats.reviewed.json"),
+        "beats": [
+            beat
+            for beat in _load_example("story-beats.reviewed.json")["beats"]
+            if beat["beat_level"] == "major"
+        ],
+    }
+    context.shared_data["story_causal_gaps"] = _load_example(
+        "story-causal-gaps.json"
+    )
     context.text_generation_provider = MockTextGenerationProvider(
         [
             {
@@ -354,6 +380,46 @@ def test_beat_review_rejects_unresolved_findings(make_context) -> None:
 
     with pytest.raises(ValueError, match="unresolved semantic findings"):
         ReviewStoryBeatsStep().run(context)
+
+
+def test_causal_gap_prompt_does_not_interpolate_beats(make_context) -> None:
+    context, _trace = make_context("causal-gap-prompt")
+    major_beats = _load_example("story-beats.reviewed.json")
+    major_beats["beats"] = [
+        beat for beat in major_beats["beats"] if beat["beat_level"] == "major"
+    ]
+    context.shared_data["story_requirements"] = _load_example(
+        "story-requirements.json"
+    )
+    context.shared_data["story_major_beats"] = major_beats
+    context.shared_data["character_profiles"] = _load_example(
+        "character-profiles.json"
+    )
+
+    prompt = DetectCausalGapsStep()._build_prompt(context)
+
+    assert "Do not add or rewrite beats" in prompt
+    assert "exactly one transition assessment for each adjacent pair" in prompt
+
+
+def test_interpolation_prompt_requires_gap_traceability(make_context) -> None:
+    context, _trace = make_context("interpolation-prompt")
+    major_beats = _load_example("story-beats.reviewed.json")
+    major_beats["beats"] = [
+        beat for beat in major_beats["beats"] if beat["beat_level"] == "major"
+    ]
+    context.shared_data["story_major_beats"] = major_beats
+    context.shared_data["story_causal_gaps"] = _load_example(
+        "story-causal-gaps.json"
+    )
+    context.shared_data["character_profiles"] = _load_example(
+        "character-profiles.json"
+    )
+
+    prompt = InterpolateStoryBeatsStep()._build_prompt(context)
+
+    assert "Preserve every major beat byte-for-byte" in prompt
+    assert "record every causal source in source_gap_ids" in prompt
 
 
 def test_scene_review_prompt_requires_corrections_before_passing(

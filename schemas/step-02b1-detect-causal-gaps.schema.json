@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/step-02b1-detect-causal-gaps.schema.json",
+  "type": "object",
+  "required": ["input", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "input": {
+      "type": "object",
+      "required": ["story_requirements", "story_major_beats", "character_profiles"],
+      "additionalProperties": false,
+      "properties": {
+        "story_requirements": {"$ref": "story-requirements.schema.json"},
+        "story_major_beats": {"$ref": "story-beats.schema.json"},
+        "character_profiles": {"$ref": "character-profiles.schema.json"}
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["story_causal_gaps"],
+      "additionalProperties": false,
+      "properties": {
+        "story_causal_gaps": {"$ref": "story-causal-gaps.schema.json"}
+      }
+    }
+  }
+}

@@ -26,7 +26,9 @@
 `sections_per_chapter`が必須です。
 
 - `step-02a-organize-story-requirements`: 入力由来の物語要件を整理
-- `step-02b-generate-story-beats`: 章節番号のないビート候補を生成
+- `step-02b-generate-story-beats`: 章節番号のない主要ビートの骨格を生成
+- `step-02b1-detect-causal-gaps`: 隣接する主要ビート間の不足前提を監査
+- `step-02b2-interpolate-story-beats`: ギャップを根拠に必要最小限の補助ビートを補間
 - `step-02c-review-story-beats`: ビート候補を意味監査し、統合・削除・追加・修正
 - `step-02d-build-story-plot`: 監査済みビートから因果構造とプロットスレッドを構築
 - `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
@@ -50,6 +52,8 @@ Step 04直後の本文レビューも実行します。移行期間中は一シ�
 
 ```text
 output/<run-id>/artifacts/story-requirements.json
+output/<run-id>/artifacts/story-beats.major.json
+output/<run-id>/artifacts/story-causal-gaps.json
 output/<run-id>/artifacts/story-beats.draft.json
 output/<run-id>/artifacts/story-beat-review.json
 output/<run-id>/artifacts/story-beats.reviewed.json
