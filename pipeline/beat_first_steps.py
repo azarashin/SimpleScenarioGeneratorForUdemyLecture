@@ -26,6 +26,9 @@ from .input_normalization import (
     validate_structure_settings,
 )
 from .story_scene_validation import validate_story_scenes
+from .scene_interaction_validation import (
+    validate_scene_interaction_guidance,
+)
 from .story_chapter_validation import validate_story_chapters
 from .text_generation import ScenarioBodyMockTextGenerationProvider
 from .types import Step, StepContext, StepResult
@@ -1651,6 +1654,7 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         "story_plot",
         "story_causal_debts",
         "story_design",
+        "character_interaction_dynamics",
         "character_profiles",
     )
     artifact_key = "story_scenes_draft"
@@ -1667,6 +1671,9 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             f"{self._json(context.shared_data['story_design'])}\n\n"
             "CAUSAL DEBT PLAN\n"
             f"{self._json(context.shared_data['story_causal_debts'])}\n\n"
+            "CHARACTER INTERACTION DYNAMICS\n"
+            f"{self._json(context.shared_data['character_interaction_dynamics'])}"
+            "\n\n"
             "Combine beat functions when time, place, goal, and conflict remain "
             "continuous. Split a beat across scenes when its signal, recognition, "
             "conflict, choice, execution, or immediate result needs a distinct "
@@ -1674,7 +1681,34 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             "their beat IDs in order. Realize every declared beat scene function "
             "exactly once across all scenes; a beat may appear in multiple consecutive "
             "scenes. Preserve plot order and keep every causal-debt manifestation and "
-            "payoff within its planned schedule. Do not create chapters."
+            "payoff within its planned schedule.\n"
+            "Give every scene exactly one interaction_guidance. Assign every "
+            "interaction dynamic to scenes that realize its source beats. Use "
+            "interaction_mode=none with no interaction content when a scene does "
+            "not realize planned interpersonal dynamics. For negotiation, "
+            "emotional_exchange, or practical_exchange, create a conversation_onset "
+            "from a concrete current observation, preceding action, unresolved "
+            "question, ongoing exchange, or urgent event. Establish why the "
+            "initiator speaks now, the entry topic, the underlying issue, and their "
+            "causal bridge without writing dialogue. Use nonverbal when behavior, "
+            "distance, silence, or handling an object can realize the change more "
+            "naturally. Preserve exposure boundaries and never reveal later "
+            "information early. A dynamic may span consecutive scenes, but set its "
+            "intended_change in exactly one scene; earlier setup scenes use null. "
+            "Do not prescribe utterances, an exchange order, greetings, small talk, "
+            "or repeated objections. Do not create chapters."
+        )
+
+    def _validate_semantics(
+        self,
+        context: StepContext,
+        artifact: dict[str, Any],
+    ) -> None:
+        validate_scene_interaction_guidance(
+            dynamics=context.shared_data["character_interaction_dynamics"],
+            scenes=artifact,
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
         )
 
 
@@ -1683,7 +1717,8 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
     schema_name = "step-02h-review-story-scenes.schema.json"
     input_keys = (
         "story_beats", "story_plot", "story_causal_debts", "story_design",
-        "story_scenes_draft", "character_profiles",
+        "character_interaction_dynamics", "story_scenes_draft",
+        "character_profiles",
     )
     primary_key = "story_scenes"
     primary_filename = "story-scenes.reviewed.json"
@@ -1700,6 +1735,8 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             f"{json.dumps(context.shared_data['story_scenes_draft'], ensure_ascii=False, indent=2)}"
             "\n\nCAUSAL DEBT PLAN\n"
             f"{json.dumps(context.shared_data['story_causal_debts'], ensure_ascii=False, indent=2)}"
+            "\n\nCHARACTER INTERACTION DYNAMICS\n"
+            f"{json.dumps(context.shared_data['character_interaction_dynamics'], ensure_ascii=False, indent=2)}"
             "\n\nDetect missing state change, repeated conclusions or warnings, "
             "offscreen key events, unjustified participants, missing consequences, "
             "deletable scenes, unnecessary splits, and overloaded conflicts.\n\n"
@@ -1715,7 +1752,16 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             "- Realize every declared beat scene function exactly once. A beat may "
             "span multiple consecutive scenes, but the same function must not be "
             "repeated. Keep included_beat_ids and beat_realizations aligned, preserve "
-            "plot order, and reference only existing beat and character IDs."
+            "plot order, and reference only existing beat and character IDs.\n"
+            "- Preserve and correct interaction_guidance. Every planned dynamic must "
+            "be assigned to scenes that realize its source beats, all dynamic "
+            "participants must be present, and its intended change must complete "
+            "exactly once. Conversation modes require a motivated onset grounded in "
+            "the current scene or established history; do not insert generic small "
+            "talk. Preserve exposure boundaries and future information timing. "
+            "Use warnings, not blocking findings, for a weak onset, abrupt topic "
+            "bridge, premature emotional disclosure that can be locally repaired "
+            "later, or a scene that may work better nonverbally."
         )
 
     def _validate_review(
@@ -1726,11 +1772,24 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
             unknown = set(finding["target_scene_ids"]) - scene_ids
             if unknown:
                 raise ValueError(f"Scene review references unknown scenes: {sorted(unknown)}")
+        for warning in report["warnings"]:
+            unknown = set(warning["scene_ids"]) - scene_ids
+            if unknown:
+                raise ValueError(
+                    "Scene review warning references unknown scenes: "
+                    f"{sorted(unknown)}"
+                )
         validate_story_scenes(
             beats=context.shared_data["story_beats"],
             plot=context.shared_data["story_plot"],
             design=context.shared_data["story_design"],
             scenes=primary,
+        )
+        validate_scene_interaction_guidance(
+            dynamics=context.shared_data["character_interaction_dynamics"],
+            scenes=primary,
+            beats=context.shared_data["story_beats"],
+            plot=context.shared_data["story_plot"],
         )
 
 
@@ -1948,6 +2007,19 @@ def _strict_api_schema(value: Any) -> Any:
 
 
 def _strip_optional_nulls(value: Any, schema: dict[str, Any]) -> Any:
+    if isinstance(value, dict) and not schema.get("properties"):
+        alternatives = schema.get("oneOf", schema.get("anyOf", ()))
+        object_schema = next(
+            (
+                alternative
+                for alternative in alternatives
+                if alternative.get("type") == "object"
+                or alternative.get("properties")
+            ),
+            None,
+        )
+        if object_schema is not None:
+            schema = object_schema
     if isinstance(value, list):
         item_schema = schema.get("items", {})
         return [_strip_optional_nulls(item, item_schema) for item in value]

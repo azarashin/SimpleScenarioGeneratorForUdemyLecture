@@ -145,3 +145,14 @@ JSON Schemaだけでは配列間のID一致や物語上の時系列を検証で�
 
 これらは冗長な応酬や不自然な進行を招くため、成果物、プロンプト、Validatorの
 いずれにも品質条件として導入しない。
+
+## 実装済みのシーン接続
+
+- `step-02g-assemble-story-scenes`は`character_interaction_dynamics`を必須入力とし、
+  各シーンへ必ず1つの`interaction_guidance`を設定する。
+- `step-02h-review-story-scenes`も同じ人物間力学成果物を受け取り、修正後のシーンを
+  採用する前に人物間力学との整合性を監査する。
+- `pipeline/scene_interaction_validation.py`は、成果物間のID、参加人物、ビート、
+  情報利用時期、開示境界、割り当て、期待変化の整合性を検証する。
+- 主観的な品質問題は停止条件にせず、レビュー警告として扱う。会話ターン数は
+  引き続き強制しない。

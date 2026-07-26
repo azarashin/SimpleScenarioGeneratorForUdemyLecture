@@ -909,8 +909,12 @@ def test_scene_review_prompt_requires_corrections_before_passing(
     context.shared_data["story_causal_debts"] = _load_example(
         "story-causal-debts.json"
     )
+    context.shared_data["character_interaction_dynamics"] = _load_example(
+        "character-interaction-dynamics.json"
+    )
 
     prompt = ReviewStoryScenesStep()._build_prompt(context)
 
     assert "Apply every blocking correction" in prompt
     assert "Set passed=true when the returned revised scenes" in prompt
+    assert "Preserve and correct interaction_guidance" in prompt
