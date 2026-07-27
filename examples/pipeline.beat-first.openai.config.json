@@ -3,6 +3,9 @@
         "provider": "openai",
         "model": "gpt-5.6-luna",
         "timeout_seconds": 120,
+        "step_timeout_seconds": {
+            "step-02f1-plan-character-interaction-dynamics": 600
+        },
         "api_key_env": "OPENAI_API_KEY"
     },
     "character_profile_generation": {

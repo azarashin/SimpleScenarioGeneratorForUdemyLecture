@@ -91,6 +91,9 @@ class _BeatFirstGenerationStep(Step):
                 temperature=temperature,
                 response_schema=api_schema,
                 response_name=self.response_name,
+                timeout_seconds=(
+                    context.config.text_generation.timeout_override_for(self.name)
+                ),
             )
             artifact = _strip_optional_nulls(response.data, response_schema)
             model = response.model

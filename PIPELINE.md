@@ -286,10 +286,17 @@ APIキーを格納する環境変数名だけを指定してください。
     "provider": "mock",
     "model": "gpt-4.1-mini",
     "timeout_seconds": 60,
+    "step_timeout_seconds": {
+      "step-02f1-plan-character-interaction-dynamics": 600
+    },
     "api_key_env": "TEXT_GENERATION_API_KEY"
   }
 }
 ```
+
+`timeout_seconds` は通常の共通値です。入力・出力が特に大きいStepだけ待機時間を
+延長する場合は、`step_timeout_seconds` にStep名と秒数を指定します。未指定のStepは
+共通値を使用します。
 
 PowerShellで環境変数を設定する例です。
 

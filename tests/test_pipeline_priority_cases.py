@@ -254,6 +254,9 @@ def test_p1_config_default_and_partial_override(tmp_path: Path) -> None:
                 "text_generation": {
                     "model": "overridden",
                     "timeout_seconds": 30,
+                    "step_timeout_seconds": {
+                        "step-02f1-plan-character-interaction-dynamics": 600
+                    },
                     "api_key_env": "TEST_TEXT_API_KEY",
                 },
                 "image_generation": {"provider": "stub"},
@@ -267,6 +270,10 @@ def test_p1_config_default_and_partial_override(tmp_path: Path) -> None:
     assert conf.model_name == "overridden"
     assert conf.text_generation.provider == "mock"
     assert conf.text_generation.timeout_seconds == 30
+    assert conf.text_generation.timeout_override_for(
+        "step-02f1-plan-character-interaction-dynamics"
+    ) == 600
+    assert conf.text_generation.timeout_override_for("step-other") is None
     assert conf.text_generation.api_key_env == "TEST_TEXT_API_KEY"
     assert conf.retry_strategy == RetryStrategyConfig()
     assert conf.temperature_policy == TemperaturePolicyConfig()
@@ -288,6 +295,25 @@ def test_p1_config_default_and_partial_override(tmp_path: Path) -> None:
     assert conf.planning_input_generation.require_review is True
     assert conf.scenario_review.enabled is False
     assert conf.scenario_review.require_human_review is False
+
+
+def test_config_rejects_nonpositive_step_timeout(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "cfg.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "text_generation": {
+                    "step_timeout_seconds": {
+                        "step-02f1-plan-character-interaction-dynamics": 0
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="step timeout"):
+        load_config(str(cfg_path))
 
 
 def test_scenario_review_can_be_enabled(tmp_path: Path) -> None:

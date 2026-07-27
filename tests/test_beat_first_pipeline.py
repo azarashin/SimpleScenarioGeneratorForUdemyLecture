@@ -529,6 +529,9 @@ def test_character_interaction_semantic_failure_is_retried(
     make_context,
 ) -> None:
     context, _trace = make_context("interaction-retry")
+    context.config.text_generation.step_timeout_seconds[
+        "step-02f1-plan-character-interaction-dynamics"
+    ] = 600
     context.shared_data.update(
         {
             "story_requirements": _load_example("story-requirements.json"),
@@ -551,6 +554,7 @@ def test_character_interaction_semantic_failure_is_retried(
     ).run(context)
 
     assert len(provider.requests) == 2
+    assert {request.timeout_seconds for request in provider.requests} == {600}
     assert (
         output["character_interaction_dynamics"]["plot_id"]
         == "plot-collateral-main"

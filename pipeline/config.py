@@ -26,7 +26,11 @@ class TextGenerationConfig:
     provider: str = "mock"
     model: str = "gpt-4.1-mini"
     timeout_seconds: float = 60.0
+    step_timeout_seconds: dict[str, float] = field(default_factory=dict)
     api_key_env: str = "TEXT_GENERATION_API_KEY"
+
+    def timeout_override_for(self, step_name: str) -> float | None:
+        return self.step_timeout_seconds.get(step_name)
 
 
 @dataclass(slots=True)
@@ -157,6 +161,9 @@ def _to_default_dict() -> dict[str, Any]:
             "provider": DEFAULT_CONFIG.text_generation.provider,
             "model": DEFAULT_CONFIG.text_generation.model,
             "timeout_seconds": DEFAULT_CONFIG.text_generation.timeout_seconds,
+            "step_timeout_seconds": dict(
+                DEFAULT_CONFIG.text_generation.step_timeout_seconds
+            ),
             "api_key_env": DEFAULT_CONFIG.text_generation.api_key_env,
         },
         "character_profile_generation": {
@@ -270,10 +277,25 @@ def load_config(config_path: str | None) -> AppConfig:
     text_model = str(text_conf.get("model", "")).strip()
     api_key_env = str(text_conf.get("api_key_env", "")).strip()
     timeout_seconds = float(text_conf.get("timeout_seconds", 60))
+    raw_step_timeouts = text_conf.get("step_timeout_seconds", {})
+    if not isinstance(raw_step_timeouts, dict):
+        raise ValueError("Text generation step_timeout_seconds must be an object.")
+    step_timeout_seconds = {
+        str(step_name).strip(): float(value)
+        for step_name, value in raw_step_timeouts.items()
+    }
     if not text_provider or not text_model or not api_key_env:
         raise ValueError("Text generation provider, model, and api_key_env are required.")
     if timeout_seconds <= 0:
         raise ValueError("Text generation timeout_seconds must be greater than zero.")
+    if any(
+        not step_name or value <= 0
+        for step_name, value in step_timeout_seconds.items()
+    ):
+        raise ValueError(
+            "Text generation step timeout names must be non-empty and values "
+            "must be greater than zero."
+        )
     target_characters = int(
         body_conf.get(
             "target_characters",
@@ -325,6 +347,7 @@ def load_config(config_path: str | None) -> AppConfig:
             provider=text_provider,
             model=text_model,
             timeout_seconds=timeout_seconds,
+            step_timeout_seconds=step_timeout_seconds,
             api_key_env=api_key_env,
         ),
         character_profile_generation=CharacterProfileGenerationConfig(

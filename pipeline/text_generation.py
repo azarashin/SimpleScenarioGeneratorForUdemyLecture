@@ -73,6 +73,7 @@ class GenerationRequest:
     prompt: str
     model: str
     temperature: float
+    timeout_seconds: float | None = None
 
 
 class TextGenerationProvider(ABC):
@@ -85,6 +86,7 @@ class TextGenerationProvider(ABC):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "generated_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
         """Generate and return a parsed JSON object."""
         raise NotImplementedError
@@ -108,8 +110,11 @@ class MockTextGenerationProvider(TextGenerationProvider):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "generated_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
-        self.requests.append(GenerationRequest(prompt, model, temperature))
+        self.requests.append(
+            GenerationRequest(prompt, model, temperature, timeout_seconds)
+        )
         if not self._responses:
             raise RuntimeError("Mock text generation response queue is empty")
 
@@ -144,8 +149,11 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "generated_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
-        self.requests.append(GenerationRequest(prompt, model, temperature))
+        self.requests.append(
+            GenerationRequest(prompt, model, temperature, timeout_seconds)
+        )
         if response_name.startswith("scenario_section_audit_"):
             payload = {
                 "review_report": {
@@ -400,6 +408,7 @@ class OpenAITextGenerationProvider(TextGenerationProvider):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "scenario_section_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
         request: dict[str, Any] = {
             "model": model,
@@ -415,7 +424,12 @@ class OpenAITextGenerationProvider(TextGenerationProvider):
         }
         if _supports_temperature(model):
             request["temperature"] = temperature
-        response = self.client.responses.create(**request)
+        client = (
+            self.client.with_options(timeout=timeout_seconds)
+            if timeout_seconds is not None
+            else self.client
+        )
+        response = client.responses.create(**request)
         data = parse_llm_json_object(response.output_text)
         usage = getattr(response, "usage", None)
         return GenerationResponse(

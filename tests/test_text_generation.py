@@ -201,6 +201,16 @@ class FakeResponsesClient:
         )
 
 
+class FakeOpenAIClient:
+    def __init__(self, output_text: str) -> None:
+        self.responses = FakeResponsesClient(output_text)
+        self.timeouts: list[float] = []
+
+    def with_options(self, *, timeout: float):
+        self.timeouts.append(timeout)
+        return self
+
+
 class UnderLengthOnceProvider(TextGenerationProvider):
     def __init__(self) -> None:
         self.delegate = ScenarioBodyMockTextGenerationProvider()
@@ -471,6 +481,25 @@ def test_openai_provider_accepts_step_specific_response_schema() -> None:
     response_format = responses.calls[0]["text"]["format"]
     assert response_format["name"] == "character_profile_generation"
     assert response_format["schema"] == schema
+
+
+def test_openai_provider_applies_request_specific_timeout() -> None:
+    client = FakeOpenAIClient('{"scenario_sections": []}')
+    provider = OpenAITextGenerationProvider(
+        api_key="not-used-by-fake",
+        timeout_seconds=30,
+        client=client,
+    )
+
+    provider.generate_json(
+        prompt="generate",
+        model="gpt-test",
+        temperature=0.2,
+        timeout_seconds=600,
+    )
+
+    assert client.timeouts == [600]
+    assert len(client.responses.calls) == 1
 
 
 def test_openai_provider_omits_temperature_for_gpt_5_6() -> None:
