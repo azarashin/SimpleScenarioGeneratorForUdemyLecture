@@ -1748,6 +1748,14 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
     canonical_filename = "story-scenes.draft.json"
     mock_filename = "story-scenes.reviewed.json"
     response_name = "story_scenes_draft"
+    _failed_candidate: dict[str, Any] | None = None
+    _failed_candidate_context: StepContext | None = None
+
+    def run(self, context: StepContext) -> StepResult:
+        # A Step instance may be reused for another engine run. Only retries from
+        # this initial attempt may see its failed candidate.
+        self._clear_failed_candidate()
+        return super().run(context)
 
     def run_with_prompt_revision(
         self, context: StepContext, failure_reason: str
@@ -1769,8 +1777,19 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         context: StepContext,
         failure_reason: str,
     ) -> StepResult:
+        candidate = self._failed_candidate_for(context)
+        candidate_feedback = ""
+        if candidate is not None:
+            candidate_feedback = (
+                "\n\nPREVIOUS SCENE CANDIDATE (COMPACT SNAPSHOT)\n"
+                f"{self._json(candidate)}\n\n"
+                "Use this candidate as the repair baseline. Preserve its valid "
+                "scene grouping and guidance, and make the smallest changes needed "
+                "to correct the listed failures."
+            )
         prompt = (
-            f"{self._build_prompt(context)}\n\n"
+            f"{self._build_prompt(context)}"
+            f"{candidate_feedback}\n\n"
             "PREVIOUS ATTEMPT VALIDATION FAILURES\n"
             f"{failure_reason}\n\n"
             "Correct every listed issue while preserving valid scene assembly and "
@@ -1812,6 +1831,10 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             "naturally. Preserve exposure boundaries and never reveal later "
             "information early. A dynamic may span consecutive scenes, but set its "
             "intended_change in exactly one scene; earlier setup scenes use null. "
+            "A non-null intended_change completes every dynamic listed in that "
+            "scene's source_dynamic_ids. Reference multiple dynamics together only "
+            "when they genuinely complete in that same scene; otherwise keep their "
+            "completion scenes separate and use null on setup scenes. "
             "Do not prescribe utterances, an exchange order, greetings, small talk, "
             "or repeated objections. Do not create chapters."
         )
@@ -1822,12 +1845,55 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         artifact: dict[str, Any],
     ) -> None:
         normalize_none_interaction_guidance(artifact)
-        validate_scene_interaction_guidance(
-            dynamics=context.shared_data["character_interaction_dynamics"],
-            scenes=artifact,
-            beats=context.shared_data["story_beats"],
-            plot=context.shared_data["story_plot"],
-        )
+        try:
+            validate_scene_interaction_guidance(
+                dynamics=context.shared_data["character_interaction_dynamics"],
+                scenes=artifact,
+                beats=context.shared_data["story_beats"],
+                plot=context.shared_data["story_plot"],
+            )
+        except SceneInteractionValidationError:
+            self._failed_candidate = self._compact_candidate(artifact)
+            self._failed_candidate_context = context
+            raise
+        else:
+            self._clear_failed_candidate()
+
+    def _failed_candidate_for(
+        self,
+        context: StepContext,
+    ) -> dict[str, Any] | None:
+        if self._failed_candidate_context is not context:
+            return None
+        return deepcopy(self._failed_candidate)
+
+    def _clear_failed_candidate(self) -> None:
+        self._failed_candidate = None
+        self._failed_candidate_context = None
+
+    @staticmethod
+    def _compact_candidate(
+        artifact: dict[str, Any],
+    ) -> dict[str, Any]:
+        return {
+            "plot_id": artifact.get("plot_id"),
+            "scenes": [
+                {
+                    "scene_id": scene.get("scene_id"),
+                    "included_beat_ids": deepcopy(
+                        scene.get("included_beat_ids", [])
+                    ),
+                    "participating_character_ids": deepcopy(
+                        scene.get("participating_character_ids", [])
+                    ),
+                    "interaction_guidance": deepcopy(
+                        scene.get("interaction_guidance")
+                    ),
+                }
+                for scene in artifact.get("scenes", [])
+                if isinstance(scene, dict)
+            ],
+        }
 
 
 class ReviewStoryScenesStep(_BeatFirstReviewStep):

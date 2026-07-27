@@ -645,9 +645,26 @@ def test_scene_assembly_semantic_failure_uses_revision_prompt(
 
     assert output["story_scenes_draft"] == valid
     assert len(provider.requests) == 2
+    assert (
+        "A non-null intended_change completes every dynamic"
+        in provider.requests[0].prompt
+    )
     assert "PREVIOUS ATTEMPT VALIDATION FAILURES" in provider.requests[1].prompt
     assert "unknown_interaction_dynamic" in provider.requests[1].prompt
     assert "unassigned_interaction_dynamic" in provider.requests[1].prompt
+    assert (
+        "PREVIOUS SCENE CANDIDATE (COMPACT SNAPSHOT)"
+        in provider.requests[1].prompt
+    )
+    assert '"scene_id": "scene-bank-offer"' in provider.requests[1].prompt
+    assert '"included_beat_ids"' in provider.requests[1].prompt
+    assert '"participating_character_ids"' in provider.requests[1].prompt
+    assert '"interaction_guidance"' in provider.requests[1].prompt
+    assert "interaction-dynamic-unknown" in provider.requests[1].prompt
+    assert (
+        "interaction-dynamic-founders-collateral"
+        in provider.requests[1].prompt
+    )
 
 
 def test_scene_assembly_fallback_receives_all_validation_failures(
@@ -680,6 +697,119 @@ def test_scene_assembly_fallback_receives_all_validation_failures(
     assert result.output["story_scenes_draft"] == valid
     assert failures in provider.requests[0].prompt
     assert "Correct every listed issue" in provider.requests[0].prompt
+
+
+def test_scene_assembly_fallback_receives_latest_failed_candidate(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-assembly-candidate-fallback")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("story-scenes.reviewed.json")
+    invalid_initial = json.loads(json.dumps(valid))
+    invalid_revision = json.loads(json.dumps(valid))
+    initial_guidance = next(
+        scene["interaction_guidance"]
+        for scene in invalid_initial["scenes"]
+        if scene["interaction_guidance"]["interaction_mode"] != "none"
+    )
+    revision_guidance = next(
+        scene["interaction_guidance"]
+        for scene in invalid_revision["scenes"]
+        if scene["interaction_guidance"]["interaction_mode"] != "none"
+    )
+    initial_guidance["source_dynamic_ids"] = [
+        "interaction-dynamic-initial-unknown"
+    ]
+    revision_guidance["source_dynamic_ids"] = [
+        "interaction-dynamic-revision-unknown"
+    ]
+    provider = MockTextGenerationProvider(
+        [invalid_initial, invalid_revision, valid]
+    )
+    context.text_generation_provider = provider
+    step = AssembleStoryScenesStep()
+
+    output = StepExecutionEngine([step]).run(context)
+
+    assert output["story_scenes_draft"] == valid
+    assert len(provider.requests) == 3
+    revision_prompt = provider.requests[1].prompt
+    fallback_prompt = provider.requests[2].prompt
+    assert "interaction-dynamic-initial-unknown" in revision_prompt
+    assert "interaction-dynamic-revision-unknown" in fallback_prompt
+    assert "interaction-dynamic-initial-unknown" not in fallback_prompt
+    assert "unknown_interaction_dynamic" in fallback_prompt
+    assert "unassigned_interaction_dynamic" in fallback_prompt
+    assert (
+        "interaction-dynamic-founders-collateral" in fallback_prompt
+    )
+
+    post_success_provider = MockTextGenerationProvider([valid])
+    context.text_generation_provider = post_success_provider
+    step.run_fallback(context, "post-success diagnostic")
+
+    assert (
+        "PREVIOUS SCENE CANDIDATE (COMPACT SNAPSHOT)"
+        not in post_success_provider.requests[0].prompt
+    )
+
+
+def test_scene_assembly_new_initial_run_clears_failed_candidate(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-assembly-candidate-reset")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("story-scenes.reviewed.json")
+    invalid = json.loads(json.dumps(valid))
+    guidance = next(
+        scene["interaction_guidance"]
+        for scene in invalid["scenes"]
+        if scene["interaction_guidance"]["interaction_mode"] != "none"
+    )
+    guidance["source_dynamic_ids"] = ["interaction-dynamic-stale"]
+    step = AssembleStoryScenesStep()
+    context.text_generation_provider = MockTextGenerationProvider([invalid])
+
+    with pytest.raises(ValueError, match="unknown_interaction_dynamic"):
+        step.run(context)
+
+    context.text_generation_provider = MockTextGenerationProvider(
+        [RuntimeError("new initial provider failure")]
+    )
+    with pytest.raises(RuntimeError, match="new initial provider failure"):
+        step.run(context)
+
+    provider = MockTextGenerationProvider([valid])
+    context.text_generation_provider = provider
+    step.run_fallback(context, "provider failure")
+
+    assert (
+        "PREVIOUS SCENE CANDIDATE (COMPACT SNAPSHOT)"
+        not in provider.requests[0].prompt
+    )
+    assert "interaction-dynamic-stale" not in provider.requests[0].prompt
 
 
 def test_beat_first_api_schema_is_self_contained_and_strict() -> None:

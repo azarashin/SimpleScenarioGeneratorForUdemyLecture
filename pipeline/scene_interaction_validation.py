@@ -11,6 +11,9 @@ class SceneInteractionValidationIssue:
     message: str
     entity_id: str | None = None
     severity: str = "error"
+    scene_id: str | None = None
+    dynamic_id: str | None = None
+    related_scene_ids: tuple[str, ...] = ()
 
 
 class SceneInteractionValidationError(ValueError):
@@ -21,7 +24,10 @@ class SceneInteractionValidationError(ValueError):
             )
         self.issues = tuple(issues)
         details = "; ".join(
-            f"{issue.code} at {issue.path}: {issue.message}"
+            (
+                f"{issue.code}{_format_issue_context(issue)} "
+                f"at {issue.path}: {issue.message}"
+            )
             for issue in issues
         )
         super().__init__(
@@ -55,7 +61,11 @@ def collect_scene_interaction_validation_issues(
         dynamic["interaction_dynamic_id"]: dynamic
         for dynamic in dynamics["dynamics"]
     }
-    beat_ids = {beat["beat_id"] for beat in beats["beats"]}
+    beat_by_id = {
+        beat["beat_id"]: beat
+        for beat in beats["beats"]
+    }
+    beat_ids = set(beat_by_id)
     beat_order = {
         beat_id: index for index, beat_id in enumerate(plot["main_beat_ids"])
     }
@@ -70,6 +80,9 @@ def collect_scene_interaction_validation_issues(
         entity_id: str | None = None,
         *,
         severity: str = "error",
+        scene_id: str | None = None,
+        dynamic_id: str | None = None,
+        related_scene_ids: tuple[str, ...] = (),
     ) -> None:
         issues.append(
             SceneInteractionValidationIssue(
@@ -78,6 +91,9 @@ def collect_scene_interaction_validation_issues(
                 message=message,
                 entity_id=entity_id,
                 severity=severity,
+                scene_id=scene_id,
+                dynamic_id=dynamic_id,
+                related_scene_ids=related_scene_ids,
             )
         )
 
@@ -112,6 +128,7 @@ def collect_scene_interaction_validation_issues(
                 f"scenes[{scene_index}].included_beat_ids",
                 f"scene contains unknown beats: {sorted(unknown_scene_beats)}",
                 sorted(unknown_scene_beats)[0],
+                scene_id=scene_id,
             )
 
         if mode == "none":
@@ -128,6 +145,7 @@ def collect_scene_interaction_validation_issues(
                     f"{base}.source_dynamic_ids",
                     "active interaction guidance requires a source dynamic",
                     scene_id,
+                    scene_id=scene_id,
                 )
 
         for dynamic_index, dynamic_id in enumerate(source_dynamic_ids):
@@ -139,25 +157,20 @@ def collect_scene_interaction_validation_issues(
                     path,
                     "scene references an unknown interaction dynamic",
                     dynamic_id,
+                    scene_id=scene_id,
+                    dynamic_id=dynamic_id,
                 )
                 continue
             referenced_scenes[dynamic_id].append(scene)
             dynamic_participants = set(
                 dynamic["participant_character_ids"]
             )
-            missing_participants = dynamic_participants - participants
-            if missing_participants:
-                add(
-                    "dynamic_participant_missing_from_scene",
-                    f"scenes[{scene_index}].participating_character_ids",
-                    (
-                        "scene must include every participant from its source "
-                        f"dynamic: {sorted(missing_participants)}"
-                    ),
-                    dynamic_id,
-                )
-            source_beats = set(dynamic["source_beat_ids"])
-            if not source_beats.intersection(included_beats):
+            realized_source_beat_ids = [
+                beat_id
+                for beat_id in dynamic["source_beat_ids"]
+                if beat_id in included_beats
+            ]
+            if not realized_source_beat_ids:
                 add(
                     "dynamic_without_source_beat_in_scene",
                     path,
@@ -166,7 +179,38 @@ def collect_scene_interaction_validation_issues(
                         "referenced interaction dynamic"
                     ),
                     dynamic_id,
+                    scene_id=scene_id,
+                    dynamic_id=dynamic_id,
                 )
+            else:
+                source_beat_participants = {
+                    character_id
+                    for beat_id in realized_source_beat_ids
+                    if beat_id in beat_by_id
+                    for character_id in beat_by_id[beat_id][
+                        "participating_character_ids"
+                    ]
+                }
+                required_participants = (
+                    dynamic_participants & source_beat_participants
+                )
+                missing_participants = required_participants - participants
+                if missing_participants:
+                    add(
+                        "dynamic_participant_missing_from_scene",
+                        (
+                            f"scenes[{scene_index}]"
+                            ".participating_character_ids"
+                        ),
+                        (
+                            "scene is missing interaction participants active "
+                            f"in source beats {realized_source_beat_ids}: "
+                            f"{sorted(missing_participants)}"
+                        ),
+                        dynamic_id,
+                        scene_id=scene_id,
+                        dynamic_id=dynamic_id,
+                    )
             if mode != dynamic["recommended_interaction_mode"]:
                 add(
                     "interaction_mode_deviation",
@@ -177,6 +221,8 @@ def collect_scene_interaction_validation_issues(
                     ),
                     dynamic_id,
                     severity="warning",
+                    scene_id=scene_id,
+                    dynamic_id=dynamic_id,
                 )
 
         onset = guidance["conversation_onset"]
@@ -188,6 +234,7 @@ def collect_scene_interaction_validation_issues(
                     f"{base}.conversation_onset.initiator_character_id",
                     "conversation initiator must participate in the scene",
                     initiator,
+                    scene_id=scene_id,
                 )
 
         for pressure_index, pressure in enumerate(
@@ -206,6 +253,7 @@ def collect_scene_interaction_validation_issues(
                     "scene pressure targets non-participants: "
                     f"{sorted(invalid)}",
                     sorted(invalid)[0],
+                    scene_id=scene_id,
                 )
 
         _check_exposure_boundary(
@@ -223,6 +271,7 @@ def collect_scene_interaction_validation_issues(
                 "scenes",
                 "every planned interaction dynamic must be assigned to a scene",
                 dynamic_id,
+                dynamic_id=dynamic_id,
             )
             continue
         realized_beats = {
@@ -242,6 +291,28 @@ def collect_scene_interaction_validation_issues(
                     f"interaction dynamic: {sorted(missing_beats)}"
                 ),
                 dynamic_id,
+                dynamic_id=dynamic_id,
+                related_scene_ids=_scene_ids(assigned_scenes),
+            )
+        covered_participants = _covered_dynamic_participants(
+            dynamic=dynamic,
+            assigned_scenes=assigned_scenes,
+            beat_by_id=beat_by_id,
+        )
+        uncovered_participants = (
+            set(dynamic["participant_character_ids"]) - covered_participants
+        )
+        if uncovered_participants:
+            add(
+                "dynamic_participants_not_covered_by_assigned_scenes",
+                "scenes",
+                (
+                    "assigned source-beat scenes do not cover every dynamic "
+                    f"participant: {sorted(uncovered_participants)}"
+                ),
+                dynamic_id,
+                dynamic_id=dynamic_id,
+                related_scene_ids=_scene_ids(assigned_scenes),
             )
         change_scenes = [
             scene
@@ -254,16 +325,22 @@ def collect_scene_interaction_validation_issues(
                 "scenes",
                 "one assigned scene must realize the intended change",
                 dynamic_id,
+                dynamic_id=dynamic_id,
+                related_scene_ids=_scene_ids(assigned_scenes),
             )
         elif len(change_scenes) > 1:
+            change_scene_ids = _scene_ids(change_scenes)
             add(
                 "duplicate_interaction_change",
                 "scenes",
                 (
-                    "the same intended psychological or relationship change "
-                    "must not be completed in multiple scenes"
+                    f"dynamic {dynamic_id} completes the same intended "
+                    "psychological or relationship change in multiple scenes: "
+                    f"{list(change_scene_ids)}"
                 ),
                 dynamic_id,
+                dynamic_id=dynamic_id,
+                related_scene_ids=change_scene_ids,
             )
         _check_dynamic_availability(
             add=add,
@@ -318,6 +395,7 @@ def _check_none_guidance(
                 f"{base}.{field}",
                 "interaction_mode=none cannot contain interaction content",
                 scene_id,
+                scene_id=scene_id,
             )
 
 
@@ -345,6 +423,7 @@ def _check_exposure_boundary(
                         f"{sorted(overlap)}"
                     ),
                     scene_id,
+                    scene_id=scene_id,
                 )
 
 
@@ -381,4 +460,56 @@ def _check_dynamic_availability(
                     "asymmetry becomes available"
                 ),
                 dynamic_id,
+                dynamic_id=dynamic_id,
+                related_scene_ids=_scene_ids(assigned_scenes),
             )
+
+
+def _covered_dynamic_participants(
+    *,
+    dynamic: dict[str, Any],
+    assigned_scenes: list[dict[str, Any]],
+    beat_by_id: dict[str, dict[str, Any]],
+) -> set[str]:
+    dynamic_participants = set(dynamic["participant_character_ids"])
+    source_beat_ids = set(dynamic["source_beat_ids"])
+    covered: set[str] = set()
+    for scene in assigned_scenes:
+        realized_source_beat_ids = (
+            source_beat_ids & set(scene["included_beat_ids"])
+        )
+        if not realized_source_beat_ids:
+            continue
+        active_participants = {
+            character_id
+            for beat_id in realized_source_beat_ids
+            if beat_id in beat_by_id
+            for character_id in beat_by_id[beat_id][
+                "participating_character_ids"
+            ]
+        }
+        covered.update(
+            dynamic_participants
+            & active_participants
+            & set(scene["participating_character_ids"])
+        )
+    return covered
+
+
+def _scene_ids(scenes: list[dict[str, Any]]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(scene["scene_id"] for scene in scenes))
+
+
+def _format_issue_context(issue: SceneInteractionValidationIssue) -> str:
+    context: list[str] = []
+    if issue.scene_id is not None:
+        context.append(f"scene_id={issue.scene_id}")
+    if issue.dynamic_id is not None:
+        context.append(f"dynamic_id={issue.dynamic_id}")
+    if issue.related_scene_ids:
+        context.append(
+            "scene_ids=" + ",".join(issue.related_scene_ids)
+        )
+    if not context:
+        return ""
+    return f" [{'; '.join(context)}]"

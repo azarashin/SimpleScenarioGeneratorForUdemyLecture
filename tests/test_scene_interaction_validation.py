@@ -126,15 +126,54 @@ def test_unknown_dynamic_reference_is_rejected() -> None:
     assert "unassigned_interaction_dynamic" in codes
 
 
-def test_dynamic_participants_and_source_beats_must_match_scene() -> None:
+def test_scene_requires_dynamic_participants_active_in_its_source_beats() -> None:
     artifacts = _artifacts()
     scene = artifacts["scenes"]["scenes"][0]
     scene["participating_character_ids"] = ["c-akari"]
+
+    issues = collect_scene_interaction_validation_issues(**artifacts)
+    missing = next(
+        issue
+        for issue in issues
+        if issue.code == "dynamic_participant_missing_from_scene"
+    )
+
+    assert missing.scene_id == "scene-disagreement"
+    assert missing.dynamic_id == "dynamic-trust"
+    assert "c-ren" in missing.message
+    assert (
+        "dynamic_participants_not_covered_by_assigned_scenes"
+        in {issue.code for issue in issues}
+    )
+
+
+def test_dynamic_reference_without_source_beat_remains_a_hard_error() -> None:
+    artifacts = _artifacts()
+    scene = artifacts["scenes"]["scenes"][0]
     scene["included_beat_ids"] = ["beat-agreement"]
-    codes = _codes(artifacts)
-    assert "dynamic_participant_missing_from_scene" in codes
-    assert "dynamic_without_source_beat_in_scene" in codes
-    assert "unrealized_dynamic_source_beat" in codes
+
+    issues = collect_scene_interaction_validation_issues(**artifacts)
+    mismatch = next(
+        issue
+        for issue in issues
+        if issue.code == "dynamic_without_source_beat_in_scene"
+    )
+
+    assert mismatch.scene_id == "scene-disagreement"
+    assert mismatch.dynamic_id == "dynamic-trust"
+    assert "unrealized_dynamic_source_beat" in {
+        issue.code for issue in issues
+    }
+    assert "dynamic_participant_missing_from_scene" not in {
+        issue.code for issue in issues
+    }
+
+    with pytest.raises(SceneInteractionValidationError) as exc_info:
+        validate_scene_interaction_guidance(**artifacts)
+
+    error = str(exc_info.value)
+    assert "scene_id=scene-disagreement" in error
+    assert "dynamic_id=dynamic-trust" in error
 
 
 def test_scene_local_people_references_must_be_participants() -> None:
@@ -195,7 +234,29 @@ def test_intended_change_must_be_realized_exactly_once() -> None:
     second = copy.deepcopy(duplicate["scenes"]["scenes"][0])
     second["scene_id"] = "scene-disagreement-followup"
     duplicate["scenes"]["scenes"].append(second)
-    assert "duplicate_interaction_change" in _codes(duplicate)
+    duplicate_issues = collect_scene_interaction_validation_issues(
+        **duplicate
+    )
+    duplicate_change = next(
+        issue
+        for issue in duplicate_issues
+        if issue.code == "duplicate_interaction_change"
+    )
+    assert duplicate_change.dynamic_id == "dynamic-trust"
+    assert duplicate_change.related_scene_ids == (
+        "scene-disagreement",
+        "scene-disagreement-followup",
+    )
+
+    with pytest.raises(SceneInteractionValidationError) as exc_info:
+        validate_scene_interaction_guidance(**duplicate)
+
+    error = str(exc_info.value)
+    assert "dynamic_id=dynamic-trust" in error
+    assert (
+        "scene_ids=scene-disagreement,scene-disagreement-followup"
+        in error
+    )
 
 
 def test_mode_deviation_is_a_nonblocking_warning() -> None:
@@ -230,6 +291,47 @@ def test_asymmetry_may_become_available_in_later_assigned_scene() -> None:
             "psychological_pressures": [],
             "conversation_onset": {"initiator_character_id": "c-ren"},
             "observable_nonverbal_behavior": [],
+            "intended_change": None,
+        }
+    )
+
+    assert validate_scene_interaction_guidance(**artifacts) == ()
+
+
+def test_multi_party_dynamic_only_requires_source_beat_participants_per_scene() -> None:
+    artifacts = _artifacts()
+    dynamic = artifacts["dynamics"]["dynamics"][0]
+    dynamic["source_beat_ids"] = [
+        "beat-disagreement",
+        "beat-agreement",
+    ]
+    dynamic["participant_character_ids"] = [
+        "c-akari",
+        "c-ren",
+        "c-mio",
+    ]
+    artifacts["beats"]["beats"][1]["participating_character_ids"] = [
+        "c-ren",
+        "c-mio",
+    ]
+
+    agreement_scene = artifacts["scenes"]["scenes"][1]
+    agreement_scene["participating_character_ids"] = ["c-ren", "c-mio"]
+    agreement_scene["interaction_guidance"].update(
+        {
+            "interaction_mode": "negotiation",
+            "source_dynamic_ids": ["dynamic-trust"],
+            "psychological_pressures": [
+                {
+                    "affected_character_ids": ["c-ren", "c-mio"],
+                }
+            ],
+            "conversation_onset": {
+                "initiator_character_id": "c-ren",
+            },
+            "observable_nonverbal_behavior": [
+                "Mio leaves the unsigned page between them."
+            ],
             "intended_change": None,
         }
     )
