@@ -20,6 +20,25 @@ def restore_causal_debt_source_decisions(
             debt["source_decision"] = source_beat.get("decision")
 
 
+def normalize_terminal_causal_debts(
+    *,
+    plot: dict[str, Any],
+    causal_debts: dict[str, Any],
+) -> None:
+    """Keep debts sourced by the final beat open beyond the planned story."""
+    ordered_ids = plot["main_beat_ids"]
+    if not ordered_ids:
+        return
+    terminal_beat_id = ordered_ids[-1]
+    for debt in causal_debts["causal_debts"]:
+        if debt["source_beat_id"] != terminal_beat_id:
+            continue
+        debt["earliest_manifestation_beat_id"] = None
+        debt["deadline_beat_id"] = None
+        debt["planned_payoff_beat_id"] = None
+        debt["planned_ending_status"] = "intentionally_open"
+
+
 def validate_story_causal_debts(
     *,
     beats: dict[str, Any],

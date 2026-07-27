@@ -15,6 +15,7 @@ from .beat_first_validation import (
 )
 from .beat_first_outline_conversion import convert_beat_first_outline
 from .causal_debt_validation import (
+    normalize_terminal_causal_debts,
     restore_causal_debt_source_decisions,
     validate_story_causal_debts,
 )
@@ -63,6 +64,13 @@ class _BeatFirstGenerationStep(Step):
 
     def run(self, context: StepContext) -> StepResult:
         prompt = self._build_prompt(context)
+        return self._run_with_prompt(context, prompt)
+
+    def _run_with_prompt(
+        self,
+        context: StepContext,
+        prompt: str,
+    ) -> StepResult:
         temperature = context.config.temperature_for(self.name)
         if isinstance(
             context.text_generation_provider,
@@ -1468,6 +1476,30 @@ class PlanCausalDebtsStep(_BeatFirstGenerationStep):
     mock_filename = "story-causal-debts.json"
     response_name = "story_causal_debts"
 
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_with_feedback(context, failure_reason)
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_with_feedback(context, failure_reason)
+
+    def _run_with_feedback(
+        self,
+        context: StepContext,
+        failure_reason: str,
+    ) -> StepResult:
+        prompt = (
+            f"{self._build_prompt(context)}\n\n"
+            "PREVIOUS ATTEMPT VALIDATION FAILURE\n"
+            f"{failure_reason}\n\n"
+            "Correct this exact scheduling failure. Preserve valid debts and do not "
+            "move a source beat or invent a new beat."
+        )
+        return self._run_with_prompt(context, prompt)
+
     def _build_prompt(self, context: StepContext) -> str:
         return (
             "Plan delayed consequences as explicit causal debts.\n\n"
@@ -1486,6 +1518,11 @@ class PlanCausalDebtsStep(_BeatFirstGenerationStep):
             "manifestation, deadline, payoff, and beat-completed conditions.\n"
             "- A payoff must not precede its earliest manifestation or exceed its "
             "deadline.\n"
+            "- Every non-null earliest manifestation, deadline, and payoff must be "
+            "strictly later than its source beat.\n"
+            "- When the source is the final reviewed beat, use "
+            "planned_ending_status=intentionally_open and set earliest manifestation, "
+            "deadline, and payoff to null; never point backward to an earlier beat.\n"
             "- Use planned_ending_status=intentionally_open with no payoff when the "
             "story deliberately ends before collection. Unpaid debt is not an error.\n"
             "- Explain the intended ending effect for every debt.\n"
@@ -1500,6 +1537,10 @@ class PlanCausalDebtsStep(_BeatFirstGenerationStep):
     ) -> None:
         restore_causal_debt_source_decisions(
             beats=context.shared_data["story_beats"],
+            causal_debts=artifact,
+        )
+        normalize_terminal_causal_debts(
+            plot=context.shared_data["story_plot"],
             causal_debts=artifact,
         )
         validate_story_causal_debts(

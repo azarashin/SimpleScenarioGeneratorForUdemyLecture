@@ -8,6 +8,7 @@ import pytest
 from pipeline.beat_first_steps import (
     DetectCausalGapsStep,
     InterpolateStoryBeatsStep,
+    PlanCausalDebtsStep,
     PlanCharacterInteractionDynamicsStep,
     RealizeStoryRequirementsStep,
     ReviewStoryBeatsStep,
@@ -470,6 +471,32 @@ def test_character_interaction_step_follows_story_design() -> None:
     )
     assert names[interaction_index - 1] == "step-02f-finalize-story-design"
     assert names[interaction_index + 1] == "step-02g-assemble-story-scenes"
+
+
+def test_causal_debt_retry_prompt_includes_exact_scheduling_failure(
+    make_context,
+) -> None:
+    context, _trace = make_context("causal-debt-retry")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+        }
+    )
+    valid = _load_example("story-causal-debts.json")
+    provider = MockTextGenerationProvider([valid])
+    context.text_generation_provider = provider
+    reason = (
+        "Causal debt validation failed: debt-final schedules a consequence "
+        "before its source"
+    )
+
+    result = PlanCausalDebtsStep().run_with_prompt_revision(context, reason)
+
+    assert result.output["story_causal_debts"] == valid
+    assert "PREVIOUS ATTEMPT VALIDATION FAILURE" in provider.requests[0].prompt
+    assert reason in provider.requests[0].prompt
+    assert "strictly later than its source beat" in provider.requests[0].prompt
 
 
 def test_character_interaction_prompt_avoids_scripted_exchange_rules(

@@ -8,6 +8,7 @@ import pytest
 
 from pipeline.causal_debt_validation import (
     CausalDebtValidationError,
+    normalize_terminal_causal_debts,
     restore_causal_debt_source_decisions,
     validate_story_causal_debts,
 )
@@ -71,6 +72,45 @@ def test_intentionally_open_debt_must_not_declare_a_payoff() -> None:
 
     with pytest.raises(
         CausalDebtValidationError, match="intentionally open but declares a payoff"
+    ):
+        _validate(causal_debts)
+
+
+def test_terminal_debt_is_normalized_to_open_without_backward_schedule() -> None:
+    plot = _load("story-plot.reviewed.json")
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    debt = causal_debts["causal_debts"][-1]
+    debt["earliest_manifestation_beat_id"] = plot["main_beat_ids"][0]
+    debt["deadline_beat_id"] = plot["main_beat_ids"][1]
+    debt["planned_payoff_beat_id"] = plot["main_beat_ids"][1]
+    debt["planned_ending_status"] = "resolved"
+
+    normalize_terminal_causal_debts(
+        plot=plot,
+        causal_debts=causal_debts,
+    )
+
+    assert debt["earliest_manifestation_beat_id"] is None
+    assert debt["deadline_beat_id"] is None
+    assert debt["planned_payoff_beat_id"] is None
+    assert debt["planned_ending_status"] == "intentionally_open"
+    _validate(causal_debts)
+
+
+def test_nonterminal_backward_schedule_is_not_normalized() -> None:
+    plot = _load("story-plot.reviewed.json")
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    debt = causal_debts["causal_debts"][1]
+    debt["earliest_manifestation_beat_id"] = plot["main_beat_ids"][0]
+
+    normalize_terminal_causal_debts(
+        plot=plot,
+        causal_debts=causal_debts,
+    )
+
+    with pytest.raises(
+        CausalDebtValidationError,
+        match="schedules a consequence before its source",
     ):
         _validate(causal_debts)
 
