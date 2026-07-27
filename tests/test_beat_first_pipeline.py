@@ -555,6 +555,8 @@ def test_character_interaction_semantic_failure_is_retried(
 
     assert len(provider.requests) == 2
     assert {request.timeout_seconds for request in provider.requests} == {600}
+    assert "PREVIOUS ATTEMPT VALIDATION FAILURES" in provider.requests[1].prompt
+    assert "plot_id_mismatch" in provider.requests[1].prompt
     assert (
         output["character_interaction_dynamics"]["plot_id"]
         == "plot-collateral-main"
@@ -563,6 +565,42 @@ def test_character_interaction_semantic_failure_is_retried(
         "character-interaction-dynamics.json"
     )
     assert json.loads(stored.read_text(encoding="utf-8")) == valid
+
+
+def test_character_interaction_fallback_receives_all_validation_failures(
+    make_context,
+) -> None:
+    context, _trace = make_context("interaction-fallback")
+    context.shared_data.update(
+        {
+            "story_requirements": _load_example("story-requirements.json"),
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example(
+                "story-causal-debts.json"
+            ),
+            "story_design": _load_example("story-design.json"),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("character-interaction-dynamics.json")
+    provider = MockTextGenerationProvider([valid])
+    context.text_generation_provider = provider
+    failures = (
+        "Character interaction validation failed (2 issue(s)): "
+        "source_beat_without_interaction at dynamics[0].source_beat_ids[0]: "
+        "requires two participants; negotiation_without_mutual_dependency at "
+        "dynamics[0].pressures: requires mutual dependency"
+    )
+
+    result = PlanCharacterInteractionDynamicsStep().run_fallback(
+        context,
+        failures,
+    )
+
+    assert result.output["character_interaction_dynamics"] == valid
+    assert failures in provider.requests[0].prompt
+    assert "Correct every listed issue" in provider.requests[0].prompt
 
 
 def test_character_interaction_artifact_restores_canonical_payload() -> None:

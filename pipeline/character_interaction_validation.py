@@ -23,15 +23,13 @@ class CharacterInteractionValidationError(ValueError):
                 "CharacterInteractionValidationError requires at least one issue"
             )
         self.issues = tuple(issues)
-        first = issues[0]
-        suffix = (
-            ""
-            if len(issues) == 1
-            else f" (and {len(issues) - 1} more issue(s))"
+        details = "; ".join(
+            f"{issue.code} at {issue.path}: {issue.message}"
+            for issue in issues
         )
         super().__init__(
-            "Character interaction validation failed: "
-            f"{first.code} at {first.path}: {first.message}{suffix}"
+            f"Character interaction validation failed ({len(issues)} issue(s)): "
+            f"{details}"
         )
 
 
@@ -362,16 +360,16 @@ def _check_pressures(
                 sorted(invalid)[0],
             )
         if pressure["pressure_type"] == "mutual_dependency":
-            missing = participants - affected
-            if missing:
+            affected_participants = affected & participants
+            if len(affected_participants) < 2:
                 add(
-                    "incomplete_mutual_dependency",
+                    "insufficient_mutual_dependency_participants",
                     (
                         f"{base}.pressures"
                         f"[{pressure_index}].affected_character_ids"
                     ),
-                    "mutual dependency must affect every interaction participant: "
-                    f"{sorted(missing)}",
+                    "mutual dependency must affect at least two interaction "
+                    "participants",
                     dynamic_id,
                 )
 
@@ -440,7 +438,7 @@ def _check_asymmetries(
         ]
         if (
             source_positions
-            and beat_order[available_from] > min(source_positions)
+            and beat_order[available_from] > max(source_positions)
         ):
             add(
                 "asymmetry_used_before_available",
@@ -495,11 +493,17 @@ def _check_mode_requirements(
     dynamic_id = dynamic["interaction_dynamic_id"]
     mode = dynamic["recommended_interaction_mode"]
     pressures = dynamic["pressures"]
-    pressure_types = {
-        pressure["pressure_type"] for pressure in pressures
-    }
     if mode == "negotiation":
-        if "mutual_dependency" not in pressure_types:
+        participants = set(dynamic["participant_character_ids"])
+        has_mutual_dependency = any(
+            pressure["pressure_type"] == "mutual_dependency"
+            and len(
+                set(pressure["affected_character_ids"]) & participants
+            )
+            >= 2
+            for pressure in pressures
+        )
+        if not has_mutual_dependency:
             add(
                 "negotiation_without_mutual_dependency",
                 f"{base}.pressures",

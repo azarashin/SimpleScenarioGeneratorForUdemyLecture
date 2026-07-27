@@ -183,6 +183,52 @@ def test_asymmetry_cannot_be_used_before_it_is_available() -> None:
     assert "asymmetry_used_before_available" in _codes(artifacts)
 
 
+def test_multi_party_dependency_may_affect_two_participants() -> None:
+    artifacts = _artifacts()
+    dynamic = artifacts["dynamics"]["dynamics"][0]
+    artifacts["beats"]["beats"][1]["participating_character_ids"] = [
+        "c-ren",
+        "c-mio",
+    ]
+    artifacts["character_profiles"].append({"character_id": "c-mio"})
+    dynamic["source_beat_ids"] = ["beat-disagreement", "beat-agreement"]
+    dynamic["participant_character_ids"].append("c-mio")
+    dynamic["participant_psychologies"].append(
+        {
+            "character_id": "c-mio",
+            "interpretations_of_others": [
+                {
+                    "target_character_id": "c-ren",
+                    "interpretation": "Ren may accept a narrower agreement.",
+                }
+            ],
+            "possible_misreadings": [],
+        }
+    )
+
+    assert validate_character_interaction_dynamics(**artifacts) == ()
+
+
+def test_asymmetry_may_become_available_during_multi_beat_dynamic() -> None:
+    artifacts = _artifacts()
+    dynamic = artifacts["dynamics"]["dynamics"][0]
+    dynamic["source_beat_ids"] = ["beat-disagreement", "beat-agreement"]
+    dynamic["asymmetries"][0]["available_from_beat_id"] = "beat-agreement"
+
+    assert validate_character_interaction_dynamics(**artifacts) == ()
+
+
+def test_mutual_dependency_requires_at_least_two_affected_participants() -> None:
+    artifacts = _artifacts()
+    dynamic = artifacts["dynamics"]["dynamics"][0]
+    dynamic["pressures"][0]["affected_character_ids"] = ["c-akari"]
+
+    codes = _codes(artifacts)
+
+    assert "insufficient_mutual_dependency_participants" in codes
+    assert "negotiation_without_mutual_dependency" in codes
+
+
 def test_relationship_arc_participants_must_match() -> None:
     artifacts = _artifacts()
     artifacts["design"]["relationship_arcs"][0]["character_ids"] = [
@@ -223,3 +269,5 @@ def test_validate_raises_with_all_structural_errors() -> None:
     assert "plot_id_mismatch" in {
         issue.code for issue in exc_info.value.issues
     }
+    assert "plot_id_mismatch" in str(exc_info.value)
+    assert "unknown_source_beat" in str(exc_info.value)

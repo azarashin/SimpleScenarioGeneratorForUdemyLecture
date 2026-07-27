@@ -20,6 +20,7 @@ from .causal_debt_validation import (
     validate_story_causal_debts,
 )
 from .character_interaction_validation import (
+    CharacterInteractionValidationError,
     validate_character_interaction_dynamics,
 )
 from .input_normalization import (
@@ -1625,6 +1626,36 @@ class PlanCharacterInteractionDynamicsStep(_BeatFirstGenerationStep):
     mock_filename = "character-interaction-dynamics.json"
     response_name = "character_interaction_dynamics"
 
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_with_feedback(context, failure_reason)
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_with_feedback(context, failure_reason)
+
+    def retry_phase_for_error(self, error: Exception) -> str | None:
+        if isinstance(error, CharacterInteractionValidationError):
+            return "prompt_revision"
+        return None
+
+    def _run_with_feedback(
+        self,
+        context: StepContext,
+        failure_reason: str,
+    ) -> StepResult:
+        prompt = (
+            f"{self._build_prompt(context)}\n\n"
+            "PREVIOUS ATTEMPT VALIDATION FAILURES\n"
+            f"{failure_reason}\n\n"
+            "Correct every listed issue while preserving valid dynamics and all "
+            "upstream story facts. Do not suppress an issue by inventing beats, "
+            "participants, knowledge, leverage, or relationship changes."
+        )
+        return self._run_with_prompt(context, prompt)
+
     def _build_prompt(self, context: StepContext) -> str:
         return (
             "Plan character interaction dynamics from the finalized story "
@@ -1659,10 +1690,16 @@ class PlanCharacterInteractionDynamicsStep(_BeatFirstGenerationStep):
             "- For negotiation, establish mutual dependency and at least one real "
             "asymmetry in information, authority, resources, status, relationship, "
             "emotion, or alternative options. Every advantage needs a use or "
-            "disclosure cost.\n"
+            "disclosure cost. A mutual dependency must affect at least two "
+            "interaction participants; it need not affect every participant in a "
+            "multi-party interaction.\n"
+            "- Include a source beat only when at least two participants from this "
+            "interaction actually participate in that beat.\n"
             "- Set available_from_beat_id to the earliest reviewed beat at which an "
             "asymmetry may influence behavior, or null only when it is an initial "
-            "condition. Never make later information available early.\n"
+            "condition. In a multi-beat dynamic, availability may begin at any source "
+            "beat, but not after the final source beat. Never make later information "
+            "available early.\n"
             "- Choose emotional_exchange, practical_exchange, or nonverbal when "
             "negotiation would be artificial. Provide observable nonverbal options "
             "for nonverbal dynamics.\n"
