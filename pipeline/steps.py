@@ -45,6 +45,24 @@ class GeneratePlanningInputStep(Step):
     input_keys = ("rough_idea",)
 
     def run(self, context: StepContext) -> StepResult:
+        return self._run(context)
+
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run(context, failure_reason=failure_reason)
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run(context, failure_reason=failure_reason)
+
+    def _run(
+        self,
+        context: StepContext,
+        *,
+        failure_reason: str | None = None,
+    ) -> StepResult:
         schema_path = (
             Path(__file__).resolve().parent.parent
             / "schemas"
@@ -59,38 +77,10 @@ class GeneratePlanningInputStep(Step):
         api_response_schema = _strict_api_schema(
             _dereference_schema(response_schema, response_schema)
         )
-        rough_idea = str(context.shared_data["rough_idea"]).strip()
-        if not rough_idea:
-            raise ValueError("The free-form scenario idea must not be empty.")
-        structure_instruction = (
-            "Use optional preferred_chapter_count, max_chapter_count, "
-            "max_scenes_per_chapter, and target_total_length. Do not invent fixed "
-            "chapter_count or sections_per_chapter."
-            if context.config.beat_first_outline.enabled
-            else "Generate fixed chapter_count and sections_per_chapter."
-        )
-        generation_prompt = (
-            "Convert the following free-form scenario idea into a concrete planning input "
-            "for a scenario generation pipeline. Preserve explicit user intent and fill only "
-            "missing details needed to create an outline and character profiles. Do not import "
-            "themes, terminology, or facts from unrelated requests. Character IDs must be unique "
-            "lowercase identifiers such as c001, c002. must_include and must_avoid must clearly "
-            "separate requirements from prohibitions. Generate every character attribute in the "
-            "schema with concrete story-relevant detail; do not reduce characters to names and "
-            "summaries. Differentiate their values, strengths, weaknesses, growth arcs, voices, "
-            "relationships, visual identity, and expression rules. Relationships may reference "
-            "only IDs generated in this response. emotion_range must contain neutral, and every "
-            "expression rule must use an expression in emotion_range. Return only JSON matching "
-            "Create story_rules as generic cross-step constraints only when needed to preserve "
-            "continuity, character identity, chronology, or presentation; otherwise return an "
-            "empty array. Do not put per-section treatment assignments in story_rules. "
-            "the schema.\n\n"
-            "STRUCTURE MODE\n"
-            f"{structure_instruction}\n\n"
-            "FREE-FORM IDEA\n"
-            f"{rough_idea}\n\n"
-            "OUTPUT JSON SCHEMA\n"
-            f"{json.dumps(response_schema, ensure_ascii=False, indent=2)}"
+        generation_prompt = self._generation_prompt(
+            context,
+            response_schema=response_schema,
+            failure_reason=failure_reason,
         )
         response = context.text_generation_provider.generate_json(
             prompt=generation_prompt,
@@ -110,6 +100,7 @@ class GeneratePlanningInputStep(Step):
                 f"AI planning input schema validation failed at {location}: "
                 f"{error.message}"
             )
+        self._complete_expression_ranges(response.data)
         normalize_story_rules(response.data["scenario_idea"])
         validate_structure_settings(
             response.data["scenario_idea"],
@@ -139,16 +130,6 @@ class GeneratePlanningInputStep(Step):
                     f"AI planning input character {character_id} emotion_range must "
                     "include neutral."
                 )
-            unknown_rule_expressions = {
-                rule["expression"]
-                for rule in character["expression_rules"]
-                if rule["expression"] not in emotion_range
-            }
-            if unknown_rule_expressions:
-                raise ValueError(
-                    f"AI planning input character {character_id} has expression rules "
-                    f"outside emotion_range: {sorted(unknown_rule_expressions)}"
-                )
         return StepResult(
             output={"input": response.data},
             prompt=generation_prompt,
@@ -160,6 +141,70 @@ class GeneratePlanningInputStep(Step):
             output_tokens=response.output_tokens,
             metadata={"human_review_required": True},
         )
+
+    def _generation_prompt(
+        self,
+        context: StepContext,
+        *,
+        response_schema: dict[str, Any],
+        failure_reason: str | None,
+    ) -> str:
+        rough_idea = str(context.shared_data["rough_idea"]).strip()
+        if not rough_idea:
+            raise ValueError("The free-form scenario idea must not be empty.")
+        structure_instruction = (
+            "Use optional preferred_chapter_count, max_chapter_count, "
+            "max_scenes_per_chapter, and target_total_length. Do not invent fixed "
+            "chapter_count or sections_per_chapter."
+            if context.config.beat_first_outline.enabled
+            else "Generate fixed chapter_count and sections_per_chapter."
+        )
+        correction_instruction = (
+            "\n\nCORRECTION REQUIRED\n"
+            "The previous response failed validation for this exact reason:\n"
+            f"{failure_reason}\n"
+            "Correct that failure while preserving all valid planning details."
+            if failure_reason
+            else ""
+        )
+        return (
+            "Convert the following free-form scenario idea into a concrete planning input "
+            "for a scenario generation pipeline. Preserve explicit user intent and fill only "
+            "missing details needed to create an outline and character profiles. Do not import "
+            "themes, terminology, or facts from unrelated requests. Character IDs must be unique "
+            "lowercase identifiers such as c001, c002. must_include and must_avoid must clearly "
+            "separate requirements from prohibitions. Generate every character attribute in the "
+            "schema with concrete story-relevant detail; do not reduce characters to names and "
+            "summaries. Differentiate their values, strengths, weaknesses, growth arcs, voices, "
+            "relationships, visual identity, and expression rules. Relationships may reference "
+            "only IDs generated in this response. emotion_range must contain neutral, and every "
+            "expression rule must use an expression in emotion_range. "
+            "Create story_rules as generic cross-step constraints only when needed to preserve "
+            "continuity, character identity, chronology, or presentation; otherwise return an "
+            "empty array. Do not put per-section treatment assignments in story_rules. "
+            "Return only JSON matching the schema."
+            f"{correction_instruction}\n\n"
+            "STRUCTURE MODE\n"
+            f"{structure_instruction}\n\n"
+            "FREE-FORM IDEA\n"
+            f"{rough_idea}\n\n"
+            "OUTPUT JSON SCHEMA\n"
+            f"{json.dumps(response_schema, ensure_ascii=False, indent=2)}"
+        )
+
+    @staticmethod
+    def _complete_expression_ranges(planning_input: dict[str, Any]) -> None:
+        canonical_order = [name for name, _ in EXPRESSION_CONCEPTS]
+        for character in planning_input["character_overviews"]:
+            required = {
+                rule["expression"] for rule in character["expression_rules"]
+            }
+            current = set(character["emotion_range"])
+            character["emotion_range"] = [
+                expression
+                for expression in canonical_order
+                if expression in current or expression in required
+            ]
 
     def requires_review_after_success(self, context: StepContext) -> bool:
         return context.config.planning_input_generation.require_review

@@ -1802,7 +1802,11 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
                     {
                         "condition": "examining a contradiction",
                         "expression": "thinking",
-                    }
+                    },
+                    {
+                        "condition": "taking control of the investigation",
+                        "expression": "confident",
+                    },
                 ],
             }
         ],
@@ -1818,7 +1822,14 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
     output = engine.run(context)
 
     assert context.paused_after_step == "step-00-generate-planning-input"
-    assert output["input"] == generated_input
+    expected_input = deepcopy(generated_input)
+    expected_input["character_overviews"][0]["emotion_range"] = [
+        "neutral",
+        "thinking",
+        "confident",
+        "determined",
+    ]
+    assert output["input"] == expected_input
     assert "character_profiles" not in output
 
     resumed = engine.run(
@@ -1827,8 +1838,55 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
     )
 
     assert context.paused_after_step is None
-    assert resumed["input"] == generated_input
+    assert resumed["input"] == expected_input
     assert resumed["character_profiles"][0]["character_id"] == "c001"
+
+
+def test_planning_input_completes_expression_ranges_in_canonical_order() -> None:
+    planning_input = {
+        "character_overviews": [
+            {
+                "emotion_range": ["determined", "neutral", "thinking"],
+                "expression_rules": [
+                    {"condition": "receives decisive evidence", "expression": "shocked"},
+                    {"condition": "takes control", "expression": "confident"},
+                ],
+            }
+        ]
+    }
+
+    GeneratePlanningInputStep._complete_expression_ranges(planning_input)
+
+    assert planning_input["character_overviews"][0]["emotion_range"] == [
+        "neutral",
+        "thinking",
+        "confident",
+        "shocked",
+        "determined",
+    ]
+
+
+def test_planning_input_revision_prompt_includes_exact_failure(make_context) -> None:
+    context, _ = make_context(include_input=False)
+    context.shared_data["rough_idea"] = "A negotiation between former allies."
+    schema = json.loads(
+        (Path(__file__).parent.parent / "schemas" / "ai-pipeline-input.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    reason = (
+        "AI planning input character c005 has expression rules outside "
+        "emotion_range: ['confident', 'shocked']"
+    )
+
+    prompt = GeneratePlanningInputStep()._generation_prompt(
+        context,
+        response_schema=schema,
+        failure_reason=reason,
+    )
+
+    assert "CORRECTION REQUIRED" in prompt
+    assert reason in prompt
+    assert "Correct that failure while preserving all valid planning details." in prompt
 
 
 def test_consistency_checker_rejects_ambiguous_character_names(make_context) -> None:
