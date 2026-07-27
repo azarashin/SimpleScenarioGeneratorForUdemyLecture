@@ -5,7 +5,16 @@ from typing import Any
 
 
 class BeatFirstStateValidationError(ValueError):
-    pass
+    def __init__(self, issues: list[str]) -> None:
+        if not issues:
+            raise ValueError(
+                "BeatFirstStateValidationError requires at least one issue"
+            )
+        self.issues = tuple(issues)
+        super().__init__(
+            f"Beat-first state validation failed ({len(issues)} issue(s)): "
+            + "; ".join(issues)
+        )
 
 
 def validate_subsection_state_realization(
@@ -14,39 +23,47 @@ def validate_subsection_state_realization(
     generated_section: dict[str, Any],
 ) -> None:
     """Require structured evidence for every beat-first state commitment."""
+    issues: list[str] = []
     planned = subsection["planned_state_updates"]
     actual = generated_section["state_updates"]
     expected_event_ids = [
         event["event_id"] for event in subsection["key_events"]
     ]
     if actual["completed_event_ids"] != expected_event_ids:
-        _fail("completed event IDs differ from the target subsection")
+        issues.append(
+            "completed event IDs differ from the target subsection"
+        )
     _require_values(
         planned["known_information"],
         actual["known_information"],
         "known_information",
+        issues,
     )
     _require_values(
         planned["relationship_changes"],
         actual["relationship_changes"],
         "relationship_changes",
+        issues,
     )
     _require_values(
         planned["opened_thread_ids"],
         actual["unresolved_plot_threads"],
         "opened plot threads",
+        issues,
     )
     _require_values(
         planned["resolved_thread_ids"],
         actual["resolved_plot_threads"],
         "resolved plot threads",
+        issues,
     )
     planned_summary = _normalize(planned["resulting_state_summary"])
     actual_summary = _normalize(actual["continuity_summary"])
     if planned_summary not in actual_summary:
-        _fail(
+        issues.append(
             "continuity_summary does not attest the planned resulting state"
         )
+    _raise_if_issues(issues)
 
 
 def validate_section_state_realization(
@@ -55,6 +72,7 @@ def validate_section_state_realization(
     generated_section: dict[str, Any],
 ) -> None:
     """Validate the merged or reviewed section against all subsection contracts."""
+    issues: list[str] = []
     subsections = outline_section.get("subsections", [])
     actual = generated_section["state_updates"]
     expected_event_ids = [
@@ -63,7 +81,9 @@ def validate_section_state_realization(
         for event in subsection["key_events"]
     ]
     if actual["completed_event_ids"] != expected_event_ids:
-        _fail("section completed event IDs differ from subsection contracts")
+        issues.append(
+            "section completed event IDs differ from subsection contracts"
+        )
     all_resolved_thread_ids = {
         value
         for subsection in subsections
@@ -85,12 +105,20 @@ def validate_section_state_realization(
                 value for value in expected
                 if value not in all_resolved_thread_ids
             ]
-        _require_values(expected, actual[actual_field], planned_field)
+        _require_values(
+            expected,
+            actual[actual_field],
+            planned_field,
+            issues,
+        )
     final_summary = subsections[-1]["planned_state_updates"][
         "resulting_state_summary"
     ]
     if _normalize(final_summary) not in _normalize(actual["continuity_summary"]):
-        _fail("section continuity_summary omits its final resulting state")
+        issues.append(
+            "section continuity_summary omits its final resulting state"
+        )
+    _raise_if_issues(issues)
 
 
 def validate_final_beat_first_state(
@@ -99,6 +127,7 @@ def validate_final_beat_first_state(
     traceability: dict[str, Any],
     final_state: dict[str, Any],
 ) -> None:
+    issues: list[str] = []
     expected_event_ids = [
         mapping["event_id"]
         for chapter in traceability["chapters"]
@@ -107,12 +136,16 @@ def validate_final_beat_first_state(
     ]
     progress = final_state["plan_progress"]
     if progress["completed_event_ids"] != expected_event_ids:
-        _fail("cumulative completed events differ from traceability")
+        issues.append(
+            "cumulative completed events differ from traceability"
+        )
     occurred_event_ids = [
         item["event_id"] for item in final_state["occurred_events"]
     ]
     if occurred_event_ids != expected_event_ids:
-        _fail("cumulative occurred events differ from traceability")
+        issues.append(
+            "cumulative occurred events differ from traceability"
+        )
 
     plan = outline["story_plan"]
     expected_open_threads = [
@@ -121,12 +154,18 @@ def validate_final_beat_first_state(
         if item["resolve_event_id"] is None
     ]
     if progress["open_thread_ids"] != expected_open_threads:
-        _fail("cumulative open plot threads differ from the story plan")
+        issues.append(
+            "cumulative open plot threads differ from the story plan"
+        )
     expected_planted = [item["clue_id"] for item in plan["foreshadowing"]]
     if set(progress["planted_clue_ids"]) != set(expected_planted):
-        _fail("cumulative planted clues differ from the story plan")
+        issues.append(
+            "cumulative planted clues differ from the story plan"
+        )
     if set(progress["paid_off_clue_ids"]) != set(expected_planted):
-        _fail("cumulative paid-off clues differ from the story plan")
+        issues.append(
+            "cumulative paid-off clues differ from the story plan"
+        )
 
     expected_arc_changes = [
         {
@@ -149,7 +188,9 @@ def validate_final_beat_first_state(
         (item["character_id"], item["description"])
         for item in _unique_dicts(expected_arc_changes)
     }:
-        _fail("cumulative character arc changes differ from the outline")
+        issues.append(
+            "cumulative character arc changes differ from the outline"
+        )
 
     all_subsections = [
         subsection
@@ -161,7 +202,9 @@ def validate_final_beat_first_state(
         "resulting_state_summary"
     ]
     if progress["last_planned_state_summary"] != expected_final_summary:
-        _fail("cumulative final planned state summary is stale")
+        issues.append(
+            "cumulative final planned state summary is stale"
+        )
 
     expected_information = [
         value
@@ -172,6 +215,7 @@ def validate_final_beat_first_state(
         expected_information,
         final_state["known_information"],
         "cumulative known information",
+        issues,
     )
     expected_relationships = [
         value
@@ -182,15 +226,20 @@ def validate_final_beat_first_state(
         expected_relationships,
         final_state["relationship_changes"],
         "cumulative relationship changes",
+        issues,
     )
+    _raise_if_issues(issues)
 
 
 def _require_values(
-    expected: list[str], actual: list[str], label: str
+    expected: list[str],
+    actual: list[str],
+    label: str,
+    issues: list[str],
 ) -> None:
     missing = [item for item in expected if item not in actual]
     if missing:
-        _fail(f"{label} omit planned values: {missing}")
+        issues.append(f"{label} omit planned values: {missing}")
 
 
 def _normalize(value: str) -> str:
@@ -205,7 +254,6 @@ def _unique_dicts(items: list[dict[str, str]]) -> list[dict[str, str]]:
     return result
 
 
-def _fail(message: str) -> None:
-    raise BeatFirstStateValidationError(
-        f"Beat-first state validation failed: {message}"
-    )
+def _raise_if_issues(issues: list[str]) -> None:
+    if issues:
+        raise BeatFirstStateValidationError(issues)

@@ -161,3 +161,32 @@ def test_quality_checker_can_compose_an_explicit_validator_set() -> None:
     )
 
     assert calls == ["first", "second"]
+
+
+def test_quality_checker_reports_all_validator_failures_together() -> None:
+    context = _context()
+    context.generated_section["state_updates"]["character_locations"] = []
+    context.generated_section["narrative_blocks"] = [
+        context.generated_section["narrative_blocks"][1]
+    ]
+    context.generated_section["narrative_blocks"][0][
+        "speaker_id"
+    ] = "c999"
+    context.generated_section["state_updates"]["completed_event_ids"] = []
+
+    with pytest.raises(ConsistencyCheckError) as caught:
+        ScenarioBodyQualityChecker().check_section(
+            generated_section=context.generated_section,
+            outline_section=context.outline_section,
+            valid_character_ids=context.valid_character_ids,
+            min_characters=context.min_characters,
+            max_characters=context.max_characters,
+            require_event_mentions=context.require_event_mentions,
+        )
+
+    message = str(caught.value)
+    assert "does not record scene location" in message
+    assert "unknown speaker" in message
+    assert "must contain narration" in message
+    assert "uncompleted evidence" in message
+    assert "does not complete required event IDs" in message

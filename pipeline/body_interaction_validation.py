@@ -21,15 +21,13 @@ class BodyInteractionValidationError(ValueError):
                 "BodyInteractionValidationError requires at least one issue"
             )
         self.issues = tuple(issues)
-        first = issues[0]
-        suffix = (
-            ""
-            if len(issues) == 1
-            else f" (and {len(issues) - 1} more issue(s))"
+        details = "; ".join(
+            f"{issue.code} at {issue.path}: {issue.message}"
+            for issue in issues
         )
         super().__init__(
-            "Body interaction validation failed: "
-            f"{first.code} at {first.path}: {first.message}{suffix}"
+            f"Body interaction validation failed ({len(issues)} issue(s)): "
+            f"{details}"
         )
 
 

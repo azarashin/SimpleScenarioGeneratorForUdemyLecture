@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -12,6 +13,13 @@ from pipeline.beat_first_outline_conversion import (
     convert_beat_first_outline,
 )
 from pipeline.consistency import PipelineConsistencyChecker
+from pipeline.outline_interaction_validation import (
+    validate_outline_psychological_focus,
+)
+from pipeline.scene_interaction_validation import (
+    validate_scene_interaction_guidance,
+)
+from pipeline.story_scene_validation import validate_story_scenes
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -148,6 +156,173 @@ def test_multibeat_practical_exchange_places_onset_and_change_once() -> None:
     assert first_focus["intended_change"] is None
     assert second_focus["conversation_onset"] is None
     assert second_focus["intended_change"] is not None
+
+
+def test_multidynamic_multibeat_focus_uses_local_participants_and_completions() -> None:
+    requirements = _load("story-requirements.json")
+    beats = _load("story-beats.reviewed.json")
+    plot = _load("story-plot.reviewed.json")
+    design = _load("story-design.json")
+    dynamics = _load("character-interaction-dynamics.json")
+    scenes = _load("story-scenes.reviewed.json")
+    chapters = _load("story-chapters.reviewed.json")
+
+    scene = next(
+        item
+        for item in scenes["scenes"]
+        if item["scene_id"] == "scene-bank-offer"
+    )
+    second_beat_id = scene["included_beat_ids"][-1]
+    second_beat = next(
+        item for item in beats["beats"] if item["beat_id"] == second_beat_id
+    )
+    second_beat["scene_functions"] = ["signal", "execution"]
+    mizuno_state = deepcopy(second_beat["character_states"][1])
+    mizuno_state["character_id"] = "c-mizuno"
+    second_beat["participating_character_ids"] = [
+        "c-takase",
+        "c-mizuno",
+    ]
+    second_beat["character_states"] = [
+        second_beat["character_states"][0],
+        mizuno_state,
+    ]
+    scene["participating_character_ids"].append("c-mizuno")
+
+    primary = next(
+        item
+        for item in dynamics["dynamics"]
+        if item["interaction_dynamic_id"]
+        == "interaction-dynamic-bank-terms"
+    )
+    primary["participant_character_ids"].append("c-mizuno")
+    mizuno_psychology = deepcopy(primary["participant_psychologies"][1])
+    mizuno_psychology["character_id"] = "c-mizuno"
+    primary["participant_psychologies"].append(mizuno_psychology)
+
+    remains_active = deepcopy(primary)
+    remains_active["interaction_dynamic_id"] = (
+        "interaction-dynamic-bank-ongoing"
+    )
+    dynamics["dynamics"].append(remains_active)
+    scene["interaction_guidance"]["source_dynamic_ids"] = [
+        primary["interaction_dynamic_id"],
+        remains_active["interaction_dynamic_id"],
+    ]
+    scene["interaction_guidance"]["completed_dynamic_ids"] = [
+        primary["interaction_dynamic_id"],
+    ]
+    followup_scene = deepcopy(scene)
+    followup_scene["scene_id"] = "scene-bank-offer-ongoing-completion"
+    followup_scene["scene_type"] = "relationship"
+    followup_scene["included_beat_ids"] = [second_beat_id]
+    followup_scene["beat_realizations"] = [
+        realization
+        for realization in followup_scene["beat_realizations"]
+        if realization["beat_id"] == second_beat_id
+    ]
+    scene["beat_realizations"][-1]["scene_functions"] = ["signal"]
+    followup_scene["beat_realizations"][0]["scene_functions"] = ["execution"]
+    followup_scene["interaction_guidance"]["source_dynamic_ids"] = [
+        remains_active["interaction_dynamic_id"]
+    ]
+    followup_scene["interaction_guidance"]["completed_dynamic_ids"] = [
+        remains_active["interaction_dynamic_id"]
+    ]
+    followup_scene["interaction_guidance"]["intended_change"] = deepcopy(
+        remains_active["intended_change"]
+    )
+    scene_index = scenes["scenes"].index(scene)
+    scenes["scenes"].insert(scene_index + 1, followup_scene)
+    chapter = next(
+        chapter
+        for chapter in chapters["chapters"]
+        if scene["scene_id"] in chapter["included_scene_ids"]
+    )
+    chapter_scene_index = chapter["included_scene_ids"].index(
+        scene["scene_id"]
+    )
+    chapter["included_scene_ids"].insert(
+        chapter_scene_index + 1,
+        followup_scene["scene_id"],
+    )
+
+    assert validate_scene_interaction_guidance(
+        dynamics=dynamics,
+        scenes=scenes,
+        beats=beats,
+        plot=plot,
+    ) == ()
+    assert validate_story_scenes(
+        beats=beats,
+        plot=plot,
+        design=design,
+        scenes=scenes,
+    ) == ()
+
+    outline, traceability = convert_beat_first_outline(
+        requirements=requirements,
+        beats=beats,
+        plot=plot,
+        design=design,
+        dynamics=dynamics,
+        scenes=scenes,
+        chapters=chapters,
+    )
+
+    bank_trace = next(
+        (chapter["chapter_no"], section["section_no"])
+        for chapter in traceability["chapters"]
+        for section in chapter["sections"]
+        if section["scene_id"] == scene["scene_id"]
+    )
+    bank_section = outline["chapters"][bank_trace[0] - 1]["sections"][
+        bank_trace[1] - 1
+    ]
+    first_focus = bank_section["subsections"][0]["psychological_focus"]
+    second_focus = bank_section["subsections"][1]["psychological_focus"]
+
+    assert first_focus["source_dynamic_ids"] == [
+        "interaction-dynamic-bank-terms",
+        "interaction-dynamic-bank-ongoing",
+    ]
+    assert first_focus["active_character_ids"] == [
+        "c-takase",
+        "c-kamiya",
+    ]
+    assert second_focus["source_dynamic_ids"] == [
+        "interaction-dynamic-bank-terms",
+        "interaction-dynamic-bank-ongoing",
+    ]
+    assert second_focus["active_character_ids"] == [
+        "c-takase",
+        "c-mizuno",
+    ]
+    assert {
+        item["character_id"]
+        for item in second_focus["protected_self_images"]
+    } == {"c-takase", "c-mizuno"}
+    assert first_focus["intended_change"] is None
+    assert second_focus["intended_change"] is not None
+    followup_trace = next(
+        (chapter["chapter_no"], section["section_no"])
+        for chapter in traceability["chapters"]
+        for section in chapter["sections"]
+        if section["scene_id"] == followup_scene["scene_id"]
+    )
+    followup_focus = outline["chapters"][followup_trace[0] - 1][
+        "sections"
+    ][followup_trace[1] - 1]["subsections"][0]["psychological_focus"]
+    assert followup_focus["intended_change"] is not None
+    assert (
+        validate_outline_psychological_focus(
+            dynamics=dynamics,
+            scenes=scenes,
+            outline=outline,
+            traceability=traceability,
+        )
+        is None
+    )
 
 
 def test_nonverbal_focus_sets_a_narration_only_structural_budget() -> None:

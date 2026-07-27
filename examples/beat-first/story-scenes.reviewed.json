@@ -18,6 +18,7 @@
       "interaction_guidance": {
         "interaction_mode": "none",
         "source_dynamic_ids": [],
+        "completed_dynamic_ids": [],
         "reason": "このシーンは資金期限の事実確定を担い、02f1で計画された人物間心理力学の転換を実現しない。",
         "psychological_pressures": [],
         "conversation_onset": null,
@@ -50,6 +51,9 @@
       "interaction_guidance": {
         "interaction_mode": "practical_exchange",
         "source_dynamic_ids": [
+          "interaction-dynamic-bank-terms"
+        ],
+        "completed_dynamic_ids": [
           "interaction-dynamic-bank-terms"
         ],
         "reason": "拒否済みの資金繰り表を起点に、融資の可否を具体的な条件と代償へ変える実務交換を行う。",
@@ -118,6 +122,9 @@
       "interaction_guidance": {
         "interaction_mode": "negotiation",
         "source_dynamic_ids": [
+          "interaction-dynamic-founders-collateral"
+        ],
+        "completed_dynamic_ids": [
           "interaction-dynamic-founders-collateral"
         ],
         "reason": "知財担保条件を共同で判断する必要があり、高瀬と水野が相手の同意・権限・代替案を必要とする。",
@@ -200,6 +207,7 @@
       "interaction_guidance": {
         "interaction_mode": "none",
         "source_dynamic_ids": [],
+        "completed_dynamic_ids": [],
         "reason": "創業者間の対立は前シーンで成立済みであり、このシーンは高瀬の単独選択と契約結果を扱う。",
         "psychological_pressures": [],
         "conversation_onset": null,
@@ -229,6 +237,7 @@
       "interaction_guidance": {
         "interaction_mode": "none",
         "source_dynamic_ids": [],
+        "completed_dynamic_ids": [],
         "reason": "このシーンは返済原資を作る投資判断を扱い、計画済みの創業者間心理力学を直接実現しない。",
         "psychological_pressures": [],
         "conversation_onset": null,
@@ -258,6 +267,9 @@
       "interaction_guidance": {
         "interaction_mode": "nonverbal",
         "source_dynamic_ids": [
+          "interaction-dynamic-failure-silence"
+        ],
+        "completed_dynamic_ids": [
           "interaction-dynamic-failure-silence"
         ],
         "reason": "空の会場と確定した損失が結論を示しているため、説明や応酬ではなく行動で責任受容を表す。",
@@ -312,6 +324,7 @@
       "interaction_guidance": {
         "interaction_mode": "none",
         "source_dynamic_ids": [],
+        "completed_dynamic_ids": [],
         "reason": "このシーンは担保権実行通知という因果債務の顕在化を扱い、計画済み心理力学の転換場面ではない。",
         "psychological_pressures": [],
         "conversation_onset": null,
@@ -341,6 +354,9 @@
       "interaction_guidance": {
         "interaction_mode": "emotional_exchange",
         "source_dynamic_ids": [
+          "interaction-dynamic-founders-repair"
+        ],
+        "completed_dynamic_ids": [
           "interaction-dynamic-founders-repair"
         ],
         "reason": "抽象的な謝罪ではなく共同承認案の修正を通じて、信頼を再開できるかを試す感情交換を行う。",
@@ -416,6 +432,7 @@
       "interaction_guidance": {
         "interaction_mode": "none",
         "source_dynamic_ids": [],
+        "completed_dynamic_ids": [],
         "reason": "このシーンは限定的権利移転の最終決定を扱い、現在の02f1ゴールデン成果物にない心理力学を追加しない。",
         "psychological_pressures": [],
         "conversation_onset": null,

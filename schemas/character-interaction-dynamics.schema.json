@@ -362,6 +362,7 @@
       "required": [
         "interaction_mode",
         "source_dynamic_ids",
+        "completed_dynamic_ids",
         "reason",
         "psychological_pressures",
         "conversation_onset",
@@ -374,6 +375,12 @@
         "interaction_mode": {"$ref": "#/$defs/interactionMode"},
         "source_dynamic_ids": {
           "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/interactionDynamicId"}
+        },
+        "completed_dynamic_ids": {
+          "type": "array",
+          "maxItems": 1,
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/interactionDynamicId"}
         },
@@ -427,7 +434,24 @@
             "properties": {
               "source_dynamic_ids": {"minItems": 1},
               "conversation_onset": {"type": "null"},
-              "observable_nonverbal_behavior": {"minItems": 1},
+              "observable_nonverbal_behavior": {"minItems": 1}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "completed_dynamic_ids": {"maxItems": 0}
+            },
+            "required": ["completed_dynamic_ids"]
+          },
+          "then": {
+            "properties": {
+              "intended_change": {"type": "null"}
+            }
+          },
+          "else": {
+            "properties": {
               "intended_change": {"$ref": "#/$defs/intendedChange"}
             }
           }
@@ -440,6 +464,7 @@
           "then": {
             "properties": {
               "source_dynamic_ids": {"maxItems": 0},
+              "completed_dynamic_ids": {"maxItems": 0},
               "psychological_pressures": {"maxItems": 0},
               "conversation_onset": {"type": "null"},
               "observable_nonverbal_behavior": {"maxItems": 0},

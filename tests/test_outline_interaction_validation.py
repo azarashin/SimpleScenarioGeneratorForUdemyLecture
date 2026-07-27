@@ -132,6 +132,43 @@ def test_parent_change_must_be_realized_once_without_rewriting() -> None:
     assert "psychological_focus_change_mismatch" in _codes(artifacts)
 
 
+def test_active_source_dynamic_is_not_counted_as_completed() -> None:
+    artifacts = _artifacts()
+    scene = next(
+        item
+        for item in artifacts["scenes"]["scenes"]
+        if item["interaction_guidance"]["source_dynamic_ids"]
+    )
+    dynamic_id = scene["interaction_guidance"]["source_dynamic_ids"][0]
+    scene["interaction_guidance"]["completed_dynamic_ids"] = []
+
+    issues = collect_outline_interaction_validation_issues(**artifacts)
+
+    assert any(
+        issue.code == "psychological_focus_change_wrong_subsection"
+        for issue in issues
+    )
+    assert not any(
+        issue.code == "psychological_change_realization_count"
+        and issue.entity_id == dynamic_id
+        for issue in issues
+    )
+
+
+def test_completed_dynamic_change_must_stay_on_its_final_source_beat() -> None:
+    artifacts = _artifacts()
+    bank_section = artifacts["outline"]["chapters"][0]["sections"][1]
+    first_focus = bank_section["subsections"][0]["psychological_focus"]
+    second_focus = bank_section["subsections"][1]["psychological_focus"]
+    first_focus["intended_change"] = second_focus["intended_change"]
+    second_focus["intended_change"] = None
+
+    codes = _codes(artifacts)
+
+    assert "psychological_focus_change_wrong_subsection" in codes
+    assert "psychological_change_realization_count" in codes
+
+
 def test_parent_conversation_onset_must_be_localized_once() -> None:
     artifacts = _artifacts()
     _active_focus(artifacts)["conversation_onset"] = None

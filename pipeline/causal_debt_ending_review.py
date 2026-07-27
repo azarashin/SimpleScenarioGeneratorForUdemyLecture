@@ -4,7 +4,10 @@ import hashlib
 import json
 from typing import Any
 
-from .text_generation import ScenarioBodyMockTextGenerationProvider
+from .text_generation import (
+    ScenarioBodyMockTextGenerationProvider,
+    generate_json_with_optional_timeout,
+)
 from .types import Step, StepContext, StepResult
 
 
@@ -20,6 +23,11 @@ class ReviewCausalDebtEndingsStep(Step):
         "scenario_sections",
         "causal_debt_queue",
     )
+
+    def retry_phase_for_error(self, error: Exception) -> str | None:
+        if isinstance(error, CausalDebtEndingReviewError):
+            return "none"
+        return None
 
     def artifact_filename(self) -> str:
         return "causal-debt-ending-review.json"
@@ -59,12 +67,18 @@ class ReviewCausalDebtEndingsStep(Step):
                 1, len(json.dumps(assessments, ensure_ascii=False)) // 4
             )
         else:
-            response = context.text_generation_provider.generate_json(
+            response = generate_json_with_optional_timeout(
+                context.text_generation_provider,
                 prompt=prompt,
                 model=context.config.text_generation.model,
                 temperature=context.config.temperature_for(self.name),
                 response_schema=_assessment_response_schema(plan),
                 response_name="causal_debt_ending_assessments",
+                timeout_seconds=(
+                    context.config.text_generation.timeout_override_for(
+                        self.name
+                    )
+                ),
             )
             assessments = response.data["debt_assessments"]
             model = response.model

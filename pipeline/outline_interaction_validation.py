@@ -3,6 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .beat_first_outline_conversion import (
+    _completed_dynamic_ids_for_beat,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class OutlineInteractionValidationIssue:
@@ -19,15 +23,13 @@ class OutlineInteractionValidationError(ValueError):
                 "OutlineInteractionValidationError requires at least one issue"
             )
         self.issues = tuple(issues)
-        first = issues[0]
-        suffix = (
-            ""
-            if len(issues) == 1
-            else f" (and {len(issues) - 1} more issue(s))"
+        details = "; ".join(
+            f"{issue.code} at {issue.path}: {issue.message}"
+            for issue in issues
         )
         super().__init__(
-            "Outline psychological focus validation failed: "
-            f"{first.code} at {first.path}: {first.message}{suffix}"
+            "Outline psychological focus validation failed "
+            f"({len(issues)} issue(s)): {details}"
         )
 
 
@@ -49,7 +51,6 @@ def collect_outline_interaction_validation_issues(
         for chapter in traceability["chapters"]
         for section in chapter["sections"]
     }
-
     def add(
         code: str,
         path: str,
@@ -71,6 +72,16 @@ def collect_outline_interaction_validation_issues(
     realized_onsets: dict[str, int] = {
         scene_id: 0 for scene_id in scene_by_id
     }
+    completed_dynamic_ids = list(
+        dict.fromkeys(
+            dynamic_id
+            for scene in scenes["scenes"]
+            for dynamic_id in scene["interaction_guidance"][
+                "completed_dynamic_ids"
+            ]
+            if dynamic_id in dynamic_by_id
+        )
+    )
     for chapter_index, chapter in enumerate(outline["chapters"]):
         chapter_no = chapter["chapter_no"]
         for section_index, section in enumerate(chapter["sections"]):
@@ -117,6 +128,11 @@ def collect_outline_interaction_validation_issues(
                     for event_id in event_ids
                     if event_id in beat_by_event_id
                 }
+                ordered_beat_ids = [
+                    mapping["beat_id"]
+                    for mapping in trace_section["beat_event_mappings"]
+                    if mapping["event_id"] in event_ids
+                ]
                 expected_dynamic_ids = [
                     dynamic_id
                     for dynamic_id in guidance["source_dynamic_ids"]
@@ -124,12 +140,30 @@ def collect_outline_interaction_validation_issues(
                         dynamic_by_id[dynamic_id]["source_beat_ids"]
                     )
                 ]
+                expected_change_dynamic_ids = list(
+                    dict.fromkeys(
+                        dynamic_id
+                        for active_beat_id in ordered_beat_ids
+                        for dynamic_id in _completed_dynamic_ids_for_beat(
+                            scene=scene,
+                            beat_id=active_beat_id,
+                            dynamic_by_id=dynamic_by_id,
+                        )
+                    )
+                )
                 _check_focus(
                     add=add,
                     path=focus_path,
                     scene=scene,
                     focus=focus,
                     expected_dynamic_ids=expected_dynamic_ids,
+                    expected_change_dynamic_ids=(
+                        expected_change_dynamic_ids
+                    ),
+                    beat_character_ids=[
+                        state["character_id"]
+                        for state in subsection["character_states"]
+                    ],
                     dynamic_by_id=dynamic_by_id,
                     realized_changes=realized_changes,
                     realized_onsets=realized_onsets,
@@ -150,18 +184,17 @@ def collect_outline_interaction_validation_issues(
                 ),
                 scene["scene_id"],
             )
-        if guidance["intended_change"] is not None:
-            for dynamic_id in guidance["source_dynamic_ids"]:
-                if realized_changes[dynamic_id] != 1:
-                    add(
-                        "psychological_change_realization_count",
-                        "chapters",
-                        (
-                            "a scene-level intended change must appear in exactly "
-                            "one matching subsection"
-                        ),
-                        dynamic_id,
-                    )
+    for dynamic_id in completed_dynamic_ids:
+        if realized_changes[dynamic_id] != 1:
+            add(
+                "psychological_change_realization_count",
+                "chapters",
+                (
+                    "a completed scene dynamic's intended change must appear "
+                    "in exactly one matching subsection"
+                ),
+                dynamic_id,
+            )
     return tuple(issues)
 
 
@@ -189,6 +222,8 @@ def _check_focus(
     scene: dict[str, Any],
     focus: dict[str, Any],
     expected_dynamic_ids: list[str],
+    expected_change_dynamic_ids: list[str],
+    beat_character_ids: list[str],
     dynamic_by_id: dict[str, dict[str, Any]],
     realized_changes: dict[str, int],
     realized_onsets: dict[str, int],
@@ -201,6 +236,10 @@ def _check_focus(
             "subsection dynamics must match the dynamics active for its beats",
             scene["scene_id"],
         )
+    local_character_ids = (
+        set(beat_character_ids)
+        & set(scene["participating_character_ids"])
+    )
     expected_characters = list(
         dict.fromkeys(
             character_id
@@ -208,6 +247,7 @@ def _check_focus(
             for character_id in dynamic_by_id[dynamic_id][
                 "participant_character_ids"
             ]
+            if character_id in local_character_ids
         )
     )
     if focus["active_character_ids"] != expected_characters:
@@ -317,5 +357,15 @@ def _check_focus(
                 "subsection intended change must match its parent scene",
                 scene["scene_id"],
             )
-        for dynamic_id in expected_dynamic_ids:
+        if not expected_change_dynamic_ids:
+            add(
+                "psychological_focus_change_wrong_subsection",
+                f"{path}.intended_change",
+                (
+                    "an intended change may appear only at the final source "
+                    "beat of a dynamic completed by the parent scene"
+                ),
+                scene["scene_id"],
+            )
+        for dynamic_id in expected_change_dynamic_ids:
             realized_changes[dynamic_id] += 1

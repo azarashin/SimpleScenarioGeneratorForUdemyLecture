@@ -12,12 +12,19 @@ from .body_interaction_validation import (
 )
 from .input_normalization import normalize_story_rules
 from .scenario_quality import ScenarioBodyQualityChecker
-from .text_generation import _scenario_section_response_schema
+from .text_generation import (
+    _scenario_section_response_schema,
+    generate_json_with_optional_timeout,
+)
 from .types import Step, StepContext, StepResult
 
 
 class OutlineReviewUnitExhausted(RuntimeError):
     """Raised after one outline review unit has exhausted feedback retries."""
+
+
+class SectionReviewUnitExhausted(RuntimeError):
+    """Raised after one section review unit has exhausted local retries."""
 
 
 def _review_report_schema() -> dict[str, Any]:
@@ -765,7 +772,13 @@ class ReviewOutlineStep(Step):
                         "output_tokens": 0,
                         "model": context.config.text_generation.model,
                     }
-            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            except (
+                KeyError,
+                OSError,
+                TypeError,
+                ValueError,
+                json.JSONDecodeError,
+            ) as exc:
                 checkpoint_failure_reason = str(exc)
                 context.trace_logger.log(
                     {
@@ -809,17 +822,25 @@ class ReviewOutlineStep(Step):
                 }
             )
             try:
-                response = context.text_generation_provider.generate_json(
+                response = generate_json_with_optional_timeout(
+                    context.text_generation_provider,
                     prompt=attempt_prompt,
                     model=context.config.text_generation.model,
                     temperature=context.config.temperature_for(self.name),
                     response_schema=response_schema,
                     response_name=response_name,
+                    timeout_seconds=(
+                        context.config.text_generation.timeout_override_for(
+                            self.name
+                        )
+                    ),
                 )
                 input_tokens += response.input_tokens or 0
                 output_tokens += response.output_tokens or 0
                 value = transform(response.data)
             except Exception as exc:  # noqa: BLE001
+                if is_non_retryable_provider_error(exc):
+                    raise
                 failure_reason = str(exc)
                 context.trace_logger.log(
                     {
@@ -1090,7 +1111,10 @@ class ReviewSectionsStep(Step):
     def retry_phase_for_error(self, error: Exception) -> str | None:
         # A post-review consistency failure will reproduce the same full reviewed
         # output; repeating every section is expensive and provides no new feedback.
-        if isinstance(error, ConsistencyCheckError):
+        if isinstance(
+            error,
+            (SectionReviewUnitExhausted, ConsistencyCheckError),
+        ):
             return "none"
         return None
 
@@ -1228,7 +1252,13 @@ class ReviewSectionsStep(Step):
                         }
                     )
                     return reviewed, report, {"input_tokens": 0, "output_tokens": 0}
-            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            except (
+                KeyError,
+                OSError,
+                TypeError,
+                ValueError,
+                json.JSONDecodeError,
+            ) as exc:
                 context.trace_logger.log(
                     {
                         "run_id": context.run_id,
@@ -1258,12 +1288,16 @@ class ReviewSectionsStep(Step):
             f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
             f"SECTION TO AUDIT\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
         )
-        audit_response = context.text_generation_provider.generate_json(
+        audit_response = generate_json_with_optional_timeout(
+            context.text_generation_provider,
             prompt=audit_prompt,
             model=context.config.text_generation.model,
             temperature=context.config.temperature_for(self.name),
             response_schema=audit_schema,
             response_name=f"scenario_section_audit_{location[0]}_{location[1]}",
+            timeout_seconds=(
+                context.config.text_generation.timeout_override_for(self.name)
+            ),
         )
         audit_report = audit_response.data["review_report"]
         if audit_report["passed"]:
@@ -1350,12 +1384,18 @@ class ReviewSectionsStep(Step):
                 }
             )
             try:
-                response = context.text_generation_provider.generate_json(
+                response = generate_json_with_optional_timeout(
+                    context.text_generation_provider,
                     prompt=attempt_prompt,
                     model=context.config.text_generation.model,
                     temperature=context.config.temperature_for(self.name),
                     response_schema=patch_schema,
                     response_name=f"scenario_section_patch_{location[0]}_{location[1]}",
+                    timeout_seconds=(
+                        context.config.text_generation.timeout_override_for(
+                            self.name
+                        )
+                    ),
                 )
                 input_tokens += response.input_tokens or 0
                 output_tokens += response.output_tokens or 0
@@ -1424,7 +1464,7 @@ class ReviewSectionsStep(Step):
                 "output_tokens": output_tokens,
             }
 
-        raise RuntimeError(
+        raise SectionReviewUnitExhausted(
             f"Section review unit {unit_key} exhausted {len(phases)} attempts. "
             f"Last error: {failure_reason}"
         )

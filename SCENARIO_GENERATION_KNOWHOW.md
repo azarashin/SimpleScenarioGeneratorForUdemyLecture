@@ -930,9 +930,15 @@ step-04c-final-polish
 `conversation_onset`が必須、`nonverbal`では会話導入を持たず観察可能な行動が必須です。
 相互作用を実現しないシーンは`interaction_mode=none`とします。
 
-一つのdynamicを複数の連続シーンへ割り当てることはできますが、`intended_change`を完了する
-シーンは一つだけです。準備段階のシーンでは`intended_change=null`とし、source beatのすべてを
-割り当て先シーン群で覆います。
+一つのdynamicを複数の連続シーンへ割り当てることはできます。各シーンでは、そこで活動する
+dynamicを`source_dynamic_ids`へ、そこで完了するdynamicだけを`completed_dynamic_ids`へ入れます。
+`completed_dynamic_ids`は`source_dynamic_ids`の部分集合で、各dynamicは物語全体でちょうど一度だけ
+完了します。一つの`intended_change`が曖昧に複数dynamicの結果を兼ねないよう、同じシーンで完了
+できるdynamicは一つだけです。また、そのdynamicを割り当てた最後のシーンで、かつ最後の
+source beatを実現するシーンで完了させます。別dynamicが同じbeatの後続シーンで完了することは
+許容します。完了dynamicがないシーンでは`intended_change=null`とし、source beatの
+すべてを割り当て先シーン群で覆います。この分離により、同じシーンで一方のdynamicを継続
+しながら、別のdynamicだけを完了できます。
 
 アウトライン変換では、親シーンの情報を各ビートへそのまま複製せず、
 `subsections[].psychological_focus`へ局所化します。ここには対象人物、表現経路、
@@ -953,7 +959,9 @@ step-04c-final-polish
 - 有効な表情ルールが`emotion_range`から漏れた場合、正規表情順で集合へ統合する
 - 最終ビートをsourceとする因果債務を`intentionally_open`へ直し、
   `earliest_manifestation_beat_id`、`deadline_beat_id`、`planned_payoff_beat_id`を`null`にする
-- `interaction_mode=none`なら、`source_dynamic_ids`、`psychological_pressures`、
+- reviewed beatを正本として、plotの`main_beat_ids`と`plot_threads[].beat_ids`を再構築する
+- 因果債務の`source_decision`をsource beatの決定内容から復元する
+- `interaction_mode=none`なら、`source_dynamic_ids`、`completed_dynamic_ids`、`psychological_pressures`、
   `conversation_onset`、`observable_nonverbal_behavior`、`intended_change`を空にする
 
 一方、次は意味を捏造しないと直せないため停止条件として残します。
@@ -964,10 +972,18 @@ step-04c-final-polish
 - source beatに対象人物が二人未満しかいない
 - dynamicがシーンへ割り当てられていない、またはsource beatが実現されていない
 - 参加人物、開示時期、開示境界、意図した変化が矛盾している
-- 同じ`intended_change`を複数シーンで完了している、またはどこでも完了していない
+- 同じdynamicを複数シーンで完了している、またはどこでも完了していない
 
 正規化で新しいビート、人物、知識、交渉材料、関係変化を発明してはいけません。
 正規化後も完全なValidatorを通し、残った矛盾はモデルへ返します。
+
+検証順序は`部分応答Schema → 決定論的な組み立て・正規化 → 完全成果物Schema → 意味Validator`
+へ統一します。要件実現、補間ビート、補間ビートレビューのようにモデルへ部分応答だけを
+要求するStepも、この順序を省略してはいけません。初回、prompt revision、fallbackの
+すべてで同じ部分応答契約と同じ完全成果物検証を使います。これにより、初回失敗後だけ
+プロンプトは部分応答、response schemaは完全成果物という不整合へ入ることを防ぎます。
+正規化は成功時だけ候補へ反映するトランザクションとして扱い、不足参照などで失敗した
+候補を途中まで書き換えてからSchemaエラーへ変質させないようにします。
 
 ### 再試行で全問題を伝える
 
@@ -981,27 +997,47 @@ step-04c-final-polish
 ことを明示します。これにより、一件直すたびに別の問題が現れる往復と、毎回同じ出力を返す
 無駄な再試行を減らせます。
 
+複数dynamic・複数source beatのシーン編成では、全artifactを再生成させず、
+`(dynamic_id, source_beat_id, source-beat-local participants)`のcoverage ledgerを毎回提示し、
+問題のあるシーンだけを置換patchで修復します。直前の完全候補、構造化issue、同じ実行中の
+失敗履歴を保存し、既に満たした契約が後退していないことも再検証します。失敗候補は
+upstream fingerprintとcandidate fingerprint付きのrejected artifactとして保存し、同じ入力かつ
+候補hashと完全Schemaが一致する場合だけ再利用します。patch対象scene IDはissue、関連scene、
+不足source beatから算出した許可集合へ限定します。`plot_id`、scene ID、scene配列など既存sceneの
+置換では直せない構造問題だけは、失敗候補を修正資料として添えて完全artifact再生成へ切り替えます。
+
+全issue集約は人物間Validatorだけに限定しません。因果債務、beat-first状態、本文品質、
+JSON Schema、scene/chapter reviewの参照先も、一回の検証で安全に判定できる問題をまとめて
+revisionへ渡します。SDK内部retryは無効化し、outline/section review内の局所retryでも
+`insufficient_quota`を即時終了させることで、同じ失敗の多重増幅を防ぎます。
+
 ### 実運転で判明した停止要因と対処
 
 | 発生工程 | 症状 | 原因 | 採用した対処 |
 |---|---|---|---|
 | Step 00 planning input | `expression rules outside emotion_range`が5回継続 | 二つの同一人物表現リスト間の転記ずれ | 有効なrule表情を正規順で`emotion_range`へ統合。未知表情は引き続きエラー。正確な失敗理由をrevisionとfallbackへ渡す |
-| Step 02e1 causal debts | 最終ビート由来の債務がsource以前へ結果を予定 | 最終ビートの後に物語内payoffを置けない | 最終sourceだけ`intentionally_open`へ正規化し、manifestation、deadline、payoffを`null`化。非終端の逆行は拒否 |
+| Step 02e1 causal debts | 最終ビート由来の債務がsource以前へ結果を予定し、修正後に別債務の問題が現れる | 最終ビートの後に物語内payoffを置けず、旧Validatorは最初の一件で停止 | 最終sourceだけ`intentionally_open`へ正規化し、manifestation、deadline、payoffを`null`化。非終端の全債務issueを一括収集し、同じ実行の履歴をrevisionとfallbackへ渡す |
 | Step 02f1 interaction dynamics | `Request timed out`が全試行で継続 | 長大な入力・出力を持つ工程へ共通120秒を適用 | `text_generation.step_timeout_seconds`を追加し、このStepだけ600秒へ設定 |
 | Step 02f1 interaction dynamics | 相互依存や非対称性を含む多数のissueが最後まで残る | 全参加者への相互依存を要求する過剰制約、途中ビートで利用可能になる優位の誤判定、最初のissueしか修正情報に出ない | 相互依存を二人以上へ修正し、利用可能時期は全source beat後だけをエラー化。全issueをrevisionとfallbackへ渡す |
 | Step 02g scene assembly | `interaction_mode=none`に非言語行動などが残り14件のissue | none用の空契約とモデルの補完傾向が衝突 | draft生成後とreview後にnone専用フィールドを決定論的に空へ正規化。真の割当・参加・変化エラーは維持 |
+| Step 02g scene assembly | `unrealized_dynamic_source_beat`と`duplicate_interaction_change`が交互に再発 | 複数の`source_dynamic_ids`に一つの`intended_change`しかなく、活動中と完了を区別できない。全シーン再生成が修正済み制約を壊す | `completed_dynamic_ids`を分離し、coverage ledger、構造化issue、局所scene patch、fingerprint付きrejected candidateで非回帰修復 |
+| Step 04 body generation | 改変・旧checkpointを再利用後に同じ状態・人物間検証で停止。またはstate不整合をprose補完へ送り一回分のAPI呼出しを浪費 | checkpoint読込時の契約が生成時より弱く、局所補完対象が広すぎる | Schema、品質、人物間実現、forward progress、前状態から再計算したstateをすべて再検証。局所補完はProseQualityと実本文のdialogue/narration比率だけに限定し、budget定義、beat/metric、unresolved要素、continuity、event、evidence、state、interactionは外側revisionへ直送。rejected artifactもatomic置換 |
+| Step 04c final polish | 後半セクションの一件失敗で前半も再生成 | Step全体にしか成果物境界がなく、失敗feedbackも全セクションへ付加 | セクション単位のfingerprint付きcheckpointを保存し、失敗セクションだけへfeedbackを渡して局所再開 |
 
 タイムアウトは、直ちに同じコマンドを繰り返すより先に`trace.jsonl`を確認します。
-SDK内部の再試行がある場合、一回のパイプライン試行でも設定秒数より長く見えることがあり、
-さらにパイプライン側の複数試行が重なるためです。特定Stepだけが恒常的に長いなら、共通値を
-引き上げず個別値を設定します。
+SDK内部の再試行とパイプライン側の複数試行が重なると、一回のStepが多数のHTTP試行へ
+増幅します。本パイプラインではSDK retryを無効化し、traceへ残るパイプライン側をretryの
+所有者にします。特定Stepだけが恒常的に長いなら、共通値を引き上げず個別値を設定します。
 
 ```json
 {
   "text_generation": {
     "timeout_seconds": 120,
     "step_timeout_seconds": {
-      "step-02f1-plan-character-interaction-dynamics": 600
+      "step-02f1-plan-character-interaction-dynamics": 600,
+      "step-02g-assemble-story-scenes": 300,
+      "step-02h-review-story-scenes": 600,
+      "step-04c-final-polish": 300
     }
   }
 }

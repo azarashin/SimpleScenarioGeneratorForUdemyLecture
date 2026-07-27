@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -119,6 +121,50 @@ def _profiles() -> list[dict]:
     ]
 
 
+def _section_at(section_no: int) -> dict:
+    section = deepcopy(_section())
+    section["section_no"] = section_no
+    section["section_title"] = f"Section {section_no}"
+    for block in section["narrative_blocks"]:
+        block["block_id"] = f"{block['block_id']}-{section_no}"
+    return section
+
+
+def _outline_section_at(section_no: int) -> dict:
+    section = deepcopy(_outline_section())
+    section["section_no"] = section_no
+    return section
+
+
+def _polish_response(
+    section: dict,
+    *,
+    suffix: str,
+) -> dict:
+    return {
+        "polished_texts": {
+            block["block_id"]: f"{block['text']} {suffix}"
+            for block in section["narrative_blocks"]
+        }
+    }
+
+
+def _prepare_polish_context(context, sections: list[dict]) -> None:
+    context.shared_data["scenario_sections"] = sections
+    context.shared_data["scenario_outline"] = {
+        "chapters": [
+            {
+                "chapter_no": 1,
+                "sections": [
+                    _outline_section_at(section["section_no"])
+                    for section in sections
+                ],
+            }
+        ]
+    }
+    context.shared_data["character_profiles"] = _profiles()
+
+
 def test_final_polish_changes_only_block_text() -> None:
     original = _section()
     polished = _apply_polished_texts(
@@ -223,6 +269,147 @@ def test_final_polish_rejects_interaction_contract_violation(
         match="nonverbal_focus_contains_dialogue",
     ):
         FinalPolishStep().run(context)
+
+
+def test_final_polish_retry_reuses_successful_sections_and_scopes_feedback(
+    make_context,
+) -> None:
+    context, trace = make_context("final-polish-checkpoint-retry")
+    context.config.text_generation.step_timeout_seconds[
+        "step-04c-final-polish"
+    ] = 300
+    sections = [_section_at(index) for index in range(1, 4)]
+    _prepare_polish_context(context, sections)
+    invalid_second_response = _polish_response(
+        sections[1],
+        suffix="invalid",
+    )
+    invalid_second_response["polished_texts"].pop(
+        sections[1]["narrative_blocks"][-1]["block_id"]
+    )
+    provider = MockTextGenerationProvider(
+        [
+            _polish_response(sections[0], suffix="first"),
+            invalid_second_response,
+            _polish_response(sections[1], suffix="second"),
+            _polish_response(sections[2], suffix="third"),
+        ]
+    )
+    context.text_generation_provider = provider
+    step = FinalPolishStep()
+
+    with pytest.raises(FinalPolishResponseError) as failure:
+        step.run(context)
+
+    checkpoint_dir = (
+        Path(context.artifacts_dir) / "final-polish-sections"
+    )
+    assert (
+        checkpoint_dir / "chapter-001-section-001.json"
+    ).exists()
+    assert not (
+        checkpoint_dir / "chapter-001-section-002.json"
+    ).exists()
+
+    result = step.run_with_prompt_revision(
+        context,
+        str(failure.value),
+    )
+
+    assert len(provider.requests) == 4
+    assert {request.timeout_seconds for request in provider.requests} == {300}
+    assert "PREVIOUS ATTEMPT FAILURE" not in provider.requests[0].prompt
+    assert "PREVIOUS ATTEMPT FAILURE" not in provider.requests[1].prompt
+    assert "PREVIOUS ATTEMPT FAILURE" in provider.requests[2].prompt
+    assert str(failure.value) in provider.requests[2].prompt
+    assert "PREVIOUS ATTEMPT FAILURE" not in provider.requests[3].prompt
+    assert result.metadata["checkpoint_loaded_count"] == 1
+    assert result.metadata["generated_section_count"] == 2
+    assert any(
+        event.get("event")
+        == "final_polish_section_checkpoint_loaded"
+        and event.get("unit") == "chapter-001-section-001"
+        for event in trace.events
+    )
+
+
+def test_final_polish_input_change_invalidates_only_matching_checkpoint(
+    make_context,
+) -> None:
+    context, trace = make_context("final-polish-checkpoint-input-change")
+    sections = [_section_at(1), _section_at(2)]
+    _prepare_polish_context(context, sections)
+    context.text_generation_provider = MockTextGenerationProvider(
+        [
+            _polish_response(sections[0], suffix="first"),
+            _polish_response(sections[1], suffix="second"),
+        ]
+    )
+    FinalPolishStep().run(context)
+
+    sections[1]["narrative_blocks"][0]["text"] += " changed"
+    replacement_provider = MockTextGenerationProvider(
+        [_polish_response(sections[1], suffix="replacement")]
+    )
+    context.text_generation_provider = replacement_provider
+    result = FinalPolishStep().run(context)
+
+    assert len(replacement_provider.requests) == 1
+    assert result.metadata["checkpoint_loaded_count"] == 1
+    assert result.metadata["generated_section_count"] == 1
+    assert any(
+        event.get("event")
+        == "final_polish_section_checkpoint_loaded"
+        and event.get("unit") == "chapter-001-section-001"
+        for event in trace.events
+    )
+    assert any(
+        event.get("event")
+        == "final_polish_section_checkpoint_invalidated"
+        and event.get("unit") == "chapter-001-section-002"
+        for event in trace.events
+    )
+
+
+def test_final_polish_rejects_broken_checkpoint_and_rewrites_atomically(
+    make_context,
+) -> None:
+    context, trace = make_context("final-polish-broken-checkpoint")
+    sections = [_section_at(1), _section_at(2)]
+    _prepare_polish_context(context, sections)
+    context.text_generation_provider = MockTextGenerationProvider(
+        [
+            _polish_response(sections[0], suffix="first"),
+            _polish_response(sections[1], suffix="second"),
+        ]
+    )
+    FinalPolishStep().run(context)
+    checkpoint_dir = (
+        Path(context.artifacts_dir) / "final-polish-sections"
+    )
+    broken_checkpoint = (
+        checkpoint_dir / "chapter-001-section-002.json"
+    )
+    broken_checkpoint.write_text("{broken", encoding="utf-8")
+
+    replacement_provider = MockTextGenerationProvider(
+        [_polish_response(sections[1], suffix="replacement")]
+    )
+    context.text_generation_provider = replacement_provider
+    result = FinalPolishStep().run(context)
+
+    assert len(replacement_provider.requests) == 1
+    assert result.metadata["checkpoint_loaded_count"] == 1
+    assert result.metadata["generated_section_count"] == 1
+    assert any(
+        event.get("event")
+        == "final_polish_section_checkpoint_rejected"
+        and event.get("unit") == "chapter-001-section-002"
+        for event in trace.events
+    )
+    repaired = json.loads(broken_checkpoint.read_text(encoding="utf-8"))
+    assert set(repaired) == {"fingerprint", "polished_texts"}
+    assert not list(checkpoint_dir.glob("*.tmp"))
 
 
 def test_final_validation_records_nonblocking_interaction_warning(

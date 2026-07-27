@@ -2,14 +2,23 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from .errors import ConsistencyCheckError
 from .scenario_validators import (
     EventRealizationValidator,
+    LocallyRepairableScenarioSectionValidationError,
     ProseQualityValidator,
     ScenarioSectionValidationContext,
+    ScenarioSectionValidationError,
     StateChangeEvidenceValidator,
     StateContinuityValidator,
     StructuralBudgetValidator,
 )
+
+
+class LocallyRepairableScenarioQualityError(
+    ScenarioSectionValidationError
+):
+    """Report issues confined to prose or structural-budget realization."""
 
 
 class ScenarioBodyQualityChecker:
@@ -46,5 +55,24 @@ class ScenarioBodyQualityChecker:
             max_characters=max_characters,
             require_event_mentions=require_event_mentions,
         )
+        issues: list[str] = []
+        has_nonlocal_issues = False
         for validator in self.validators:
-            validator.validate(context)
+            try:
+                validator.validate(context)
+            except ScenarioSectionValidationError as exc:
+                issues.extend(exc.issues)
+                has_nonlocal_issues |= not isinstance(
+                    exc,
+                    LocallyRepairableScenarioSectionValidationError,
+                )
+            except ConsistencyCheckError as exc:
+                issues.append(str(exc))
+                has_nonlocal_issues = True
+        if issues:
+            error_type = (
+                ScenarioSectionValidationError
+                if has_nonlocal_issues
+                else LocallyRepairableScenarioQualityError
+            )
+            raise error_type(issues)

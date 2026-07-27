@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from .body_interaction_validation import (
@@ -10,10 +11,12 @@ from .body_interaction_validation import (
     validate_body_interaction_realization,
 )
 from .story_state_snapshot import (
-    StoryStateSnapshotMismatch,
     validate_story_state_unchanged,
 )
-from .text_generation import ScenarioBodyMockTextGenerationProvider
+from .text_generation import (
+    ScenarioBodyMockTextGenerationProvider,
+    generate_json_with_optional_timeout,
+)
 from .types import Step, StepContext, StepResult
 
 
@@ -24,12 +27,16 @@ class FinalPolishResponseError(ValueError):
 class FinalPolishStep(Step):
     name = "step-04c-final-polish"
     schema_name = "step-04c-final-polish.schema.json"
+    checkpoint_contract = "final-polish-section-v1"
     input_keys = (
         "character_profiles",
         "scenario_outline",
         "scenario_sections",
         "story_state_snapshot",
     )
+
+    def __init__(self) -> None:
+        self._retry_unit_key: str | None = None
 
     def artifact_filename(self) -> str:
         return "scenario-sections.final.json"
@@ -43,17 +50,29 @@ class FinalPolishStep(Step):
         return {"scenario_sections": payload}
 
     def run(self, context: StepContext) -> StepResult:
-        return self._run(context, retry_feedback=None)
+        return self._run(
+            context,
+            retry_feedback=None,
+            retry_unit_key=None,
+        )
 
     def run_with_prompt_revision(
         self, context: StepContext, failure_reason: str
     ) -> StepResult:
-        return self._run(context, retry_feedback=failure_reason)
+        return self._run(
+            context,
+            retry_feedback=failure_reason,
+            retry_unit_key=self._retry_unit_key,
+        )
 
     def run_fallback(
         self, context: StepContext, failure_reason: str
     ) -> StepResult:
-        return self._run(context, retry_feedback=failure_reason)
+        return self._run(
+            context,
+            retry_feedback=failure_reason,
+            retry_unit_key=self._retry_unit_key,
+        )
 
     def retry_phase_for_error(self, error: Exception) -> str | None:
         if isinstance(error, FinalPolishResponseError):
@@ -65,6 +84,7 @@ class FinalPolishStep(Step):
         context: StepContext,
         *,
         retry_feedback: str | None,
+        retry_unit_key: str | None,
     ) -> StepResult:
         sections = context.shared_data["scenario_sections"]
         outline_by_location = {
@@ -78,58 +98,139 @@ class FinalPolishStep(Step):
         input_tokens = 0
         output_tokens = 0
         interaction_warning_count = 0
+        checkpoint_loaded_count = 0
+        generated_section_count = 0
+        model = (
+            "deterministic-final-polish"
+            if isinstance(
+                context.text_generation_provider,
+                ScenarioBodyMockTextGenerationProvider,
+            )
+            else context.config.text_generation.model
+        )
 
         for section in sections:
             location = (section["chapter_no"], section["section_no"])
+            unit_key = (
+                f"chapter-{location[0]:03d}-section-{location[1]:03d}"
+            )
             outline_section = outline_by_location[location]
+            section_retry_feedback = (
+                retry_feedback
+                if retry_unit_key == unit_key
+                else None
+            )
+            base_prompt = _build_polish_prompt(
+                section=section,
+                outline_section=outline_section,
+                character_profiles=profiles,
+                retry_feedback=None,
+            )
             prompt = _build_polish_prompt(
                 section=section,
                 outline_section=outline_section,
                 character_profiles=profiles,
-                retry_feedback=retry_feedback,
+                retry_feedback=section_retry_feedback,
             )
             prompts.append(prompt)
-            if isinstance(
-                context.text_generation_provider,
-                ScenarioBodyMockTextGenerationProvider,
-            ):
-                polished_texts = {
-                    block["block_id"]: block["text"]
-                    for block in section["narrative_blocks"]
-                }
-                model = "deterministic-final-polish"
-                input_tokens += max(1, len(prompt) // 4)
-                output_tokens += max(
-                    1,
-                    len(json.dumps(polished_texts, ensure_ascii=False)) // 4,
-                )
-            else:
-                response = context.text_generation_provider.generate_json(
-                    prompt=prompt,
-                    model=context.config.text_generation.model,
-                    temperature=context.config.temperature_for(self.name),
-                    response_schema=_polish_response_schema(section),
-                    response_name=(
-                        f"final_polish_{section['chapter_no']}_"
-                        f"{section['section_no']}"
-                    ),
-                )
-                polished_texts = response.data["polished_texts"]
-                model = response.model
-                input_tokens += response.input_tokens or 0
-                output_tokens += response.output_tokens or 0
-
-            polished_section = _apply_polished_texts(
-                section=section,
-                polished_texts=polished_texts,
+            response_schema = _polish_response_schema(section)
+            fingerprint = self._section_fingerprint(
+                context=context,
+                prompt=base_prompt,
+                response_schema=response_schema,
             )
-            try:
-                warnings = validate_body_interaction_realization(
-                    outline_section=outline_section,
-                    generated_section=polished_section,
+            checkpoint_path = (
+                Path(context.artifacts_dir)
+                / "final-polish-sections"
+                / f"{unit_key}.json"
+            )
+            checkpoint = self._load_section_checkpoint(
+                context=context,
+                checkpoint_path=checkpoint_path,
+                fingerprint=fingerprint,
+                unit_key=unit_key,
+                section=section,
+                outline_section=outline_section,
+            )
+            if checkpoint is not None:
+                polished_section, warnings = checkpoint
+                checkpoint_loaded_count += 1
+            else:
+                try:
+                    if isinstance(
+                        context.text_generation_provider,
+                        ScenarioBodyMockTextGenerationProvider,
+                    ):
+                        polished_texts = {
+                            block["block_id"]: block["text"]
+                            for block in section["narrative_blocks"]
+                        }
+                        model = "deterministic-final-polish"
+                        input_tokens += max(1, len(prompt) // 4)
+                        output_tokens += max(
+                            1,
+                            len(
+                                json.dumps(
+                                    polished_texts,
+                                    ensure_ascii=False,
+                                )
+                            )
+                            // 4,
+                        )
+                    else:
+                        response = generate_json_with_optional_timeout(
+                            context.text_generation_provider,
+                            prompt=prompt,
+                            model=context.config.text_generation.model,
+                            temperature=context.config.temperature_for(
+                                self.name
+                            ),
+                            response_schema=response_schema,
+                            response_name=(
+                                f"final_polish_{section['chapter_no']}_"
+                                f"{section['section_no']}"
+                            ),
+                            timeout_seconds=(
+                                context.config.text_generation.timeout_override_for(
+                                    self.name
+                                )
+                            ),
+                        )
+                        polished_texts = response.data["polished_texts"]
+                        model = response.model
+                        input_tokens += response.input_tokens or 0
+                        output_tokens += response.output_tokens or 0
+
+                    polished_section = _apply_polished_texts(
+                        section=section,
+                        polished_texts=polished_texts,
+                    )
+                    warnings = self._validate_polished_section(
+                        outline_section=outline_section,
+                        polished_section=polished_section,
+                    )
+                except Exception:  # noqa: BLE001
+                    self._retry_unit_key = unit_key
+                    raise
+
+                self._write_section_checkpoint(
+                    checkpoint_path=checkpoint_path,
+                    fingerprint=fingerprint,
+                    polished_texts=polished_texts,
                 )
-            except BodyInteractionValidationError as exc:
-                raise FinalPolishResponseError(str(exc)) from exc
+                generated_section_count += 1
+                context.trace_logger.log(
+                    {
+                        "run_id": context.run_id,
+                        "step": self.name,
+                        "event": "final_polish_section_checkpoint_saved",
+                        "unit": unit_key,
+                        "checkpoint_path": str(checkpoint_path),
+                    }
+                )
+
+            if self._retry_unit_key == unit_key:
+                self._retry_unit_key = None
             for warning in warnings:
                 interaction_warning_count += 1
                 context.trace_logger.log(
@@ -164,8 +265,141 @@ class FinalPolishStep(Step):
                     for section in polished_sections
                 ),
                 "interaction_warning_count": interaction_warning_count,
+                "checkpoint_loaded_count": checkpoint_loaded_count,
+                "generated_section_count": generated_section_count,
+                "checkpoint_dir": str(
+                    Path(context.artifacts_dir) / "final-polish-sections"
+                ),
             },
         )
+
+    def _section_fingerprint(
+        self,
+        *,
+        context: StepContext,
+        prompt: str,
+        response_schema: dict[str, Any],
+    ) -> str:
+        payload = {
+            "checkpoint_contract": self.checkpoint_contract,
+            "prompt": prompt,
+            "model": context.config.text_generation.model,
+            "temperature": context.config.temperature_for(self.name),
+            "response_schema": response_schema,
+        }
+        return hashlib.sha256(
+            json.dumps(
+                payload,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+
+    def _load_section_checkpoint(
+        self,
+        *,
+        context: StepContext,
+        checkpoint_path: Path,
+        fingerprint: str,
+        unit_key: str,
+        section: dict[str, Any],
+        outline_section: dict[str, Any],
+    ) -> tuple[dict[str, Any], tuple[Any, ...]] | None:
+        if not checkpoint_path.exists() or context.force:
+            return None
+
+        try:
+            checkpoint = json.loads(
+                checkpoint_path.read_text(encoding="utf-8")
+            )
+            stored_fingerprint = checkpoint.get("fingerprint")
+            if stored_fingerprint != fingerprint:
+                context.trace_logger.log(
+                    {
+                        "run_id": context.run_id,
+                        "step": self.name,
+                        "event": (
+                            "final_polish_section_checkpoint_invalidated"
+                        ),
+                        "unit": unit_key,
+                        "checkpoint_path": str(checkpoint_path),
+                    }
+                )
+                return None
+            polished_section = _apply_polished_texts(
+                section=section,
+                polished_texts=checkpoint["polished_texts"],
+            )
+            warnings = self._validate_polished_section(
+                outline_section=outline_section,
+                polished_section=polished_section,
+            )
+        except (
+            AttributeError,
+            KeyError,
+            OSError,
+            TypeError,
+            ValueError,
+        ) as exc:
+            context.trace_logger.log(
+                {
+                    "run_id": context.run_id,
+                    "step": self.name,
+                    "event": "final_polish_section_checkpoint_rejected",
+                    "unit": unit_key,
+                    "checkpoint_path": str(checkpoint_path),
+                    "failure_reason": str(exc),
+                }
+            )
+            return None
+
+        context.trace_logger.log(
+            {
+                "run_id": context.run_id,
+                "step": self.name,
+                "event": "final_polish_section_checkpoint_loaded",
+                "unit": unit_key,
+                "checkpoint_path": str(checkpoint_path),
+            }
+        )
+        return polished_section, warnings
+
+    @staticmethod
+    def _validate_polished_section(
+        *,
+        outline_section: dict[str, Any],
+        polished_section: dict[str, Any],
+    ) -> tuple[Any, ...]:
+        try:
+            return validate_body_interaction_realization(
+                outline_section=outline_section,
+                generated_section=polished_section,
+            )
+        except BodyInteractionValidationError as exc:
+            raise FinalPolishResponseError(str(exc)) from exc
+
+    @staticmethod
+    def _write_section_checkpoint(
+        *,
+        checkpoint_path: Path,
+        fingerprint: str,
+        polished_texts: dict[str, str],
+    ) -> None:
+        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = checkpoint_path.with_suffix(".tmp")
+        temporary_path.write_text(
+            json.dumps(
+                {
+                    "fingerprint": fingerprint,
+                    "polished_texts": polished_texts,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        temporary_path.replace(checkpoint_path)
 
 
 class ValidateFinalPolishStateStep(Step):
@@ -193,9 +427,10 @@ class ValidateFinalPolishStateStep(Step):
         return {"final_polish_state_validation": payload}
 
     def retry_phase_for_error(self, error: Exception) -> str | None:
-        if isinstance(error, StoryStateSnapshotMismatch):
-            return "none"
-        return None
+        del error
+        # This step only compares already-produced artifacts. No retry can change
+        # its result without rerunning the upstream polish step.
+        return "none"
 
     def run(self, context: StepContext) -> StepResult:
         snapshot = context.shared_data["story_state_snapshot"]

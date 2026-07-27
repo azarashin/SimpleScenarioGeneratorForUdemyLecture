@@ -38,11 +38,20 @@ class SceneInteractionValidationError(ValueError):
 
 def normalize_none_interaction_guidance(scenes: dict[str, Any]) -> None:
     """Clear interaction-only fields when a scene explicitly selects no interaction."""
-    for scene in scenes["scenes"]:
-        guidance = scene["interaction_guidance"]
-        if guidance["interaction_mode"] != "none":
+    scene_items = scenes.get("scenes")
+    if not isinstance(scene_items, list):
+        return
+    for scene in scene_items:
+        if not isinstance(scene, dict):
+            continue
+        guidance = scene.get("interaction_guidance")
+        if (
+            not isinstance(guidance, dict)
+            or guidance.get("interaction_mode") != "none"
+        ):
             continue
         guidance["source_dynamic_ids"] = []
+        guidance["completed_dynamic_ids"] = []
         guidance["psychological_pressures"] = []
         guidance["conversation_onset"] = None
         guidance["observable_nonverbal_behavior"] = []
@@ -70,6 +79,9 @@ def collect_scene_interaction_validation_issues(
         beat_id: index for index, beat_id in enumerate(plot["main_beat_ids"])
     }
     referenced_scenes: dict[str, list[dict[str, Any]]] = {
+        dynamic_id: [] for dynamic_id in dynamic_by_id
+    }
+    completed_scenes: dict[str, list[dict[str, Any]]] = {
         dynamic_id: [] for dynamic_id in dynamic_by_id
     }
 
@@ -120,6 +132,18 @@ def collect_scene_interaction_validation_issues(
         guidance = scene["interaction_guidance"]
         mode = guidance["interaction_mode"]
         source_dynamic_ids = guidance["source_dynamic_ids"]
+        completed_dynamic_ids = guidance["completed_dynamic_ids"]
+        if len(completed_dynamic_ids) > 1:
+            add(
+                "multiple_dynamic_completions_in_scene",
+                f"{base}.completed_dynamic_ids",
+                (
+                    "one scene-level intended_change can complete at most one "
+                    "interaction dynamic"
+                ),
+                scene_id,
+                scene_id=scene_id,
+            )
 
         unknown_scene_beats = included_beats - beat_ids
         if unknown_scene_beats:
@@ -147,6 +171,49 @@ def collect_scene_interaction_validation_issues(
                     scene_id,
                     scene_id=scene_id,
                 )
+
+        undeclared_completions = (
+            set(completed_dynamic_ids) - set(source_dynamic_ids)
+        )
+        for dynamic_id in sorted(undeclared_completions):
+            add(
+                "completed_dynamic_not_in_source_dynamics",
+                f"{base}.completed_dynamic_ids",
+                (
+                    "a completed interaction dynamic must also be listed in "
+                    "source_dynamic_ids"
+                ),
+                dynamic_id,
+                scene_id=scene_id,
+                dynamic_id=dynamic_id,
+            )
+        intended_change = guidance["intended_change"]
+        if completed_dynamic_ids and intended_change is None:
+            add(
+                "completed_dynamic_without_intended_change",
+                f"{base}.intended_change",
+                (
+                    "a scene completing an interaction dynamic must provide "
+                    "its intended change"
+                ),
+                scene_id,
+                scene_id=scene_id,
+            )
+        elif not completed_dynamic_ids and intended_change is not None:
+            add(
+                "intended_change_without_completed_dynamic",
+                f"{base}.completed_dynamic_ids",
+                (
+                    "a non-null intended change requires at least one "
+                    "completed interaction dynamic"
+                ),
+                scene_id,
+                scene_id=scene_id,
+            )
+
+        for dynamic_id in completed_dynamic_ids:
+            if dynamic_id in completed_scenes:
+                completed_scenes[dynamic_id].append(scene)
 
         for dynamic_index, dynamic_id in enumerate(source_dynamic_ids):
             dynamic = dynamic_by_id.get(dynamic_id)
@@ -314,11 +381,7 @@ def collect_scene_interaction_validation_issues(
                 dynamic_id=dynamic_id,
                 related_scene_ids=_scene_ids(assigned_scenes),
             )
-        change_scenes = [
-            scene
-            for scene in assigned_scenes
-            if scene["interaction_guidance"]["intended_change"] is not None
-        ]
+        change_scenes = completed_scenes[dynamic_id]
         if not change_scenes:
             add(
                 "interaction_change_not_realized",
@@ -342,6 +405,39 @@ def collect_scene_interaction_validation_issues(
                 dynamic_id=dynamic_id,
                 related_scene_ids=change_scene_ids,
             )
+        else:
+            final_source_beat_id = dynamic["source_beat_ids"][-1]
+            completion_scene = change_scenes[0]
+            if final_source_beat_id not in completion_scene[
+                "included_beat_ids"
+            ]:
+                add(
+                    "dynamic_completion_without_final_source_beat",
+                    "scenes",
+                    (
+                        f"dynamic {dynamic_id} must complete in a scene "
+                        f"realizing its last source beat "
+                        f"{final_source_beat_id}"
+                    ),
+                    dynamic_id,
+                    dynamic_id=dynamic_id,
+                    related_scene_ids=(completion_scene["scene_id"],),
+                )
+            elif completion_scene is not assigned_scenes[-1]:
+                add(
+                    "dynamic_completion_before_final_assigned_scene",
+                    "scenes",
+                    (
+                        f"dynamic {dynamic_id} must complete in its final "
+                        "assigned scene"
+                    ),
+                    dynamic_id,
+                    dynamic_id=dynamic_id,
+                    related_scene_ids=(
+                        completion_scene["scene_id"],
+                        assigned_scenes[-1]["scene_id"],
+                    ),
+                )
         _check_dynamic_availability(
             add=add,
             dynamic_id=dynamic_id,
@@ -381,6 +477,7 @@ def _check_none_guidance(
 ) -> None:
     forbidden = {
         "source_dynamic_ids": guidance["source_dynamic_ids"],
+        "completed_dynamic_ids": guidance["completed_dynamic_ids"],
         "psychological_pressures": guidance["psychological_pressures"],
         "conversation_onset": guidance["conversation_onset"],
         "observable_nonverbal_behavior": guidance[

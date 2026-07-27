@@ -3,7 +3,10 @@ from __future__ import annotations
 import pytest
 
 from pipeline.errors import ConsistencyCheckError
-from pipeline.scenario_quality import ScenarioBodyQualityChecker
+from pipeline.scenario_quality import (
+    LocallyRepairableScenarioQualityError,
+    ScenarioBodyQualityChecker,
+)
 from pipeline.steps import GenerateSectionsStep
 
 
@@ -116,13 +119,23 @@ def test_structural_budget_rejects_missing_major_decision() -> None:
     generated = _generated_section()
     generated["structure_metrics"]["major_decision_count"] = 0
 
-    with pytest.raises(ConsistencyCheckError, match="major_decision_count"):
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="major_decision_count",
+    ) as caught:
         _check(generated)
+    assert not isinstance(
+        caught.value,
+        LocallyRepairableScenarioQualityError,
+    )
 
 
 def test_structural_budget_rejects_unbalanced_prose_ratio() -> None:
     generated = _generated_section()
     generated["narrative_blocks"][1]["text"] = "a"
 
-    with pytest.raises(ConsistencyCheckError, match="dialogue ratio"):
+    with pytest.raises(
+        LocallyRepairableScenarioQualityError,
+        match="dialogue ratio",
+    ):
         _check(generated)

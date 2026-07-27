@@ -175,7 +175,9 @@ def convert_beat_first_outline(
                 psychological_focus = _psychological_focus_for(
                     scene=scene,
                     beat_id=beat_id,
-                    is_final_realization=is_final_realization,
+                    beat_participant_character_ids=beat[
+                        "participating_character_ids"
+                    ],
                     dynamic_by_id=dynamic_by_id,
                 )
                 subsections.append(
@@ -460,7 +462,7 @@ def _psychological_focus_for(
     *,
     scene: dict[str, Any],
     beat_id: str,
-    is_final_realization: bool,
+    beat_participant_character_ids: list[str],
     dynamic_by_id: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     guidance = scene["interaction_guidance"]
@@ -483,17 +485,23 @@ def _psychological_focus_for(
             "intended_change": None,
         }
 
+    local_participant_ids = (
+        set(beat_participant_character_ids)
+        & set(scene["participating_character_ids"])
+    )
     active_character_ids = list(
         dict.fromkeys(
             character_id
             for dynamic in active_dynamics
             for character_id in dynamic["participant_character_ids"]
+            if character_id in local_participant_ids
         )
     )
     psychologies = [
         psychology
         for dynamic in active_dynamics
         for psychology in dynamic["participant_psychologies"]
+        if psychology["character_id"] in active_character_ids
     ]
     expression_channel = {
         "negotiation": "mixed",
@@ -509,13 +517,10 @@ def _psychological_focus_for(
         for dynamic in active_dynamics
         for source_beat_id in dynamic["source_beat_ids"]
     }
-    change_beat_id = next(
-        (
-            scene_beat_id
-            for scene_beat_id in reversed(scene_beat_ids)
-            if scene_beat_id in active_source_beats
-        ),
-        None,
+    completed_dynamic_ids = _completed_dynamic_ids_for_beat(
+        scene=scene,
+        beat_id=beat_id,
+        dynamic_by_id=dynamic_by_id,
     )
     onset_beat_id = next(
         (
@@ -525,7 +530,9 @@ def _psychological_focus_for(
         ),
         None,
     )
-    unspoken_owner = active_character_ids[0]
+    unspoken_owner = (
+        active_character_ids[0] if active_character_ids else None
+    )
     return {
         "source_dynamic_ids": [
             dynamic["interaction_dynamic_id"] for dynamic in active_dynamics
@@ -564,15 +571,41 @@ def _psychological_focus_for(
             for statement in guidance["exposure_boundary"][
                 "must_remain_unspoken"
             ]
+            if unspoken_owner is not None
         ],
         "intended_change": (
             deepcopy(guidance["intended_change"])
-            if is_final_realization
-            and beat_id == change_beat_id
+            if completed_dynamic_ids
             and guidance["intended_change"] is not None
             else None
         ),
     }
+
+
+def _completed_dynamic_ids_for_beat(
+    *,
+    scene: dict[str, Any],
+    beat_id: str,
+    dynamic_by_id: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Return dynamics whose scene-level completion belongs to this beat."""
+    guidance = scene["interaction_guidance"]
+    completed_dynamic_ids = set(guidance["completed_dynamic_ids"])
+    scene_beat_ids = [
+        realization["beat_id"] for realization in scene["beat_realizations"]
+    ]
+    result = []
+    for dynamic_id in guidance["source_dynamic_ids"]:
+        if dynamic_id not in completed_dynamic_ids:
+            continue
+        dynamic = dynamic_by_id[dynamic_id]
+        final_source_beat_id = dynamic["source_beat_ids"][-1]
+        if (
+            final_source_beat_id in scene_beat_ids
+            and beat_id == final_source_beat_id
+        ):
+            result.append(dynamic_id)
+    return result
 
 
 def _validate_inputs(

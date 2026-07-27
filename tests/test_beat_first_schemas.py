@@ -458,6 +458,74 @@ def test_story_design_rejects_scene_or_chapter_structure(
     assert errors
 
 
+def test_story_scene_requires_completed_dynamic_ids() -> None:
+    invalid = _golden_example("story-scenes.reviewed.json")
+    del invalid["scenes"][0]["interaction_guidance"][
+        "completed_dynamic_ids"
+    ]
+
+    errors = list(
+        _validator("story-scenes.schema.json").iter_errors(invalid)
+    )
+
+    assert errors
+
+
+def test_story_scene_completion_and_intended_change_must_agree() -> None:
+    without_completion = _golden_example("story-scenes.reviewed.json")
+    active_guidance = next(
+        scene["interaction_guidance"]
+        for scene in without_completion["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    active_guidance["completed_dynamic_ids"] = []
+    assert list(
+        _validator("story-scenes.schema.json").iter_errors(
+            without_completion
+        )
+    )
+
+    without_change = _golden_example("story-scenes.reviewed.json")
+    active_guidance = next(
+        scene["interaction_guidance"]
+        for scene in without_change["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    active_guidance["intended_change"] = None
+    assert list(
+        _validator("story-scenes.schema.json").iter_errors(without_change)
+    )
+
+
+def test_story_scene_allows_only_one_completion_per_intended_change() -> None:
+    invalid = _golden_example("story-scenes.reviewed.json")
+    guidance = next(
+        scene["interaction_guidance"]
+        for scene in invalid["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    guidance["completed_dynamic_ids"].append(
+        "interaction-dynamic-second-completion"
+    )
+
+    assert list(
+        _validator("story-scenes.schema.json").iter_errors(invalid)
+    )
+
+
+def test_nonverbal_story_scene_can_set_up_a_later_completion() -> None:
+    setup = _golden_example("story-scenes.reviewed.json")
+    guidance = next(
+        scene["interaction_guidance"]
+        for scene in setup["scenes"]
+        if scene["interaction_guidance"]["interaction_mode"] == "nonverbal"
+    )
+    guidance["completed_dynamic_ids"] = []
+    guidance["intended_change"] = None
+
+    _validator("story-scenes.schema.json").validate(setup)
+
+
 @pytest.mark.parametrize(
     ("schema_name", "example_name"),
     [

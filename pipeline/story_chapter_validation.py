@@ -15,11 +15,18 @@ class StoryChapterValidationIssue:
 
 class StoryChapterValidationError(ValueError):
     def __init__(self, issues: list[StoryChapterValidationIssue]) -> None:
+        if not issues:
+            raise ValueError(
+                "StoryChapterValidationError requires at least one issue"
+            )
         self.issues = tuple(issues)
-        first = issues[0]
+        details = "; ".join(
+            f"{issue.code} at {issue.path}: {issue.message}"
+            for issue in issues
+        )
         super().__init__(
-            f"Story chapter validation failed: {first.code} at {first.path}: "
-            f"{first.message}"
+            f"Story chapter validation failed ({len(issues)} issue(s)): "
+            f"{details}"
         )
 
 

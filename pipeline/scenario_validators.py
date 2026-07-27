@@ -7,8 +7,37 @@ from typing import Any
 from .errors import ConsistencyCheckError
 
 
-def fail(reason: str) -> None:
-    raise ConsistencyCheckError(f"Consistency check failed: {reason}")
+class ScenarioSectionValidationError(ConsistencyCheckError):
+    def __init__(self, issues: list[str]) -> None:
+        if not issues:
+            raise ValueError(
+                "ScenarioSectionValidationError requires at least one issue"
+            )
+        self.issues = tuple(issues)
+        super().__init__(
+            f"Consistency check failed ({len(issues)} issue(s)): "
+            + "; ".join(issues)
+        )
+
+
+class LocallyRepairableScenarioSectionValidationError(
+    ScenarioSectionValidationError
+):
+    """Report validation issues safe for prose-only local supplementation."""
+
+
+def _raise_validation_issues(
+    issues: list[str],
+    *,
+    locally_repairable: bool = False,
+) -> None:
+    if issues:
+        error_type = (
+            LocallyRepairableScenarioSectionValidationError
+            if locally_repairable
+            else ScenarioSectionValidationError
+        )
+        raise error_type(issues)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +77,7 @@ class StateContinuityValidator:
     """Validate physical presence, participant scope, and speaking capability."""
 
     def validate(self, context: ScenarioSectionValidationContext) -> None:
+        issues: list[str] = []
         generated = context.generated_section
         outline = context.outline_section
         location_updates = {
@@ -61,17 +91,18 @@ class StateContinuityValidator:
         }
         missing_locations = expected_in_person - set(location_updates)
         if missing_locations:
-            fail(
+            issues.append(
                 f"{context.location} does not record scene location for in-person "
                 f"characters: {sorted(missing_locations)}"
             )
         wrong_locations = {
             character_id: location_updates[character_id]
             for character_id in expected_in_person
-            if location_updates[character_id] != outline["scene_location_id"]
+            if character_id in location_updates
+            and location_updates[character_id] != outline["scene_location_id"]
         }
         if wrong_locations:
-            fail(
+            issues.append(
                 f"{context.location} places in-person characters outside "
                 f"scene_location_id {outline['scene_location_id']!r}: {wrong_locations}"
             )
@@ -85,35 +116,40 @@ class StateContinuityValidator:
         for block in context.blocks:
             speaker_id = block["speaker_id"]
             if speaker_id is not None and speaker_id not in context.valid_character_ids:
-                fail(f"unknown speaker {speaker_id!r} at {context.location}")
+                issues.append(
+                    f"unknown speaker {speaker_id!r} at {context.location}"
+                )
             if speaker_id is not None and speaker_id not in participants:
-                fail(
+                issues.append(
                     f"speaker {speaker_id!r} is not a participant at {context.location}"
                 )
             if speaker_id in incapacitated:
-                fail(
+                issues.append(
                     f"incapacitated character {speaker_id!r} cannot speak at "
                     f"{context.location}"
                 )
+        _raise_validation_issues(issues)
 
 
 class ProseQualityValidator:
     """Validate prose volume without prescribing dialogue quantity."""
 
     def validate(self, context: ScenarioSectionValidationContext) -> None:
+        issues: list[str] = []
         narration_count = sum(
             block["type"] == "narration" for block in context.blocks
         )
         if narration_count == 0:
-            fail(f"{context.location} must contain narration")
+            issues.append(f"{context.location} must contain narration")
 
         character_count = context.character_count()
         if not context.min_characters <= character_count <= context.max_characters:
-            fail(
+            issues.append(
                 f"{context.location} body length must be "
                 f"{context.min_characters}-{context.max_characters} "
                 f"non-whitespace characters, got {character_count}"
             )
+        _raise_validation_issues(issues, locally_repairable=True)
 
 
 class StructuralBudgetValidator:
@@ -122,6 +158,8 @@ class StructuralBudgetValidator:
     ratio_tolerance = 0.15
 
     def validate(self, context: ScenarioSectionValidationContext) -> None:
+        contract_issues: list[str] = []
+        prose_ratio_issues: list[str] = []
         subsections = context.outline_section.get("subsections", [])
         budget = (
             subsections[0].get("structural_budget")
@@ -133,13 +171,13 @@ class StructuralBudgetValidator:
         if abs(
             budget["dialogue_ratio"] + budget["narration_ratio"] - 1.0
         ) > 0.001:
-            fail(
+            contract_issues.append(
                 f"{context.location} structural budget dialogue and narration "
                 "ratios must sum to 1.0"
             )
         metrics = context.generated_section.get("structure_metrics")
         if metrics is None:
-            fail(
+            contract_issues.append(
                 f"{context.location} must report structure_metrics for "
                 "structural_budget"
             )
@@ -152,26 +190,27 @@ class StructuralBudgetValidator:
             )
         )
         if completed_beats < budget["beat_count"]:
-            fail(
+            contract_issues.append(
                 f"{context.location} beat count must be at least "
                 f"{budget['beat_count']}, got {completed_beats}"
             )
-        for metric, budget_field in (
-            ("scene_count", "scene_count"),
-            ("state_change_count", "state_changes_required"),
-            ("major_decision_count", "major_decisions_required"),
-        ):
-            if metrics[metric] < budget[budget_field]:
-                fail(
-                    f"{context.location} {metric} must be at least "
-                    f"{budget[budget_field]}, got {metrics[metric]}"
-                )
+        if metrics is not None:
+            for metric, budget_field in (
+                ("scene_count", "scene_count"),
+                ("state_change_count", "state_changes_required"),
+                ("major_decision_count", "major_decisions_required"),
+            ):
+                if metrics[metric] < budget[budget_field]:
+                    contract_issues.append(
+                        f"{context.location} {metric} must be at least "
+                        f"{budget[budget_field]}, got {metrics[metric]}"
+                    )
 
         unresolved_count = len(
             context.generated_section["state_updates"]["unresolved_plot_threads"]
         )
         if unresolved_count < budget["unresolved_elements_required"]:
-            fail(
+            contract_issues.append(
                 f"{context.location} unresolved element count must be at least "
                 f"{budget['unresolved_elements_required']}, got {unresolved_count}"
             )
@@ -180,6 +219,7 @@ class StructuralBudgetValidator:
         narration_characters = context.character_count("narration")
         total_characters = dialogue_characters + narration_characters
         if not total_characters:
+            _raise_validation_issues(contract_issues)
             return
         actual_dialogue_ratio = dialogue_characters / total_characters
         actual_narration_ratio = narration_characters / total_characters
@@ -187,7 +227,7 @@ class StructuralBudgetValidator:
             abs(actual_dialogue_ratio - budget["dialogue_ratio"])
             > self.ratio_tolerance
         ):
-            fail(
+            prose_ratio_issues.append(
                 f"{context.location} dialogue ratio must be within "
                 f"{self.ratio_tolerance:.2f} of {budget['dialogue_ratio']:.2f}, "
                 f"got {actual_dialogue_ratio:.2f}"
@@ -196,11 +236,19 @@ class StructuralBudgetValidator:
             abs(actual_narration_ratio - budget["narration_ratio"])
             > self.ratio_tolerance
         ):
-            fail(
+            prose_ratio_issues.append(
                 f"{context.location} narration ratio must be within "
                 f"{self.ratio_tolerance:.2f} of {budget['narration_ratio']:.2f}, "
                 f"got {actual_narration_ratio:.2f}"
             )
+        if contract_issues:
+            _raise_validation_issues(
+                [*contract_issues, *prose_ratio_issues]
+            )
+        _raise_validation_issues(
+            prose_ratio_issues,
+            locally_repairable=True,
+        )
 
 
 class StateChangeEvidenceValidator:
@@ -216,11 +264,14 @@ class StateChangeEvidenceValidator:
     )
 
     def validate(self, context: ScenarioSectionValidationContext) -> None:
+        issues: list[str] = []
         updates = context.generated_section["state_updates"]
         evidence = updates["state_change_evidence"]
         change_ids = [item["state_change_id"] for item in evidence]
         if len(change_ids) != len(set(change_ids)):
-            fail(f"{context.location} contains duplicate state_change_id values")
+            issues.append(
+                f"{context.location} contains duplicate state_change_id values"
+            )
 
         completed_event_ids = set(updates["completed_event_ids"])
         covered_fields: set[str] = set()
@@ -228,12 +279,12 @@ class StateChangeEvidenceValidator:
             evidence_event_ids = set(item["evidence_event_ids"])
             unknown_evidence = evidence_event_ids - completed_event_ids
             if unknown_evidence:
-                fail(
+                issues.append(
                     f"{context.location} state change {item['state_change_id']!r} "
                     f"cites uncompleted evidence events: {sorted(unknown_evidence)}"
                 )
             if item["effective_event_id"] not in evidence_event_ids:
-                fail(
+                issues.append(
                     f"{context.location} state change {item['state_change_id']!r} "
                     "has an effective event outside evidence_event_ids"
                 )
@@ -244,10 +295,11 @@ class StateChangeEvidenceValidator:
         }
         missing_fields = changed_fields - covered_fields
         if missing_fields:
-            fail(
+            issues.append(
                 f"{context.location} state changes lack event evidence for fields: "
                 f"{sorted(missing_fields)}"
             )
+        _raise_validation_issues(issues)
 
 
 class EventRealizationValidator:
@@ -256,6 +308,7 @@ class EventRealizationValidator:
     def validate(self, context: ScenarioSectionValidationContext) -> None:
         if not context.require_event_mentions:
             return
+        issues: list[str] = []
         required_event_ids = {
             event["event_id"] for event in context.outline_section["key_events"]
         }
@@ -264,13 +317,13 @@ class EventRealizationValidator:
         )
         missing_event_ids = required_event_ids - completed_event_ids
         if missing_event_ids:
-            fail(
+            issues.append(
                 f"{context.location} does not complete required event IDs: "
                 f"{sorted(missing_event_ids)}"
             )
         unexpected_event_ids = completed_event_ids - required_event_ids
         if unexpected_event_ids:
-            fail(
+            issues.append(
                 f"{context.location} reports unexpected completed event IDs: "
                 f"{sorted(unexpected_event_ids)}"
             )
@@ -285,7 +338,8 @@ class EventRealizationValidator:
             in normalized_text
         }
         if leaked_event_ids:
-            fail(
+            issues.append(
                 f"{context.location} exposes internal event IDs in narrative text: "
                 f"{sorted(leaked_event_ids)}"
             )
+        _raise_validation_issues(issues)

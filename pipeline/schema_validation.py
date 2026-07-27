@@ -49,9 +49,14 @@ class StepSchemaValidator:
         if not errors:
             return
 
-        error = errors[0]
-        location = ".".join(str(part) for part in error.absolute_path) or "<root>"
+        details = []
+        for error in errors:
+            location = (
+                ".".join(str(part) for part in error.absolute_path)
+                or "<root>"
+            )
+            details.append(f"{location}: {error.message}")
         raise StepSchemaValidationError(
-            f"Schema validation failed ({schema_name}, {section}, {location}): "
-            f"{error.message}"
+            f"Schema validation failed ({schema_name}, {section}, "
+            f"{len(errors)} issue(s)): {'; '.join(details)}"
         )

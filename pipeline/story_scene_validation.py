@@ -16,11 +16,18 @@ class StorySceneValidationIssue:
 
 class StorySceneValidationError(ValueError):
     def __init__(self, issues: list[StorySceneValidationIssue]) -> None:
+        if not issues:
+            raise ValueError(
+                "StorySceneValidationError requires at least one issue"
+            )
         self.issues = tuple(issues)
-        first = issues[0]
+        details = "; ".join(
+            f"{issue.code} at {issue.path}: {issue.message}"
+            for issue in issues
+        )
         super().__init__(
-            f"Story scene validation failed: {first.code} at {first.path}: "
-            f"{first.message}"
+            f"Story scene validation failed ({len(issues)} issue(s)): "
+            f"{details}"
         )
 
 

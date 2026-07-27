@@ -93,6 +93,27 @@ def test_subsection_requires_planned_information_and_result_summary(converted):
         )
 
 
+def test_subsection_state_validation_reports_all_mismatches(converted):
+    outline, _traceability = converted
+    subsection = outline["chapters"][0]["sections"][0]["subsections"][0]
+    generated = _generated_for(subsection)
+    generated["state_updates"]["completed_event_ids"] = []
+    generated["state_updates"]["known_information"] = []
+    generated["state_updates"]["continuity_summary"] = "unrelated state"
+
+    with pytest.raises(BeatFirstStateValidationError) as caught:
+        validate_subsection_state_realization(
+            subsection=subsection,
+            generated_section=generated,
+        )
+
+    assert len(caught.value.issues) >= 3
+    message = str(caught.value)
+    assert "completed event IDs" in message
+    assert "known_information" in message
+    assert "continuity_summary" in message
+
+
 def test_final_state_matches_all_planned_transitions(converted):
     outline, traceability = converted
     character_ids = {

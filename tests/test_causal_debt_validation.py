@@ -152,3 +152,20 @@ def test_unknown_source_beat_remains_an_id_error_after_restoration() -> None:
             plot=_load("story-plot.reviewed.json"),
             causal_debts=causal_debts,
         )
+
+
+def test_causal_debt_validation_reports_all_independent_issues() -> None:
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    first = causal_debts["causal_debts"][0]
+    second = causal_debts["causal_debts"][1]
+    first["planned_ending_status"] = "resolved"
+    first["planned_payoff_beat_id"] = None
+    second["earliest_manifestation_beat_id"] = "beat-unknown"
+
+    with pytest.raises(CausalDebtValidationError) as caught:
+        _validate(causal_debts)
+
+    assert len(caught.value.issues) >= 2
+    message = str(caught.value)
+    assert "resolved but has no planned payoff" in message
+    assert "references unknown schedule beats" in message

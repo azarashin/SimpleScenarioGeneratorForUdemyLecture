@@ -20,6 +20,7 @@ from pipeline.prompts import PromptCatalog
 from pipeline.scenario_review import (
     ReviewOutlineStep,
     ReviewSectionsStep,
+    SectionReviewUnitExhausted,
     _inline_common_refs,
 )
 from pipeline.steps import (
@@ -854,6 +855,38 @@ def test_outline_review_unit_retries_with_exact_validation_feedback(
     assert failed[0]["unit"] == "chapter-003"
 
 
+def test_outline_review_unit_does_not_locally_retry_quota_failure(
+    make_context,
+) -> None:
+    context, _trace = make_context()
+
+    class QuotaError(RuntimeError):
+        code = "insufficient_quota"
+
+    class QuotaProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate_json(self, **_kwargs) -> GenerationResponse:
+            self.calls += 1
+            raise QuotaError("quota exhausted")
+
+    provider = QuotaProvider()
+    context.text_generation_provider = provider
+
+    with pytest.raises(QuotaError, match="quota exhausted"):
+        ReviewOutlineStep()._generate_review_unit(
+            context=context,
+            unit_key="chapter-quota",
+            prompt="review",
+            response_schema={"type": "object"},
+            response_name="chapter_quota",
+            transform=lambda data: data,
+        )
+
+    assert provider.calls == 1
+
+
 def test_outline_review_rejected_checkpoint_feedback_reaches_first_retry(
     make_context,
 ) -> None:
@@ -940,6 +973,9 @@ def test_non_retryable_unit_failure_stops_outer_step_retry() -> None:
     ) is None
     assert ReviewSectionsStep().retry_phase_for_error(
         ConsistencyCheckError("reviewed section is too short")
+    ) == "none"
+    assert ReviewSectionsStep().retry_phase_for_error(
+        SectionReviewUnitExhausted("unit retries exhausted")
     ) == "none"
 
 

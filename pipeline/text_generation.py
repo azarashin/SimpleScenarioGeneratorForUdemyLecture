@@ -92,6 +92,18 @@ class TextGenerationProvider(ABC):
         raise NotImplementedError
 
 
+def generate_json_with_optional_timeout(
+    provider: TextGenerationProvider,
+    *,
+    timeout_seconds: float | None = None,
+    **request: Any,
+) -> GenerationResponse:
+    """Apply a per-step timeout only when the configuration defines one."""
+    if timeout_seconds is not None:
+        request["timeout_seconds"] = timeout_seconds
+    return provider.generate_json(**request)
+
+
 class MockTextGenerationProvider(TextGenerationProvider):
     """Deterministic queued-response provider for local runs and tests."""
 
@@ -397,7 +409,11 @@ class OpenAITextGenerationProvider(TextGenerationProvider):
                 raise RuntimeError(
                     "The openai package is required for provider 'openai'"
                 ) from exc
-            client = OpenAI(api_key=api_key, timeout=timeout_seconds)
+            client = OpenAI(
+                api_key=api_key,
+                timeout=timeout_seconds,
+                max_retries=0,
+            )
         self.client = client
 
     def generate_json(

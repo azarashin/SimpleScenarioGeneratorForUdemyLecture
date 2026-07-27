@@ -25,18 +25,32 @@ from .consistency import PipelineConsistencyChecker
 from .errors import ScenarioGenerationFallbackError
 from .prompts import resolve_step_prompt
 from .schema_validation import StepSchemaValidator
-from .scenario_quality import ScenarioBodyQualityChecker
+from .scenario_quality import (
+    LocallyRepairableScenarioQualityError,
+    ScenarioBodyQualityChecker,
+)
 from .scenario_state import (
     advance_scenario_state,
     create_initial_scenario_state,
     validate_scenario_state,
 )
 from .section_prompt import ScenarioSectionPromptBuilder
+from .text_generation import generate_json_with_optional_timeout
 from .html_templates import render_chapter_page, render_index_page, render_section_page
 from .html_output import HtmlOutputWriter
 from .html_validation import HtmlOutputValidator
 from .input_normalization import normalize_story_rules, validate_structure_settings
 from .types import Step, StepContext, StepResult
+
+
+def _schema_validation_details(errors: list[Any]) -> str:
+    return "; ".join(
+        (
+            f"{'.'.join(str(part) for part in error.path) or '<root>'}: "
+            f"{error.message}"
+        )
+        for error in errors
+    )
 
 
 class GeneratePlanningInputStep(Step):
@@ -82,23 +96,26 @@ class GeneratePlanningInputStep(Step):
             response_schema=response_schema,
             failure_reason=failure_reason,
         )
-        response = context.text_generation_provider.generate_json(
+        response = generate_json_with_optional_timeout(
+            context.text_generation_provider,
             prompt=generation_prompt,
             model=context.config.text_generation.model,
             temperature=context.config.temperature_for(self.name),
             response_schema=api_response_schema,
             response_name="planning_input_generation",
+            timeout_seconds=(
+                context.config.text_generation.timeout_override_for(self.name)
+            ),
         )
         errors = sorted(
             Draft202012Validator(response_schema).iter_errors(response.data),
             key=lambda error: list(error.path),
         )
         if errors:
-            error = errors[0]
-            location = ".".join(str(part) for part in error.path) or "<root>"
             raise ValueError(
-                f"AI planning input schema validation failed at {location}: "
-                f"{error.message}"
+                "AI planning input schema validation failed "
+                f"({len(errors)} issue(s)): "
+                f"{_schema_validation_details(errors)}"
             )
         self._complete_expression_ranges(response.data)
         normalize_story_rules(response.data["scenario_idea"])
@@ -259,23 +276,28 @@ class GenerateCharacterProfilesStep(Step):
                 input_data,
                 response_schema,
             )
-            response = context.text_generation_provider.generate_json(
+            response = generate_json_with_optional_timeout(
+                context.text_generation_provider,
                 prompt=generation_prompt,
                 model=context.config.text_generation.model,
                 temperature=context.config.temperature_for(self.name),
                 response_schema=api_response_schema,
                 response_name="character_profile_generation",
+                timeout_seconds=(
+                    context.config.text_generation.timeout_override_for(
+                        self.name
+                    )
+                ),
             )
             schema_errors = sorted(
                 Draft202012Validator(response_schema).iter_errors(response.data),
                 key=lambda error: list(error.path),
             )
             if schema_errors:
-                error = schema_errors[0]
-                location = ".".join(str(part) for part in error.path) or "<root>"
                 raise ValueError(
-                    "AI character profile schema validation failed at "
-                    f"{location}: {error.message}"
+                    "AI character profile schema validation failed "
+                    f"({len(schema_errors)} issue(s)): "
+                    f"{_schema_validation_details(schema_errors)}"
                 )
             return StepResult(
                 output={"character_profiles": response.data["character_profiles"]},
@@ -440,11 +462,10 @@ class GenerateOutlineStep(Step):
                 key=lambda error: list(error.path),
             )
             if schema_errors:
-                error = schema_errors[0]
-                location = ".".join(str(part) for part in error.path) or "<root>"
                 raise ValueError(
-                    "Reviewed character profile schema validation failed at "
-                    f"{location}: {error.message}"
+                    "Reviewed character profile schema validation failed "
+                    f"({len(schema_errors)} issue(s)): "
+                    f"{_schema_validation_details(schema_errors)}"
                 )
         PipelineConsistencyChecker().check(
             context.shared_data,
@@ -1662,10 +1683,16 @@ class GenerateSectionsStep(Step):
                             )
                         if retry_feedback:
                             generation_prompt += self._prompt_revision(retry_feedback)
-                        response = context.text_generation_provider.generate_json(
+                        response = generate_json_with_optional_timeout(
+                            context.text_generation_provider,
                             prompt=generation_prompt,
                             model=context.config.text_generation.model,
                             temperature=context.config.temperature_for(self.name),
+                            timeout_seconds=(
+                                context.config.text_generation.timeout_override_for(
+                                    self.name
+                                )
+                            ),
                         )
                         if len(response.data["scenario_sections"]) != 1:
                             raise ValueError(
@@ -1755,24 +1782,28 @@ class GenerateSectionsStep(Step):
                                     }
                                 )
                                 try:
-                                    repair_response = (
-                                        context.text_generation_provider.generate_json(
-                                            prompt=self._supplement_prompt(
-                                                generation_prompt,
-                                                generated_section,
-                                                failure_reason=str(exc),
-                                                current_characters=metrics[
-                                                    "non_whitespace_characters"
-                                                ],
-                                                min_characters=quality_config.min_characters,
-                                                target_characters=quality_config.target_characters,
-                                                max_characters=quality_config.max_characters,
-                                            ),
-                                            model=context.config.text_generation.model,
-                                            temperature=context.config.temperature_for(
+                                    repair_response = generate_json_with_optional_timeout(
+                                        context.text_generation_provider,
+                                        prompt=self._supplement_prompt(
+                                            generation_prompt,
+                                            generated_section,
+                                            failure_reason=str(exc),
+                                            current_characters=metrics[
+                                                "non_whitespace_characters"
+                                            ],
+                                            min_characters=quality_config.min_characters,
+                                            target_characters=quality_config.target_characters,
+                                            max_characters=quality_config.max_characters,
+                                        ),
+                                        model=context.config.text_generation.model,
+                                        temperature=context.config.temperature_for(
+                                            self.name
+                                        ),
+                                        timeout_seconds=(
+                                            context.config.text_generation.timeout_override_for(
                                                 self.name
-                                            ),
-                                        )
+                                            )
+                                        ),
                                     )
                                     if len(repair_response.data["scenario_sections"]) != 1:
                                         raise ValueError(
@@ -2247,7 +2278,8 @@ class GenerateSectionsStep(Step):
             f"{checkpoint_path.stem}.rejected.json"
         )
         rejected_path.parent.mkdir(parents=True, exist_ok=True)
-        rejected_path.write_text(
+        temporary_path = rejected_path.with_suffix(".tmp")
+        temporary_path.write_text(
             json.dumps(
                 {
                     "failure_reason": str(error),
@@ -2264,6 +2296,7 @@ class GenerateSectionsStep(Step):
             ),
             encoding="utf-8",
         )
+        temporary_path.replace(rejected_path)
 
     def _load_checkpoint(
         self,
@@ -2306,6 +2339,11 @@ class GenerateSectionsStep(Step):
                 instance={"scenario_sections": [section]},
             )
             self._validate_target(section, chapter, target_section)
+            self._validate_forward_progress(
+                section,
+                previous_state=previous_state,
+                target_section=target_section,
+            )
             quality_checker.check_section(
                 generated_section=section,
                 outline_section=target_section,
@@ -2313,6 +2351,10 @@ class GenerateSectionsStep(Step):
                 min_characters=min_characters,
                 max_characters=max_characters,
                 require_event_mentions=require_event_mentions,
+            )
+            validate_body_interaction_realization(
+                outline_section=target_section,
+                generated_section=section,
             )
             if enforce_planned_state:
                 subsection = target_section["subsections"][0]
@@ -2477,7 +2519,10 @@ class GenerateSectionsStep(Step):
 
     @staticmethod
     def _is_locally_repairable_quality_error(error: Exception) -> bool:
-        return isinstance(error, ValueError)
+        return isinstance(
+            error,
+            LocallyRepairableScenarioQualityError,
+        )
 
     @staticmethod
     def _preserve_supplement_state_updates(

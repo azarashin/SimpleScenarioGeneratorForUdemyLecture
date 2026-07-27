@@ -4,7 +4,15 @@
         "model": "gpt-5.6-luna",
         "timeout_seconds": 120,
         "step_timeout_seconds": {
-            "step-02f1-plan-character-interaction-dynamics": 600
+            "step-02f1-plan-character-interaction-dynamics": 600,
+            "step-02g-assemble-story-scenes": 300,
+            "step-02h-review-story-scenes": 600,
+            "step-02i-assemble-story-chapters": 300,
+            "step-02j-review-story-chapters": 300,
+            "step-04-generate-sections": 300,
+            "step-04-review-sections": 300,
+            "step-04b-review-causal-debt-endings": 300,
+            "step-04c-final-polish": 300
         },
         "api_key_env": "OPENAI_API_KEY"
     },

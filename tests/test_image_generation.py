@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import struct
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,31 @@ from pipeline.image_generation import (
     create_image_generation_provider,
     resolve_image_api_key,
 )
+
+
+def test_openai_image_provider_disables_sdk_retry_layer(
+    monkeypatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "openai",
+        SimpleNamespace(OpenAI=FakeOpenAI),
+    )
+
+    OpenAIImageGenerationProvider(
+        api_key="test-key",
+        timeout_seconds=30,
+        quality="high",
+        output_format="png",
+    )
+
+    assert captured["max_retries"] == 0
 
 
 class FakeImagesClient:
