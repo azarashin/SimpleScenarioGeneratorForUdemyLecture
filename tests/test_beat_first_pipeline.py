@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.beat_first_steps import (
+    AssembleStoryScenesStep,
     DetectCausalGapsStep,
     InterpolateStoryBeatsStep,
     PlanCausalDebtsStep,
@@ -611,6 +612,74 @@ def test_character_interaction_artifact_restores_canonical_payload() -> None:
     assert step.restore_artifact(artifact) == {
         "character_interaction_dynamics": artifact
     }
+
+
+def test_scene_assembly_semantic_failure_uses_revision_prompt(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-assembly-retry")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("story-scenes.reviewed.json")
+    invalid = json.loads(json.dumps(valid))
+    guidance = next(
+        scene["interaction_guidance"]
+        for scene in invalid["scenes"]
+        if scene["interaction_guidance"]["interaction_mode"] != "none"
+    )
+    guidance["source_dynamic_ids"] = ["interaction-dynamic-unknown"]
+    provider = MockTextGenerationProvider([invalid, valid])
+    context.text_generation_provider = provider
+
+    output = StepExecutionEngine([AssembleStoryScenesStep()]).run(context)
+
+    assert output["story_scenes_draft"] == valid
+    assert len(provider.requests) == 2
+    assert "PREVIOUS ATTEMPT VALIDATION FAILURES" in provider.requests[1].prompt
+    assert "unknown_interaction_dynamic" in provider.requests[1].prompt
+    assert "unassigned_interaction_dynamic" in provider.requests[1].prompt
+
+
+def test_scene_assembly_fallback_receives_all_validation_failures(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-assembly-fallback")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("story-scenes.reviewed.json")
+    provider = MockTextGenerationProvider([valid])
+    context.text_generation_provider = provider
+    failures = (
+        "Scene interaction validation failed (2 issue(s)): "
+        "unknown_interaction_dynamic at scenes[0]: unknown; "
+        "unassigned_interaction_dynamic at scenes: unassigned"
+    )
+
+    result = AssembleStoryScenesStep().run_fallback(context, failures)
+
+    assert result.output["story_scenes_draft"] == valid
+    assert failures in provider.requests[0].prompt
+    assert "Correct every listed issue" in provider.requests[0].prompt
 
 
 def test_beat_first_api_schema_is_self_contained_and_strict() -> None:

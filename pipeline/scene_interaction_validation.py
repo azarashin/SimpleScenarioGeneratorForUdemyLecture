@@ -20,16 +20,27 @@ class SceneInteractionValidationError(ValueError):
                 "SceneInteractionValidationError requires at least one issue"
             )
         self.issues = tuple(issues)
-        first = issues[0]
-        suffix = (
-            ""
-            if len(issues) == 1
-            else f" (and {len(issues) - 1} more issue(s))"
+        details = "; ".join(
+            f"{issue.code} at {issue.path}: {issue.message}"
+            for issue in issues
         )
         super().__init__(
-            "Scene interaction validation failed: "
-            f"{first.code} at {first.path}: {first.message}{suffix}"
+            f"Scene interaction validation failed ({len(issues)} issue(s)): "
+            f"{details}"
         )
+
+
+def normalize_none_interaction_guidance(scenes: dict[str, Any]) -> None:
+    """Clear interaction-only fields when a scene explicitly selects no interaction."""
+    for scene in scenes["scenes"]:
+        guidance = scene["interaction_guidance"]
+        if guidance["interaction_mode"] != "none":
+            continue
+        guidance["source_dynamic_ids"] = []
+        guidance["psychological_pressures"] = []
+        guidance["conversation_onset"] = None
+        guidance["observable_nonverbal_behavior"] = []
+        guidance["intended_change"] = None
 
 
 def collect_scene_interaction_validation_issues(
@@ -353,12 +364,12 @@ def _check_dynamic_availability(
     ]
     if not scene_positions:
         return
-    earliest_scene_position = min(scene_positions)
+    latest_scene_position = max(scene_positions)
     for asymmetry_index, asymmetry in enumerate(dynamic["asymmetries"]):
         available_from = asymmetry["available_from_beat_id"]
         if available_from is None or available_from not in beat_order:
             continue
-        if beat_order[available_from] > earliest_scene_position:
+        if beat_order[available_from] > latest_scene_position:
             add(
                 "scene_uses_asymmetry_before_available",
                 (
@@ -366,8 +377,8 @@ def _check_dynamic_availability(
                     f"{dynamic_id}.asymmetries[{asymmetry_index}]"
                 ),
                 (
-                    "a scene cannot use an interaction dynamic before all of "
-                    "its planned asymmetries are available"
+                    "an interaction dynamic cannot finish before a planned "
+                    "asymmetry becomes available"
                 ),
                 dynamic_id,
             )

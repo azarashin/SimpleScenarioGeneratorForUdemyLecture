@@ -7,6 +7,7 @@ import pytest
 from pipeline.scene_interaction_validation import (
     SceneInteractionValidationError,
     collect_scene_interaction_validation_issues,
+    normalize_none_interaction_guidance,
     validate_scene_interaction_guidance,
 )
 
@@ -164,6 +165,25 @@ def test_none_mode_cannot_carry_interaction_content() -> None:
     assert "none_guidance_contains_interaction" in _codes(artifacts)
 
 
+def test_none_mode_interaction_content_is_deterministically_cleared() -> None:
+    artifacts = _artifacts()
+    guidance = artifacts["scenes"]["scenes"][1]["interaction_guidance"]
+    guidance["source_dynamic_ids"] = ["dynamic-trust"]
+    guidance["psychological_pressures"] = [{"affected_character_ids": ["c-akari"]}]
+    guidance["conversation_onset"] = {"initiator_character_id": "c-akari"}
+    guidance["observable_nonverbal_behavior"] = ["Akari looks away."]
+    guidance["intended_change"] = {"relationship_change": "A false change."}
+
+    normalize_none_interaction_guidance(artifacts["scenes"])
+
+    assert guidance["source_dynamic_ids"] == []
+    assert guidance["psychological_pressures"] == []
+    assert guidance["conversation_onset"] is None
+    assert guidance["observable_nonverbal_behavior"] == []
+    assert guidance["intended_change"] is None
+    assert validate_scene_interaction_guidance(**artifacts) == ()
+
+
 def test_intended_change_must_be_realized_exactly_once() -> None:
     missing = _artifacts()
     missing["scenes"]["scenes"][0]["interaction_guidance"][
@@ -197,6 +217,26 @@ def test_asymmetry_cannot_be_used_before_available() -> None:
     assert "scene_uses_asymmetry_before_available" in _codes(artifacts)
 
 
+def test_asymmetry_may_become_available_in_later_assigned_scene() -> None:
+    artifacts = _artifacts()
+    dynamic = artifacts["dynamics"]["dynamics"][0]
+    dynamic["source_beat_ids"] = ["beat-disagreement", "beat-agreement"]
+    dynamic["asymmetries"][0]["available_from_beat_id"] = "beat-agreement"
+    later_guidance = artifacts["scenes"]["scenes"][1]["interaction_guidance"]
+    later_guidance.update(
+        {
+            "interaction_mode": "negotiation",
+            "source_dynamic_ids": ["dynamic-trust"],
+            "psychological_pressures": [],
+            "conversation_onset": {"initiator_character_id": "c-ren"},
+            "observable_nonverbal_behavior": [],
+            "intended_change": None,
+        }
+    )
+
+    assert validate_scene_interaction_guidance(**artifacts) == ()
+
+
 def test_validate_raises_only_structural_errors() -> None:
     artifacts = _artifacts()
     artifacts["scenes"]["plot_id"] = "plot-other"
@@ -207,3 +247,4 @@ def test_validate_raises_only_structural_errors() -> None:
     assert "plot_id_mismatch" in {
         issue.code for issue in exc_info.value.issues
     }
+    assert "plot_id_mismatch" in str(exc_info.value)

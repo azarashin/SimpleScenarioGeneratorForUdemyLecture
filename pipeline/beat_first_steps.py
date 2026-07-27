@@ -29,6 +29,8 @@ from .input_normalization import (
 )
 from .story_scene_validation import validate_story_scenes
 from .scene_interaction_validation import (
+    SceneInteractionValidationError,
+    normalize_none_interaction_guidance,
     validate_scene_interaction_guidance,
 )
 from .outline_interaction_validation import (
@@ -1747,6 +1749,37 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
     mock_filename = "story-scenes.reviewed.json"
     response_name = "story_scenes_draft"
 
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_with_feedback(context, failure_reason)
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run_with_feedback(context, failure_reason)
+
+    def retry_phase_for_error(self, error: Exception) -> str | None:
+        if isinstance(error, SceneInteractionValidationError):
+            return "prompt_revision"
+        return None
+
+    def _run_with_feedback(
+        self,
+        context: StepContext,
+        failure_reason: str,
+    ) -> StepResult:
+        prompt = (
+            f"{self._build_prompt(context)}\n\n"
+            "PREVIOUS ATTEMPT VALIDATION FAILURES\n"
+            f"{failure_reason}\n\n"
+            "Correct every listed issue while preserving valid scene assembly and "
+            "all upstream beats, dynamics, causal schedules, and story facts. Do "
+            "not hide an issue by dropping a required dynamic, source beat, "
+            "participant, or intended change."
+        )
+        return self._run_with_prompt(context, prompt)
+
     def _build_prompt(self, context: StepContext) -> str:
         return (
             "Aggregate reviewed beats into draft dramatic scenes.\n\nREVIEWED BEATS\n"
@@ -1788,6 +1821,7 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         context: StepContext,
         artifact: dict[str, Any],
     ) -> None:
+        normalize_none_interaction_guidance(artifact)
         validate_scene_interaction_guidance(
             dynamics=context.shared_data["character_interaction_dynamics"],
             scenes=artifact,
@@ -1851,6 +1885,7 @@ class ReviewStoryScenesStep(_BeatFirstReviewStep):
     def _validate_review(
         self, context: StepContext, primary: dict[str, Any], report: dict[str, Any]
     ) -> None:
+        normalize_none_interaction_guidance(primary)
         scene_ids = {scene["scene_id"] for scene in primary["scenes"]}
         for finding in report["findings"]:
             unknown = set(finding["target_scene_ids"]) - scene_ids
