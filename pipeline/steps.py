@@ -1491,6 +1491,12 @@ class GenerateSectionsStep(Step):
     name = "step-04-generate-sections"
     schema_name = "step-04-generate-sections.schema.json"
     input_keys = ("character_profiles", "scenario_outline")
+    _locally_repairable_failure_markers = (
+        "must contain narration",
+        "body length must be",
+        "dialogue ratio must be",
+        "narration ratio must be",
+    )
 
     def prepare_context(self, context: StepContext) -> None:
         normalize_story_rules(context.shared_data["input"]["scenario_idea"])
@@ -1519,9 +1525,32 @@ class GenerateSectionsStep(Step):
         return self._run(context, retry_feedback=failure_reason)
 
     def run_fallback(self, context: StepContext, failure_reason: str) -> StepResult:
+        if self._failure_reason_is_locally_repairable(failure_reason):
+            return self._run(
+                context,
+                retry_feedback=failure_reason,
+            )
         raise ScenarioGenerationFallbackError(
             "Scenario section generation exhausted retries; no synthetic fallback "
             f"content was saved. Last error: {failure_reason}"
+        )
+
+    @classmethod
+    def _failure_reason_is_locally_repairable(
+        cls,
+        failure_reason: str,
+    ) -> bool:
+        _, separator, details = failure_reason.partition("): ")
+        if not separator:
+            return False
+        issues = [
+            issue.strip()
+            for issue in details.split("; ")
+            if issue.strip()
+        ]
+        return bool(issues) and all(
+            any(marker in issue for marker in cls._locally_repairable_failure_markers)
+            for issue in issues
         )
 
     def retry_phase_for_error(self, error: Exception) -> str | None:
@@ -1819,6 +1848,12 @@ class GenerateSectionsStep(Step):
                                         original_section=generated_section,
                                         supplemented_section=repaired_section,
                                     )
+                                    # If later validation still fails, persist the
+                                    # latest prose repair rather than the older
+                                    # pre-supplement candidate. This keeps diagnostics
+                                    # and the next recovery attempt aligned with the
+                                    # actual last model response.
+                                    generated_section = repaired_section
                                     removed_character_ids = (
                                         self._normalize_character_state_updates(
                                             repaired_section, valid_character_ids
@@ -2551,6 +2586,24 @@ class GenerateSectionsStep(Step):
             max(target_characters, min_characters + 150),
         )
         minimum_addition = max(0, min_characters - current_characters)
+        ratio_guidance = ""
+        if "dialogue ratio must be" in failure_reason:
+            ratio_guidance += (
+                "The defect is dialogue character share, not dialogue block "
+                "count. Increase the amount of psychologically motivated speech "
+                "by deepening existing negotiation, concealment, concession, "
+                "reaction, or relationship tension. Recast suitable explanatory "
+                "narration as speech only where the current action naturally "
+                "prompts it. Do not force extra conversational turns.\n"
+            )
+        if "narration ratio must be" in failure_reason:
+            ratio_guidance += (
+                "Rebalance narration and dialogue by non-whitespace character "
+                "count toward the stated target. Preserve enough narration for "
+                "action, interior response, nonverbal behavior, and transitions; "
+                "do not solve the ratio with greetings, filler, or a long "
+                "monologue.\n"
+            )
         return (
             f"{original_prompt}\n\n"
             "SUPPLEMENTAL EXPANSION PHASE\n"
@@ -2567,6 +2620,7 @@ class GenerateSectionsStep(Step):
             f"At least {minimum_addition} additional characters are required.\n"
             f"Aim for {desired_characters} total characters and remain within "
             f"{min_characters}-{max_characters}.\n"
+            f"{ratio_guidance}"
             "Do not add, remove, split, or merge dialogue merely to target a block "
             "count. Let the local psychological_focus determine whether speech, "
             "nonverbal behavior, or internal perception is appropriate.\n"

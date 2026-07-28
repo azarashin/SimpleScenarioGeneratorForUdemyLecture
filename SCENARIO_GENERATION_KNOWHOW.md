@@ -1046,6 +1046,7 @@ revisionへ渡します。SDK内部retryは無効化し、outline/section review
 | Step 02g scene assembly | `unrealized_dynamic_source_beat`と`duplicate_interaction_change`が交互に再発 | 複数の`source_dynamic_ids`に一つの`intended_change`しかなく、活動中と完了を区別できない。全シーン再生成が修正済み制約を壊す | `completed_dynamic_ids`を分離し、coverage ledger、構造化issue、局所scene patch、fingerprint付きrejected candidateで非回帰修復 |
 | Step 02g scene assembly | `interaction_change_not_realized`が一件だけ残り、構造再生成後は`duplicate_scene_function_realization`との二件が反復 | 複数dynamicが同じ最終source beat・同じ最終シーンで完了を要求する。構造再生成は後続シーンを作ったが、`none`のままdynamicを割り当てず、scene functionも元シーンに残した | coverage ledgerで完了枠衝突を明示し、空きがなければ同じbeatを連続シーンへ分割する構造再生成へ切り替える。後続シーンができた後は、空き完了枠、正本の変化、重複functionの全出現位置、`none`解除を局所修復計画として提示する |
 | Step 04 body generation | 改変・旧checkpointを再利用後に同じ状態・人物間検証で停止。またはstate不整合をprose補完へ送り一回分のAPI呼出しを浪費 | checkpoint読込時の契約が生成時より弱く、局所補完対象が広すぎる | Schema、品質、人物間実現、forward progress、前状態から再計算したstateをすべて再検証。局所補完はProseQualityと実本文のdialogue/narration比率だけに限定し、budget定義、beat/metric、unresolved要素、continuity、event、evidence、state、interactionは外側revisionへ直送。rejected artifactもatomic置換 |
+| Step 04 body generation | 会話比率0.39が許容下限0.40へわずかに届かず、補修後も最後のfallbackが即時終了 | fallbackが本文長・dialogue/narration比率のような局所品質問題でも実生成を行わず、補修失敗時には改善後でなく補修前候補をrejected artifactへ保存していた | 比率基準は維持し、局所品質問題に限ってfallbackでも実生成と局所補修を行う。比率補修は会話ターン数を増やさず、交渉・隠蔽・譲歩・反応の自然な発話量を調整する。補修後も失敗した場合は最新候補を保存する |
 | Step 04c final polish | 後半セクションの一件失敗で前半も再生成 | Step全体にしか成果物境界がなく、失敗feedbackも全セクションへ付加 | セクション単位のfingerprint付きcheckpointを保存し、失敗セクションだけへfeedbackを渡して局所再開 |
 
 タイムアウトは、直ちに同じコマンドを繰り返すより先に`trace.jsonl`を確認します。

@@ -341,6 +341,31 @@ class TooFewDialogueBlocksOnceProvider(TextGenerationProvider):
         return response
 
 
+class DialogueRatioOnceProvider(TextGenerationProvider):
+    def __init__(self) -> None:
+        self.delegate = ScenarioBodyMockTextGenerationProvider()
+        self.calls = 0
+        self.prompts: list[str] = []
+
+    def generate_json(
+        self, *, prompt: str, model: str, temperature: float, **_: object
+    ):
+        self.calls += 1
+        self.prompts.append(prompt)
+        response = self.delegate.generate_json(
+            prompt=prompt,
+            model=model,
+            temperature=temperature,
+        )
+        if self.calls == 1:
+            for block in response.data["scenario_sections"][0][
+                "narrative_blocks"
+            ]:
+                if block["type"] == "dialogue":
+                    block["text"] = "短い応答。"
+        return response
+
+
 def test_mock_provider_returns_queued_json_and_records_request() -> None:
     source = {"scenario_sections": [{"chapter_no": 1}]}
     provider = MockTextGenerationProvider([source])
@@ -1132,6 +1157,61 @@ def test_section_fallback_fails_without_saving_synthetic_content(make_context) -
         and event.get("retry_phase") == "fallback"
     ]
     assert len(fallback_failures) == 1
+
+
+def test_section_fallback_runs_real_generation_for_local_ratio_failure(
+    make_context,
+) -> None:
+    context, trace = make_context("local-ratio-fallback")
+    StepExecutionEngine(build_minimal_steps()[:2]).run(context)
+    subsection = context.shared_data["scenario_outline"]["chapters"][0][
+        "sections"
+    ][0]["subsections"][0]
+    subsection["structural_budget"] = {
+        "target_characters": (
+            context.config.scenario_body_generation.target_characters
+        ),
+        "beat_count": len(subsection["key_events"]),
+        "scene_count": 1,
+        "dialogue_ratio": 0.55,
+        "narration_ratio": 0.45,
+        "state_changes_required": 1,
+        "major_decisions_required": 0,
+        "unresolved_elements_required": 0,
+    }
+    provider = DialogueRatioOnceProvider()
+    context.text_generation_provider = provider
+
+    result = GenerateSectionsStep().run_fallback(
+        context,
+        (
+            "Consistency check failed (2 issue(s)): chapter 1 section 1 "
+            "dialogue ratio must be within 0.15 of 0.55, got 0.39; "
+            "chapter 1 section 1 narration ratio must be within 0.15 of "
+            "0.45, got 0.61"
+        ),
+    )
+
+    assert len(result.output["scenario_sections"]) == 1
+    assert provider.calls == 2
+    assert "PROMPT REVISION" in provider.prompts[0]
+    supplement_prompt = provider.prompts[1]
+    assert "SUPPLEMENTAL EXPANSION PHASE" in supplement_prompt
+    assert "dialogue character share, not dialogue block count" in (
+        supplement_prompt
+    )
+    assert "Do not force extra conversational turns" in supplement_prompt
+    assert any(
+        event.get("event") == "subsection_supplement_succeeded"
+        for event in trace.events
+    )
+    assert not GenerateSectionsStep._failure_reason_is_locally_repairable(
+        (
+            "Consistency check failed (2 issue(s)): chapter 1 section 1 "
+            "body length must be 850-1600 non-whitespace characters, got 818; "
+            "chapter 1 section 1 state changes lack event evidence"
+        )
+    )
 
 
 def test_all_outline_sections_are_generated_in_outline_order(make_context) -> None:
