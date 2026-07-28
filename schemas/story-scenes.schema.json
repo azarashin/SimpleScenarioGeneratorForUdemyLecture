@@ -12,7 +12,7 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["scene_id", "scene_title", "scene_goal", "conflict", "scene_type", "setting", "participating_character_ids", "included_beat_ids", "beat_realizations", "state_before", "state_after", "next_cause", "dramatic_function"],
+        "required": ["scene_id", "scene_title", "scene_goal", "conflict", "scene_type", "setting", "participating_character_ids", "included_beat_ids", "beat_realizations", "state_before", "state_after", "next_cause", "dramatic_function", "interaction_guidance"],
         "additionalProperties": false,
         "properties": {
           "scene_id": {"type": "string", "pattern": "^scene-[a-z0-9][a-z0-9-]*$"},
@@ -53,7 +53,10 @@
           "state_before": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
           "state_after": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
           "next_cause": {"anyOf": [{"$ref": "common.schema.json#/$defs/nonEmptyString"}, {"type": "null"}]},
-          "dramatic_function": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+          "dramatic_function": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+          "interaction_guidance": {
+            "$ref": "character-interaction-dynamics.schema.json#/$defs/interactionGuidance"
+          }
         }
       }
     }

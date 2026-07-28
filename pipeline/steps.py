@@ -17,23 +17,40 @@ from .beat_first_state_validation import (
     validate_final_beat_first_state,
     validate_subsection_state_realization,
 )
+from .body_interaction_validation import (
+    validate_body_interaction_realization,
+)
 from .character_image_prompt import CharacterImagePromptBuilder, EXPRESSION_CONCEPTS
 from .consistency import PipelineConsistencyChecker
 from .errors import ScenarioGenerationFallbackError
 from .prompts import resolve_step_prompt
 from .schema_validation import StepSchemaValidator
-from .scenario_quality import ScenarioBodyQualityChecker
+from .scenario_quality import (
+    LocallyRepairableScenarioQualityError,
+    ScenarioBodyQualityChecker,
+)
 from .scenario_state import (
     advance_scenario_state,
     create_initial_scenario_state,
     validate_scenario_state,
 )
 from .section_prompt import ScenarioSectionPromptBuilder
+from .text_generation import generate_json_with_optional_timeout
 from .html_templates import render_chapter_page, render_index_page, render_section_page
 from .html_output import HtmlOutputWriter
 from .html_validation import HtmlOutputValidator
 from .input_normalization import normalize_story_rules, validate_structure_settings
 from .types import Step, StepContext, StepResult
+
+
+def _schema_validation_details(errors: list[Any]) -> str:
+    return "; ".join(
+        (
+            f"{'.'.join(str(part) for part in error.path) or '<root>'}: "
+            f"{error.message}"
+        )
+        for error in errors
+    )
 
 
 class GeneratePlanningInputStep(Step):
@@ -42,6 +59,24 @@ class GeneratePlanningInputStep(Step):
     input_keys = ("rough_idea",)
 
     def run(self, context: StepContext) -> StepResult:
+        return self._run(context)
+
+    def run_with_prompt_revision(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run(context, failure_reason=failure_reason)
+
+    def run_fallback(
+        self, context: StepContext, failure_reason: str
+    ) -> StepResult:
+        return self._run(context, failure_reason=failure_reason)
+
+    def _run(
+        self,
+        context: StepContext,
+        *,
+        failure_reason: str | None = None,
+    ) -> StepResult:
         schema_path = (
             Path(__file__).resolve().parent.parent
             / "schemas"
@@ -56,57 +91,33 @@ class GeneratePlanningInputStep(Step):
         api_response_schema = _strict_api_schema(
             _dereference_schema(response_schema, response_schema)
         )
-        rough_idea = str(context.shared_data["rough_idea"]).strip()
-        if not rough_idea:
-            raise ValueError("The free-form scenario idea must not be empty.")
-        structure_instruction = (
-            "Use optional preferred_chapter_count, max_chapter_count, "
-            "max_scenes_per_chapter, and target_total_length. Do not invent fixed "
-            "chapter_count or sections_per_chapter."
-            if context.config.beat_first_outline.enabled
-            else "Generate fixed chapter_count and sections_per_chapter."
+        generation_prompt = self._generation_prompt(
+            context,
+            response_schema=response_schema,
+            failure_reason=failure_reason,
         )
-        generation_prompt = (
-            "Convert the following free-form scenario idea into a concrete planning input "
-            "for a scenario generation pipeline. Preserve explicit user intent and fill only "
-            "missing details needed to create an outline and character profiles. Do not import "
-            "themes, terminology, or facts from unrelated requests. Character IDs must be unique "
-            "lowercase identifiers such as c001, c002. must_include and must_avoid must clearly "
-            "separate requirements from prohibitions. Generate every character attribute in the "
-            "schema with concrete story-relevant detail; do not reduce characters to names and "
-            "summaries. Differentiate their values, strengths, weaknesses, growth arcs, voices, "
-            "relationships, visual identity, and expression rules. Relationships may reference "
-            "only IDs generated in this response. emotion_range must contain neutral, and every "
-            "expression rule must use an expression in emotion_range. Return only JSON matching "
-            "Create story_rules as generic cross-step constraints only when needed to preserve "
-            "continuity, character identity, chronology, or presentation; otherwise return an "
-            "empty array. Do not put per-section treatment assignments in story_rules. "
-            "the schema.\n\n"
-            "STRUCTURE MODE\n"
-            f"{structure_instruction}\n\n"
-            "FREE-FORM IDEA\n"
-            f"{rough_idea}\n\n"
-            "OUTPUT JSON SCHEMA\n"
-            f"{json.dumps(response_schema, ensure_ascii=False, indent=2)}"
-        )
-        response = context.text_generation_provider.generate_json(
+        response = generate_json_with_optional_timeout(
+            context.text_generation_provider,
             prompt=generation_prompt,
             model=context.config.text_generation.model,
             temperature=context.config.temperature_for(self.name),
             response_schema=api_response_schema,
             response_name="planning_input_generation",
+            timeout_seconds=(
+                context.config.text_generation.timeout_override_for(self.name)
+            ),
         )
         errors = sorted(
             Draft202012Validator(response_schema).iter_errors(response.data),
             key=lambda error: list(error.path),
         )
         if errors:
-            error = errors[0]
-            location = ".".join(str(part) for part in error.path) or "<root>"
             raise ValueError(
-                f"AI planning input schema validation failed at {location}: "
-                f"{error.message}"
+                "AI planning input schema validation failed "
+                f"({len(errors)} issue(s)): "
+                f"{_schema_validation_details(errors)}"
             )
+        self._complete_expression_ranges(response.data)
         normalize_story_rules(response.data["scenario_idea"])
         validate_structure_settings(
             response.data["scenario_idea"],
@@ -136,16 +147,6 @@ class GeneratePlanningInputStep(Step):
                     f"AI planning input character {character_id} emotion_range must "
                     "include neutral."
                 )
-            unknown_rule_expressions = {
-                rule["expression"]
-                for rule in character["expression_rules"]
-                if rule["expression"] not in emotion_range
-            }
-            if unknown_rule_expressions:
-                raise ValueError(
-                    f"AI planning input character {character_id} has expression rules "
-                    f"outside emotion_range: {sorted(unknown_rule_expressions)}"
-                )
         return StepResult(
             output={"input": response.data},
             prompt=generation_prompt,
@@ -157,6 +158,70 @@ class GeneratePlanningInputStep(Step):
             output_tokens=response.output_tokens,
             metadata={"human_review_required": True},
         )
+
+    def _generation_prompt(
+        self,
+        context: StepContext,
+        *,
+        response_schema: dict[str, Any],
+        failure_reason: str | None,
+    ) -> str:
+        rough_idea = str(context.shared_data["rough_idea"]).strip()
+        if not rough_idea:
+            raise ValueError("The free-form scenario idea must not be empty.")
+        structure_instruction = (
+            "Use optional preferred_chapter_count, max_chapter_count, "
+            "max_scenes_per_chapter, and target_total_length. Do not invent fixed "
+            "chapter_count or sections_per_chapter."
+            if context.config.beat_first_outline.enabled
+            else "Generate fixed chapter_count and sections_per_chapter."
+        )
+        correction_instruction = (
+            "\n\nCORRECTION REQUIRED\n"
+            "The previous response failed validation for this exact reason:\n"
+            f"{failure_reason}\n"
+            "Correct that failure while preserving all valid planning details."
+            if failure_reason
+            else ""
+        )
+        return (
+            "Convert the following free-form scenario idea into a concrete planning input "
+            "for a scenario generation pipeline. Preserve explicit user intent and fill only "
+            "missing details needed to create an outline and character profiles. Do not import "
+            "themes, terminology, or facts from unrelated requests. Character IDs must be unique "
+            "lowercase identifiers such as c001, c002. must_include and must_avoid must clearly "
+            "separate requirements from prohibitions. Generate every character attribute in the "
+            "schema with concrete story-relevant detail; do not reduce characters to names and "
+            "summaries. Differentiate their values, strengths, weaknesses, growth arcs, voices, "
+            "relationships, visual identity, and expression rules. Relationships may reference "
+            "only IDs generated in this response. emotion_range must contain neutral, and every "
+            "expression rule must use an expression in emotion_range. "
+            "Create story_rules as generic cross-step constraints only when needed to preserve "
+            "continuity, character identity, chronology, or presentation; otherwise return an "
+            "empty array. Do not put per-section treatment assignments in story_rules. "
+            "Return only JSON matching the schema."
+            f"{correction_instruction}\n\n"
+            "STRUCTURE MODE\n"
+            f"{structure_instruction}\n\n"
+            "FREE-FORM IDEA\n"
+            f"{rough_idea}\n\n"
+            "OUTPUT JSON SCHEMA\n"
+            f"{json.dumps(response_schema, ensure_ascii=False, indent=2)}"
+        )
+
+    @staticmethod
+    def _complete_expression_ranges(planning_input: dict[str, Any]) -> None:
+        canonical_order = [name for name, _ in EXPRESSION_CONCEPTS]
+        for character in planning_input["character_overviews"]:
+            required = {
+                rule["expression"] for rule in character["expression_rules"]
+            }
+            current = set(character["emotion_range"])
+            character["emotion_range"] = [
+                expression
+                for expression in canonical_order
+                if expression in current or expression in required
+            ]
 
     def requires_review_after_success(self, context: StepContext) -> bool:
         return context.config.planning_input_generation.require_review
@@ -211,23 +276,28 @@ class GenerateCharacterProfilesStep(Step):
                 input_data,
                 response_schema,
             )
-            response = context.text_generation_provider.generate_json(
+            response = generate_json_with_optional_timeout(
+                context.text_generation_provider,
                 prompt=generation_prompt,
                 model=context.config.text_generation.model,
                 temperature=context.config.temperature_for(self.name),
                 response_schema=api_response_schema,
                 response_name="character_profile_generation",
+                timeout_seconds=(
+                    context.config.text_generation.timeout_override_for(
+                        self.name
+                    )
+                ),
             )
             schema_errors = sorted(
                 Draft202012Validator(response_schema).iter_errors(response.data),
                 key=lambda error: list(error.path),
             )
             if schema_errors:
-                error = schema_errors[0]
-                location = ".".join(str(part) for part in error.path) or "<root>"
                 raise ValueError(
-                    "AI character profile schema validation failed at "
-                    f"{location}: {error.message}"
+                    "AI character profile schema validation failed "
+                    f"({len(schema_errors)} issue(s)): "
+                    f"{_schema_validation_details(schema_errors)}"
                 )
             return StepResult(
                 output={"character_profiles": response.data["character_profiles"]},
@@ -392,11 +462,10 @@ class GenerateOutlineStep(Step):
                 key=lambda error: list(error.path),
             )
             if schema_errors:
-                error = schema_errors[0]
-                location = ".".join(str(part) for part in error.path) or "<root>"
                 raise ValueError(
-                    "Reviewed character profile schema validation failed at "
-                    f"{location}: {error.message}"
+                    "Reviewed character profile schema validation failed "
+                    f"({len(schema_errors)} issue(s)): "
+                    f"{_schema_validation_details(schema_errors)}"
                 )
         PipelineConsistencyChecker().check(
             context.shared_data,
@@ -475,6 +544,18 @@ class GenerateOutlineStep(Step):
                                     "the next section state."
                                 )
                             ),
+                            "psychological_focus": {
+                                "source_dynamic_ids": [],
+                                "active_character_ids": [],
+                                "expression_channel": "none",
+                                "conversation_onset": None,
+                                "surface_conflict": None,
+                                "underlying_conflict": None,
+                                "protected_self_images": [],
+                                "active_misreadings": [],
+                                "unspoken_material": [],
+                                "intended_change": None,
+                            },
                             "planned_state_updates": {
                                 "character_locations": [],
                                 "possessions": [],
@@ -1410,6 +1491,12 @@ class GenerateSectionsStep(Step):
     name = "step-04-generate-sections"
     schema_name = "step-04-generate-sections.schema.json"
     input_keys = ("character_profiles", "scenario_outline")
+    _locally_repairable_failure_markers = (
+        "must contain narration",
+        "body length must be",
+        "dialogue ratio must be",
+        "narration ratio must be",
+    )
 
     def prepare_context(self, context: StepContext) -> None:
         normalize_story_rules(context.shared_data["input"]["scenario_idea"])
@@ -1438,9 +1525,32 @@ class GenerateSectionsStep(Step):
         return self._run(context, retry_feedback=failure_reason)
 
     def run_fallback(self, context: StepContext, failure_reason: str) -> StepResult:
+        if self._failure_reason_is_locally_repairable(failure_reason):
+            return self._run(
+                context,
+                retry_feedback=failure_reason,
+            )
         raise ScenarioGenerationFallbackError(
             "Scenario section generation exhausted retries; no synthetic fallback "
             f"content was saved. Last error: {failure_reason}"
+        )
+
+    @classmethod
+    def _failure_reason_is_locally_repairable(
+        cls,
+        failure_reason: str,
+    ) -> bool:
+        _, separator, details = failure_reason.partition("): ")
+        if not separator:
+            return False
+        issues = [
+            issue.strip()
+            for issue in details.split("; ")
+            if issue.strip()
+        ]
+        return bool(issues) and all(
+            any(marker in issue for marker in cls._locally_repairable_failure_markers)
+            for issue in issues
         )
 
     def retry_phase_for_error(self, error: Exception) -> str | None:
@@ -1538,8 +1648,6 @@ class GenerateSectionsStep(Step):
                         target_characters=quality_config.target_characters,
                         min_characters=quality_config.min_characters,
                         max_characters=quality_config.max_characters,
-                        min_dialogue_blocks=quality_config.min_dialogue_blocks,
-                        max_dialogue_blocks=quality_config.max_dialogue_blocks,
                         version=requested_version,
                     )
                     rendered_prompts.append(rendered_prompt)
@@ -1564,8 +1672,6 @@ class GenerateSectionsStep(Step):
                         valid_character_ids,
                         quality_config.min_characters,
                         quality_config.max_characters,
-                        quality_config.min_dialogue_blocks,
-                        quality_config.max_dialogue_blocks,
                         quality_config.require_event_mentions,
                         previous_state,
                         "scenario_outline_traceability" in context.shared_data,
@@ -1606,10 +1712,16 @@ class GenerateSectionsStep(Step):
                             )
                         if retry_feedback:
                             generation_prompt += self._prompt_revision(retry_feedback)
-                        response = context.text_generation_provider.generate_json(
+                        response = generate_json_with_optional_timeout(
+                            context.text_generation_provider,
                             prompt=generation_prompt,
                             model=context.config.text_generation.model,
                             temperature=context.config.temperature_for(self.name),
+                            timeout_seconds=(
+                                context.config.text_generation.timeout_override_for(
+                                    self.name
+                                )
+                            ),
                         )
                         if len(response.data["scenario_sections"]) != 1:
                             raise ValueError(
@@ -1675,9 +1787,11 @@ class GenerateSectionsStep(Step):
                                 valid_character_ids=valid_character_ids,
                                 min_characters=quality_config.min_characters,
                                 max_characters=quality_config.max_characters,
-                                min_dialogue_blocks=quality_config.min_dialogue_blocks,
-                                max_dialogue_blocks=quality_config.max_dialogue_blocks,
                                 require_event_mentions=quality_config.require_event_mentions,
+                            )
+                            validate_body_interaction_realization(
+                                outline_section=target_section,
+                                generated_section=generated_section,
                             )
                         except ValueError as exc:
                             metrics = self._section_metrics(generated_section)
@@ -1697,33 +1811,28 @@ class GenerateSectionsStep(Step):
                                     }
                                 )
                                 try:
-                                    repair_response = (
-                                        context.text_generation_provider.generate_json(
-                                            prompt=self._supplement_prompt(
-                                                generation_prompt,
-                                                generated_section,
-                                                failure_reason=str(exc),
-                                                current_characters=metrics[
-                                                    "non_whitespace_characters"
-                                                ],
-                                                min_characters=quality_config.min_characters,
-                                                target_characters=quality_config.target_characters,
-                                                max_characters=quality_config.max_characters,
-                                                current_dialogue_blocks=metrics[
-                                                    "dialogue_blocks"
-                                                ],
-                                                min_dialogue_blocks=(
-                                                    quality_config.min_dialogue_blocks
-                                                ),
-                                                max_dialogue_blocks=(
-                                                    quality_config.max_dialogue_blocks
-                                                ),
-                                            ),
-                                            model=context.config.text_generation.model,
-                                            temperature=context.config.temperature_for(
+                                    repair_response = generate_json_with_optional_timeout(
+                                        context.text_generation_provider,
+                                        prompt=self._supplement_prompt(
+                                            generation_prompt,
+                                            generated_section,
+                                            failure_reason=str(exc),
+                                            current_characters=metrics[
+                                                "non_whitespace_characters"
+                                            ],
+                                            min_characters=quality_config.min_characters,
+                                            target_characters=quality_config.target_characters,
+                                            max_characters=quality_config.max_characters,
+                                        ),
+                                        model=context.config.text_generation.model,
+                                        temperature=context.config.temperature_for(
+                                            self.name
+                                        ),
+                                        timeout_seconds=(
+                                            context.config.text_generation.timeout_override_for(
                                                 self.name
-                                            ),
-                                        )
+                                            )
+                                        ),
                                     )
                                     if len(repair_response.data["scenario_sections"]) != 1:
                                         raise ValueError(
@@ -1739,6 +1848,12 @@ class GenerateSectionsStep(Step):
                                         original_section=generated_section,
                                         supplemented_section=repaired_section,
                                     )
+                                    # If later validation still fails, persist the
+                                    # latest prose repair rather than the older
+                                    # pre-supplement candidate. This keeps diagnostics
+                                    # and the next recovery attempt aligned with the
+                                    # actual last model response.
+                                    generated_section = repaired_section
                                     removed_character_ids = (
                                         self._normalize_character_state_updates(
                                             repaired_section, valid_character_ids
@@ -1802,9 +1917,11 @@ class GenerateSectionsStep(Step):
                                         valid_character_ids=valid_character_ids,
                                         min_characters=quality_config.min_characters,
                                         max_characters=quality_config.max_characters,
-                                        min_dialogue_blocks=quality_config.min_dialogue_blocks,
-                                        max_dialogue_blocks=quality_config.max_dialogue_blocks,
                                         require_event_mentions=quality_config.require_event_mentions,
+                                    )
+                                    validate_body_interaction_realization(
+                                        outline_section=target_section,
+                                        generated_section=repaired_section,
                                     )
                                 except ValueError as repair_exc:
                                     exc = repair_exc
@@ -1896,6 +2013,25 @@ class GenerateSectionsStep(Step):
                         output_tokens += response.output_tokens or 0
                         input_tokens += repair_input_tokens
                         output_tokens += repair_output_tokens
+                    interaction_warnings = (
+                        validate_body_interaction_realization(
+                            outline_section=target_section,
+                            generated_section=generated_section,
+                        )
+                    )
+                    for warning in interaction_warnings:
+                        context.trace_logger.log(
+                            {
+                                "run_id": context.run_id,
+                                "step": self.name,
+                                "event": "body_interaction_warning",
+                                "chapter_no": chapter["chapter_no"],
+                                "section_no": section["section_no"],
+                                "subsection_no": subsection_no,
+                                "warning_code": warning.code,
+                                "message": warning.message,
+                            }
+                        )
                     merged_blocks.extend(generated_section["narrative_blocks"])
                     merged_updates = self._merge_state_updates(
                         merged_updates,
@@ -2036,6 +2172,18 @@ class GenerateSectionsStep(Step):
                         "section state."
                     )
                 ),
+                "psychological_focus": {
+                    "source_dynamic_ids": [],
+                    "active_character_ids": [],
+                    "expression_channel": "none",
+                    "conversation_onset": None,
+                    "surface_conflict": None,
+                    "underlying_conflict": None,
+                    "protected_self_images": [],
+                    "active_misreadings": [],
+                    "unspoken_material": [],
+                    "intended_change": None,
+                },
                 "planned_state_updates": {
                     "character_locations": [],
                     "possessions": [],
@@ -2165,7 +2313,8 @@ class GenerateSectionsStep(Step):
             f"{checkpoint_path.stem}.rejected.json"
         )
         rejected_path.parent.mkdir(parents=True, exist_ok=True)
-        rejected_path.write_text(
+        temporary_path = rejected_path.with_suffix(".tmp")
+        temporary_path.write_text(
             json.dumps(
                 {
                     "failure_reason": str(error),
@@ -2174,8 +2323,6 @@ class GenerateSectionsStep(Step):
                         "target_characters": quality_config.target_characters,
                         "min_characters": quality_config.min_characters,
                         "max_characters": quality_config.max_characters,
-                        "min_dialogue_blocks": quality_config.min_dialogue_blocks,
-                        "max_dialogue_blocks": quality_config.max_dialogue_blocks,
                     },
                     "section": generated_section,
                 },
@@ -2184,6 +2331,7 @@ class GenerateSectionsStep(Step):
             ),
             encoding="utf-8",
         )
+        temporary_path.replace(rejected_path)
 
     def _load_checkpoint(
         self,
@@ -2196,8 +2344,6 @@ class GenerateSectionsStep(Step):
         valid_character_ids: set[str],
         min_characters: int,
         max_characters: int,
-        min_dialogue_blocks: int,
-        max_dialogue_blocks: int,
         require_event_mentions: bool,
         previous_state: dict[str, Any],
         enforce_planned_state: bool,
@@ -2228,15 +2374,22 @@ class GenerateSectionsStep(Step):
                 instance={"scenario_sections": [section]},
             )
             self._validate_target(section, chapter, target_section)
+            self._validate_forward_progress(
+                section,
+                previous_state=previous_state,
+                target_section=target_section,
+            )
             quality_checker.check_section(
                 generated_section=section,
                 outline_section=target_section,
                 valid_character_ids=valid_character_ids,
                 min_characters=min_characters,
                 max_characters=max_characters,
-                min_dialogue_blocks=min_dialogue_blocks,
-                max_dialogue_blocks=max_dialogue_blocks,
                 require_event_mentions=require_event_mentions,
+            )
+            validate_body_interaction_realization(
+                outline_section=target_section,
+                generated_section=section,
             )
             if enforce_planned_state:
                 subsection = target_section["subsections"][0]
@@ -2401,7 +2554,10 @@ class GenerateSectionsStep(Step):
 
     @staticmethod
     def _is_locally_repairable_quality_error(error: Exception) -> bool:
-        return isinstance(error, ValueError)
+        return isinstance(
+            error,
+            LocallyRepairableScenarioQualityError,
+        )
 
     @staticmethod
     def _preserve_supplement_state_updates(
@@ -2424,15 +2580,30 @@ class GenerateSectionsStep(Step):
         min_characters: int,
         target_characters: int,
         max_characters: int,
-        current_dialogue_blocks: int,
-        min_dialogue_blocks: int,
-        max_dialogue_blocks: int,
     ) -> str:
         desired_characters = min(
             max_characters,
             max(target_characters, min_characters + 150),
         )
         minimum_addition = max(0, min_characters - current_characters)
+        ratio_guidance = ""
+        if "dialogue ratio must be" in failure_reason:
+            ratio_guidance += (
+                "The defect is dialogue character share, not dialogue block "
+                "count. Increase the amount of psychologically motivated speech "
+                "by deepening existing negotiation, concealment, concession, "
+                "reaction, or relationship tension. Recast suitable explanatory "
+                "narration as speech only where the current action naturally "
+                "prompts it. Do not force extra conversational turns.\n"
+            )
+        if "narration ratio must be" in failure_reason:
+            ratio_guidance += (
+                "Rebalance narration and dialogue by non-whitespace character "
+                "count toward the stated target. Preserve enough narration for "
+                "action, interior response, nonverbal behavior, and transitions; "
+                "do not solve the ratio with greetings, filler, or a long "
+                "monologue.\n"
+            )
         return (
             f"{original_prompt}\n\n"
             "SUPPLEMENTAL EXPANSION PHASE\n"
@@ -2449,10 +2620,10 @@ class GenerateSectionsStep(Step):
             f"At least {minimum_addition} additional characters are required.\n"
             f"Aim for {desired_characters} total characters and remain within "
             f"{min_characters}-{max_characters}.\n"
-            f"Current dialogue blocks: {current_dialogue_blocks}. Revise to "
-            f"{min_dialogue_blocks}-{max_dialogue_blocks} independent dialogue "
-            "turns. When dialogue is short, add meaningful exchanges between planned "
-            "participants rather than splitting one utterance mechanically.\n"
+            f"{ratio_guidance}"
+            "Do not add, remove, split, or merge dialogue merely to target a block "
+            "count. Let the local psychological_focus determine whether speech, "
+            "nonverbal behavior, or internal perception is appropriate.\n"
             "Correct the stated validation failure while preserving every other "
             "schema, continuity, event-completion, and state-update requirement.\n"
             "Return only the complete revised JSON object using the original output "
@@ -2558,24 +2729,214 @@ class GenerateDialogueTagsStep(Step):
     schema_name = "step-05-generate-dialogue-tags.schema.json"
     input_keys = ("character_profiles", "scenario_sections")
 
+    _EXPRESSION_MARKERS: dict[str, tuple[str, ...]] = {
+        "angry": (
+            "怒",
+            "許さ",
+            "ふざけ",
+            "納得でき",
+            "責任を取",
+            "約束の根拠",
+            "angry",
+            "damn",
+        ),
+        "sad": (
+            "悲",
+            "つら",
+            "泣",
+            "ごめん",
+            "すまない",
+            "失った",
+            "失う",
+            "解雇",
+            "内定取り消し",
+            "解散",
+            "消滅",
+            "sad",
+        ),
+        "worried": (
+            "心配",
+            "不安",
+            "大丈夫",
+            "資金",
+            "支払い",
+            "決済",
+            "延期",
+            "難航",
+            "足りない",
+            "間に合",
+            "無理",
+            "できない",
+            "worry",
+        ),
+        "confused": (
+            "どういう",
+            "わから",
+            "なぜ",
+            "どうして",
+            "何を",
+            "いつ",
+            "ですか",
+            "でしょうか",
+            "なのか",
+            "?",
+            "？",
+        ),
+        "surprised": (
+            "まさか",
+            "本当",
+            "えっ",
+            "想定外",
+            "予想を超",
+            "驚",
+            "!",
+            "！",
+        ),
+        "smile": (
+            "ありがとう",
+            "うれし",
+            "よかった",
+            "笑",
+            "成功",
+            "大ヒット",
+            "支持",
+            "glad",
+        ),
+        "determined": (
+            "必ず",
+            "絶対",
+            "やる",
+            "進め",
+            "決め",
+            "守る",
+            "残す",
+            "続ける",
+            "引き受け",
+            "つもり",
+        ),
+        "serious": (
+            "条件",
+            "契約",
+            "権利",
+            "融資",
+            "責任",
+            "確認",
+            "工程",
+            "仕様",
+            "納期",
+            "支払い",
+            "数字",
+            "説明",
+        ),
+        "thinking": (
+            "検討",
+            "考え",
+            "見積",
+            "判断",
+            "選択",
+            "可能性",
+            "余地",
+            "どうすれば",
+        ),
+        "doubtful": (
+            "しかし",
+            "ただ",
+            "本当に",
+            "保証",
+            "とは限ら",
+            "だろうか",
+            "疑",
+            "納得",
+        ),
+        "nervous": (
+            "もし",
+            "怖",
+            "恐",
+            "緊張",
+            "落ち着",
+            "自分たち",
+            "どうなる",
+        ),
+        "shocked": (
+            "解雇",
+            "内定取り消し",
+            "倒産",
+            "決済不能",
+            "破綻",
+            "消滅",
+            "そんな",
+        ),
+        "relieved": (
+            "間に合った",
+            "完成した",
+            "発売でき",
+            "助かった",
+            "安心",
+            "よかった",
+        ),
+        "confident": (
+            "できます",
+            "進めます",
+            "任せ",
+            "成功",
+            "広げ",
+            "中核",
+            "投資",
+            "未来",
+            "理念",
+            "新事業",
+            "可能性",
+            "変えられ",
+        ),
+        "embarrassed": (
+            "すみません",
+            "申し訳",
+            "言いにく",
+            "恥",
+            "面目",
+        ),
+    }
+
     def run(self, context: StepContext) -> StepResult:
         profiles = {
             profile["character_id"]: profile
             for profile in context.shared_data["character_profiles"]
         }
+        outline_by_location = {
+            (chapter["chapter_no"], section["section_no"]): section
+            for chapter in context.shared_data.get(
+                "scenario_outline", {}
+            ).get("chapters", [])
+            for section in chapter.get("sections", [])
+        }
         tags: list[dict[str, Any]] = []
         for section in context.shared_data["scenario_sections"]:
-            for block in section["narrative_blocks"]:
+            outline_section = outline_by_location.get(
+                (section["chapter_no"], section["section_no"])
+            )
+            blocks = section["narrative_blocks"]
+            for block_index, block in enumerate(blocks):
                 if block["type"] != "dialogue":
                     continue
                 speaker_id = block["speaker_id"]
                 profile = profiles[speaker_id]
+                local_context = self._local_expression_context(
+                    blocks=blocks,
+                    block_index=block_index,
+                    block_id=str(block["block_id"]),
+                    speaker_id=speaker_id,
+                    outline_section=outline_section,
+                )
                 expression, reason = self._infer_expression(
                     str(block["text"]),
-                    profile["emotion_model"].get(
-                        "preferred_expressions",
-                        profile["emotion_model"]["available_expressions"],
+                    profile["emotion_model"]["available_expressions"],
+                    preferred=profile["emotion_model"].get(
+                        "preferred_expressions", []
                     ),
+                    expression_rules=profile["emotion_model"].get(
+                        "expression_rules", []
+                    ),
+                    local_context=local_context,
                 )
                 tags.append(
                     {
@@ -2588,6 +2949,7 @@ class GenerateDialogueTagsStep(Step):
                     }
                 )
 
+        self._validate_expression_variation(tags, profiles)
         return StepResult(
             output={"dialogue_expression_tags": tags},
             model="deterministic-rule-based",
@@ -2596,24 +2958,229 @@ class GenerateDialogueTagsStep(Step):
         )
 
     @staticmethod
-    def _infer_expression(text: str, available: list[str]) -> tuple[str, str]:
-        normalized = text.casefold()
-        rules = (
-            ("angry", ("怒", "許さ", "ふざけ", "damn", "angry"), "怒りを示す語句"),
-            ("sad", ("悲", "つら", "泣", "ごめん", "sad"), "悲しみを示す語句"),
-            ("worried", ("心配", "不安", "大丈夫", "worry"), "心配を示す語句"),
-            ("confused", ("どういう", "わから", "なぜ", "どうして", "?", "？"), "疑問を示す語句"),
-            ("surprised", ("まさか", "本当", "えっ", "!", "！"), "驚きを示す語句"),
-            ("smile", ("ありがとう", "うれし", "よかった", "笑", "glad"), "肯定的な語句"),
-            ("determined", ("必ず", "絶対", "やる", "進もう"), "決意を示す語句"),
+    def _subsection_no_from_block_id(block_id: str) -> int | None:
+        match = re.match(r"^b-\d+-\d+-(\d+)-", block_id)
+        return int(match.group(1)) if match else None
+
+    @classmethod
+    def _local_expression_context(
+        cls,
+        *,
+        blocks: list[dict[str, Any]],
+        block_index: int,
+        block_id: str,
+        speaker_id: str,
+        outline_section: dict[str, Any] | None,
+    ) -> str:
+        nearby_narration = " ".join(
+            str(blocks[index].get("text", ""))
+            for index in range(
+                max(0, block_index - 1),
+                min(len(blocks), block_index + 2),
+            )
+            if index != block_index
+            and blocks[index].get("type") == "narration"
         )
+        if outline_section is None:
+            return nearby_narration
+
+        subsection_no = cls._subsection_no_from_block_id(block_id)
+        subsection = next(
+            (
+                item
+                for item in outline_section.get("subsections", [])
+                if item.get("subsection_no") == subsection_no
+            ),
+            None,
+        )
+        if subsection is None and len(
+            outline_section.get("subsections", [])
+        ) == 1:
+            subsection = outline_section["subsections"][0]
+        if subsection is None:
+            return " ".join(
+                (
+                    nearby_narration,
+                    str(outline_section.get("section_purpose", "")),
+                    str(outline_section.get("scene_activity", "")),
+                    str(outline_section.get("scene_phase", "")),
+                )
+            )
+
+        character_state = next(
+            (
+                state
+                for state in subsection.get("character_states", [])
+                if state.get("character_id") == speaker_id
+            ),
+            {},
+        )
+        focus = subsection.get("psychological_focus", {})
+        character_focus = [
+            item
+            for field in (
+                "protected_self_images",
+                "active_misreadings",
+                "unspoken_material",
+            )
+            for item in focus.get(field, [])
+            if item.get("character_id") == speaker_id
+        ]
+        return " ".join(
+            (
+                nearby_narration,
+                str(outline_section.get("section_purpose", "")),
+                str(outline_section.get("scene_activity", "")),
+                str(subsection.get("subsection_purpose", "")),
+                str(subsection.get("start_state", "")),
+                str(subsection.get("end_state", "")),
+                json.dumps(character_state, ensure_ascii=False),
+                json.dumps(character_focus, ensure_ascii=False),
+                json.dumps(
+                    focus.get("intended_change"),
+                    ensure_ascii=False,
+                ),
+            )
+        )
+
+    @classmethod
+    def _infer_expression(
+        cls,
+        text: str,
+        available: list[str],
+        *,
+        preferred: list[str] | None = None,
+        expression_rules: list[dict[str, Any]] | None = None,
+        local_context: str = "",
+    ) -> tuple[str, str]:
+        normalized = text.casefold()
         available_set = set(available)
-        for expression, markers, reason in rules:
-            if expression in available_set and any(marker in normalized for marker in markers):
-                return expression, reason
-        if "neutral" in available_set:
-            return "neutral", "明確な感情表現がないため中立"
-        return available[0], "利用可能な表情から既定値を選択"
+        preferred_order = {
+            expression: index
+            for index, expression in enumerate(preferred or [])
+        }
+        context_normalized = local_context.casefold()
+        scores = {
+            expression: 0.0
+            for expression in available
+            if expression != "neutral"
+        }
+        direct_hits: dict[str, list[str]] = {
+            expression: [] for expression in scores
+        }
+        context_hits: dict[str, list[str]] = {
+            expression: [] for expression in scores
+        }
+        profile_hits: dict[str, list[str]] = {
+            expression: [] for expression in scores
+        }
+
+        for expression, markers in cls._EXPRESSION_MARKERS.items():
+            if expression not in scores:
+                continue
+            for marker in markers:
+                folded_marker = marker.casefold()
+                if folded_marker in normalized:
+                    scores[expression] += 3.0
+                    direct_hits[expression].append(marker)
+                elif folded_marker in context_normalized:
+                    scores[expression] += 0.75
+                    context_hits[expression].append(marker)
+
+        all_markers = {
+            marker.casefold(): marker
+            for markers in cls._EXPRESSION_MARKERS.values()
+            for marker in markers
+            if len(marker) >= 2
+        }
+        for rule in expression_rules or []:
+            expression = str(rule.get("expression", ""))
+            if expression not in scores:
+                continue
+            condition = str(rule.get("condition", "")).casefold()
+            condition_markers = [
+                original
+                for folded, original in all_markers.items()
+                if folded in condition
+            ]
+            direct_matched = [
+                marker
+                for marker in condition_markers
+                if marker.casefold() in normalized
+            ]
+            context_matched = [
+                marker
+                for marker in condition_markers
+                if marker.casefold() not in normalized
+                and marker.casefold() in context_normalized
+            ]
+            if direct_matched:
+                scores[expression] += 7.0 + min(
+                    2.0, len(direct_matched) * 0.5
+                )
+                profile_hits[expression].extend(direct_matched)
+            elif context_matched:
+                scores[expression] += 1.5 + min(
+                    1.0, len(context_matched) * 0.25
+                )
+                profile_hits[expression].extend(context_matched)
+
+        if not scores or max(scores.values(), default=0.0) <= 0:
+            if "neutral" in available_set:
+                return "neutral", "台詞・前後描写・人物別ルールに明確な感情根拠がない"
+            return available[0], "利用可能な表情から既定値を選択"
+
+        def rank(expression: str) -> tuple[float, int, int, int]:
+            return (
+                scores[expression],
+                len(profile_hits[expression]),
+                len(direct_hits[expression]),
+                -preferred_order.get(expression, len(available)),
+            )
+
+        expression = max(scores, key=rank)
+        if profile_hits[expression]:
+            evidence = "、".join(
+                dict.fromkeys(profile_hits[expression])
+            )
+            reason = f"人物別表情ルールと局所文脈に対応: {evidence}"
+        elif direct_hits[expression]:
+            evidence = "、".join(
+                dict.fromkeys(direct_hits[expression])
+            )
+            reason = f"台詞中の感情手掛かり: {evidence}"
+        else:
+            evidence = "、".join(
+                dict.fromkeys(context_hits[expression])
+            )
+            reason = f"前後描写・局所心理の手掛かり: {evidence}"
+        return expression, reason
+
+    @staticmethod
+    def _validate_expression_variation(
+        tags: list[dict[str, Any]],
+        profiles: dict[str, dict[str, Any]],
+    ) -> None:
+        if len(tags) < 4 or any(
+            tag["expression"] != "neutral" for tag in tags
+        ):
+            return
+        speakers = {tag["speaker_id"] for tag in tags}
+        if not any(
+            any(
+                rule.get("expression") != "neutral"
+                for rule in profiles[speaker_id]["emotion_model"].get(
+                    "expression_rules", []
+                )
+            )
+            for speaker_id in speakers
+        ):
+            return
+        raise ValueError(
+            "Dialogue expression inference collapsed to neutral for every "
+            f"dialogue block ({len(tags)} blocks); use character expression "
+            "rules and local psychological context"
+        )
 
 
 class RenderHtmlStep(Step):

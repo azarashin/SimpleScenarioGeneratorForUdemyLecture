@@ -73,6 +73,7 @@ class GenerationRequest:
     prompt: str
     model: str
     temperature: float
+    timeout_seconds: float | None = None
 
 
 class TextGenerationProvider(ABC):
@@ -85,9 +86,22 @@ class TextGenerationProvider(ABC):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "generated_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
         """Generate and return a parsed JSON object."""
         raise NotImplementedError
+
+
+def generate_json_with_optional_timeout(
+    provider: TextGenerationProvider,
+    *,
+    timeout_seconds: float | None = None,
+    **request: Any,
+) -> GenerationResponse:
+    """Apply a per-step timeout only when the configuration defines one."""
+    if timeout_seconds is not None:
+        request["timeout_seconds"] = timeout_seconds
+    return provider.generate_json(**request)
 
 
 class MockTextGenerationProvider(TextGenerationProvider):
@@ -108,8 +122,11 @@ class MockTextGenerationProvider(TextGenerationProvider):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "generated_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
-        self.requests.append(GenerationRequest(prompt, model, temperature))
+        self.requests.append(
+            GenerationRequest(prompt, model, temperature, timeout_seconds)
+        )
         if not self._responses:
             raise RuntimeError("Mock text generation response queue is empty")
 
@@ -144,8 +161,11 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "generated_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
-        self.requests.append(GenerationRequest(prompt, model, temperature))
+        self.requests.append(
+            GenerationRequest(prompt, model, temperature, timeout_seconds)
+        )
         if response_name.startswith("scenario_section_audit_"):
             payload = {
                 "review_report": {
@@ -204,7 +224,14 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         dialogue_match = re.search(
             r"Include narration and (\d+) to (\d+) dialogue blocks", prompt
         )
-        dialogue_count = int(dialogue_match.group(1)) if dialogue_match else 1
+        expression_channel = subsection.get(
+            "psychological_focus", {}
+        ).get("expression_channel")
+        dialogue_count = (
+            0
+            if expression_channel == "nonverbal"
+            else int(dialogue_match.group(1)) if dialogue_match else 1
+        )
         dialogue_blocks = [
             {
                 "block_id": f"b-{chapter_no}-{section_no}-{subsection_no}-{index + 2}",
@@ -235,7 +262,7 @@ class ScenarioBodyMockTextGenerationProvider(TextGenerationProvider):
         dialogue_ratio = float(structural_budget.get("dialogue_ratio", 0.45))
         desired_dialogue_characters = round(target_characters * dialogue_ratio)
         dialogue_padding = max(0, desired_dialogue_characters - dialogue_characters)
-        if dialogue_padding:
+        if dialogue_padding and dialogue_blocks:
             dialogue_blocks[-1]["text"] += " " + ("x" * dialogue_padding)
             dialogue_characters += dialogue_padding
         narration_padding = max(
@@ -382,7 +409,11 @@ class OpenAITextGenerationProvider(TextGenerationProvider):
                 raise RuntimeError(
                     "The openai package is required for provider 'openai'"
                 ) from exc
-            client = OpenAI(api_key=api_key, timeout=timeout_seconds)
+            client = OpenAI(
+                api_key=api_key,
+                timeout=timeout_seconds,
+                max_retries=0,
+            )
         self.client = client
 
     def generate_json(
@@ -393,6 +424,7 @@ class OpenAITextGenerationProvider(TextGenerationProvider):
         temperature: float,
         response_schema: dict[str, Any] | None = None,
         response_name: str = "scenario_section_response",
+        timeout_seconds: float | None = None,
     ) -> GenerationResponse:
         request: dict[str, Any] = {
             "model": model,
@@ -408,7 +440,12 @@ class OpenAITextGenerationProvider(TextGenerationProvider):
         }
         if _supports_temperature(model):
             request["temperature"] = temperature
-        response = self.client.responses.create(**request)
+        client = (
+            self.client.with_options(timeout=timeout_seconds)
+            if timeout_seconds is not None
+            else self.client
+        )
+        response = client.responses.create(**request)
         data = parse_llm_json_object(response.output_text)
         usage = getattr(response, "usage", None)
         return GenerationResponse(

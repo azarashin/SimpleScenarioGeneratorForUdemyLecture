@@ -3,7 +3,15 @@ from __future__ import annotations
 import pytest
 
 from pipeline.errors import ConsistencyCheckError
-from pipeline.scenario_quality import ScenarioBodyQualityChecker
+from pipeline.scenario_quality import (
+    LocallyRepairableScenarioQualityError,
+    ScenarioBodyQualityChecker,
+)
+from pipeline.scenario_validators import (
+    ScenarioSectionValidationContext,
+    StructuralBudgetValidator,
+    aggregate_structural_budget_ratios,
+)
 from pipeline.steps import GenerateSectionsStep
 
 
@@ -94,8 +102,6 @@ def _check(generated: dict) -> None:
         valid_character_ids={"c001"},
         min_characters=1,
         max_characters=100,
-        min_dialogue_blocks=1,
-        max_dialogue_blocks=2,
         require_event_mentions=True,
     )
 
@@ -118,13 +124,83 @@ def test_structural_budget_rejects_missing_major_decision() -> None:
     generated = _generated_section()
     generated["structure_metrics"]["major_decision_count"] = 0
 
-    with pytest.raises(ConsistencyCheckError, match="major_decision_count"):
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="major_decision_count",
+    ) as caught:
         _check(generated)
+    assert not isinstance(
+        caught.value,
+        LocallyRepairableScenarioQualityError,
+    )
 
 
 def test_structural_budget_rejects_unbalanced_prose_ratio() -> None:
     generated = _generated_section()
     generated["narrative_blocks"][1]["text"] = "a"
 
-    with pytest.raises(ConsistencyCheckError, match="dialogue ratio"):
+    with pytest.raises(
+        LocallyRepairableScenarioQualityError,
+        match="dialogue ratio",
+    ):
         _check(generated)
+
+
+def test_multi_subsection_budget_rejects_all_narration() -> None:
+    outline = _outline_section()
+    outline["subsections"].append(
+        {
+            "structural_budget": {
+                **outline["subsections"][0]["structural_budget"],
+                "target_characters": 20,
+            }
+        }
+    )
+    generated = _generated_section()
+    generated["narrative_blocks"] = [
+        {
+            "block_id": "n1",
+            "type": "narration",
+            "text": "a" * 40,
+            "speaker_id": None,
+        }
+    ]
+    context = ScenarioSectionValidationContext(
+        generated_section=generated,
+        outline_section=outline,
+        valid_character_ids={"c001"},
+        min_characters=1,
+        max_characters=100,
+        require_event_mentions=False,
+    )
+
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="dialogue ratio.*got 0.00",
+    ):
+        StructuralBudgetValidator().validate(context)
+
+
+def test_multi_subsection_ratio_uses_target_character_weights() -> None:
+    outline = _outline_section()
+    outline["subsections"][0]["structural_budget"].update(
+        {
+            "target_characters": 20,
+            "dialogue_ratio": 0.5,
+            "narration_ratio": 0.5,
+        }
+    )
+    second_budget = {
+        **outline["subsections"][0]["structural_budget"],
+        "target_characters": 60,
+        "dialogue_ratio": 0.0,
+        "narration_ratio": 1.0,
+    }
+    outline["subsections"].append(
+        {"structural_budget": second_budget}
+    )
+
+    assert aggregate_structural_budget_ratios(outline) == (
+        pytest.approx(0.125),
+        pytest.approx(0.875),
+    )

@@ -34,6 +34,7 @@
 - `step-02e-review-story-plot`: 因果、選択、代償、クライマックス、解決を意味監査
 - `step-02e1-plan-causal-debts`: 判断と不可逆結果から遅延結果・顕在化条件・回収先を計画
 - `step-02f-finalize-story-design`: 人物アーク、伏線、情報開示、連続性を含む物語全体設計を確定
+- `step-02f1-plan-character-interaction-dynamics`: ビート単位の人物間利害、心理的圧力、誤認、開示境界を計画
 - `step-02g-assemble-story-scenes`: 監査済みビートを描写可能なシーンへ集約
 - `step-02h-review-story-scenes`: シーンの重複、分割、参加理由、結果描写を意味監査
 - `step-02i-assemble-story-chapters`: 監査済みシーンを状態変化のまとまりで章へ編成
@@ -134,6 +135,7 @@ output/<run-id>/artifacts/story-plot.draft.json
 output/<run-id>/artifacts/story-plot-review.json
 output/<run-id>/artifacts/story-plot.reviewed.json
 output/<run-id>/artifacts/story-design.json
+output/<run-id>/artifacts/character-interaction-dynamics.json
 output/<run-id>/artifacts/story-scenes.draft.json
 output/<run-id>/artifacts/story-scene-review.json
 output/<run-id>/artifacts/story-scenes.reviewed.json
@@ -284,10 +286,17 @@ APIキーを格納する環境変数名だけを指定してください。
     "provider": "mock",
     "model": "gpt-4.1-mini",
     "timeout_seconds": 60,
+    "step_timeout_seconds": {
+      "step-02f1-plan-character-interaction-dynamics": 600
+    },
     "api_key_env": "TEXT_GENERATION_API_KEY"
   }
 }
 ```
+
+`timeout_seconds` は通常の共通値です。入力・出力が特に大きいStepだけ待機時間を
+延長する場合は、`step_timeout_seconds` にStep名と秒数を指定します。未指定のStepは
+共通値を使用します。
 
 PowerShellで環境変数を設定する例です。
 
@@ -322,8 +331,6 @@ OpenAI Responses APIを使用する場合は、`requirements.txt` の依存関�
     "target_characters": 1200,
     "min_characters": 850,
     "max_characters": 1600,
-    "min_dialogue_blocks": 6,
-    "max_dialogue_blocks": 14,
     "require_event_mentions": true
   }
 }

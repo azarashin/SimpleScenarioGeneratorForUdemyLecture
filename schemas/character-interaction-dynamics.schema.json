@@ -1,0 +1,545 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/character-interaction-dynamics.schema.json",
+  "title": "Character Interaction Dynamics",
+  "type": "object",
+  "required": ["plot_id", "dynamics"],
+  "additionalProperties": false,
+  "properties": {
+    "plot_id": {"$ref": "story-plot.schema.json#/$defs/plotId"},
+    "dynamics": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/interactionDynamic"}
+    }
+  },
+  "$defs": {
+    "interactionDynamicId": {
+      "type": "string",
+      "pattern": "^interaction-dynamic-[a-z0-9][a-z0-9-]*$"
+    },
+    "interactionMode": {
+      "enum": ["negotiation", "emotional_exchange", "practical_exchange", "nonverbal", "none"]
+    },
+    "characterStatement": {
+      "type": "object",
+      "required": ["character_id", "statement"],
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {"$ref": "common.schema.json#/$defs/characterId"},
+        "statement": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+      }
+    },
+    "characterInterpretation": {
+      "type": "object",
+      "required": ["target_character_id", "interpretation"],
+      "additionalProperties": false,
+      "properties": {
+        "target_character_id": {"$ref": "common.schema.json#/$defs/characterId"},
+        "interpretation": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+      }
+    },
+    "participantStake": {
+      "type": "object",
+      "required": [
+        "desired_outcome",
+        "minimum_acceptable_outcome",
+        "walk_away_option",
+        "walk_away_cost",
+        "cannot_concede"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "desired_outcome": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "minimum_acceptable_outcome": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "walk_away_option": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "walk_away_cost": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "cannot_concede": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }
+    },
+    "participantPsychology": {
+      "type": "object",
+      "required": [
+        "character_id",
+        "surface_goal",
+        "private_goal",
+        "unacknowledged_desire",
+        "fear",
+        "self_image_to_protect",
+        "relationship_need",
+        "interpretations_of_others",
+        "possible_misreadings",
+        "unspeakable_material",
+        "likely_displacement",
+        "impulse",
+        "inhibition",
+        "chosen_behavior",
+        "stake"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {"$ref": "common.schema.json#/$defs/characterId"},
+        "surface_goal": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "private_goal": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "unacknowledged_desire": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        },
+        "fear": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "self_image_to_protect": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "relationship_need": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "interpretations_of_others": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/characterInterpretation"}
+        },
+        "possible_misreadings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/characterInterpretation"}
+        },
+        "unspeakable_material": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        },
+        "likely_displacement": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        },
+        "impulse": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "inhibition": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "chosen_behavior": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "stake": {"$ref": "#/$defs/participantStake"}
+      }
+    },
+    "interactionPressure": {
+      "type": "object",
+      "required": ["pressure_type", "description", "affected_character_ids", "dramatic_effect"],
+      "additionalProperties": false,
+      "properties": {
+        "pressure_type": {
+          "enum": [
+            "mutual_dependency",
+            "information_asymmetry",
+            "authority",
+            "status",
+            "emotional",
+            "social",
+            "time",
+            "third_party",
+            "physical_risk",
+            "moral",
+            "other"
+          ]
+        },
+        "description": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "affected_character_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/characterId"}
+        },
+        "dramatic_effect": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+      }
+    },
+    "interactionAsymmetry": {
+      "type": "object",
+      "required": [
+        "asymmetry_type",
+        "holder_character_id",
+        "description",
+        "use_or_disclosure_cost",
+        "available_from_beat_id",
+        "known_by_character_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "asymmetry_type": {
+          "enum": [
+            "information",
+            "authority",
+            "resource",
+            "status",
+            "relationship",
+            "emotional",
+            "alternative_option",
+            "other"
+          ]
+        },
+        "holder_character_id": {"$ref": "common.schema.json#/$defs/characterId"},
+        "description": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "use_or_disclosure_cost": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "available_from_beat_id": {
+          "anyOf": [
+            {"$ref": "story-beats.schema.json#/$defs/beatId"},
+            {"type": "null"}
+          ]
+        },
+        "known_by_character_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/characterId"}
+        }
+      }
+    },
+    "intendedChange": {
+      "type": "object",
+      "required": ["psychological_change", "relationship_change", "observable_evidence", "remaining_tension"],
+      "additionalProperties": false,
+      "properties": {
+        "psychological_change": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "relationship_change": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "observable_evidence": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "remaining_tension": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "interactionDynamic": {
+      "type": "object",
+      "required": [
+        "interaction_dynamic_id",
+        "relationship_arc_id",
+        "source_beat_ids",
+        "participant_character_ids",
+        "recommended_interaction_mode",
+        "dramatic_pressure",
+        "participant_psychologies",
+        "asymmetries",
+        "pressures",
+        "intended_change",
+        "nonverbal_expression_options",
+        "scene_assembly_requirements"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "interaction_dynamic_id": {"$ref": "#/$defs/interactionDynamicId"},
+        "relationship_arc_id": {
+          "anyOf": [
+            {"$ref": "story-design.schema.json#/$defs/relationshipArcId"},
+            {"type": "null"}
+          ]
+        },
+        "source_beat_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "story-beats.schema.json#/$defs/beatId"}
+        },
+        "participant_character_ids": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/characterId"}
+        },
+        "recommended_interaction_mode": {
+          "enum": ["negotiation", "emotional_exchange", "practical_exchange", "nonverbal"]
+        },
+        "dramatic_pressure": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "participant_psychologies": {
+          "type": "array",
+          "minItems": 2,
+          "items": {"$ref": "#/$defs/participantPsychology"}
+        },
+        "asymmetries": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/interactionAsymmetry"}
+        },
+        "pressures": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/interactionPressure"}
+        },
+        "intended_change": {"$ref": "#/$defs/intendedChange"},
+        "nonverbal_expression_options": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        },
+        "scene_assembly_requirements": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }
+    },
+    "onsetSource": {
+      "type": "object",
+      "required": ["source_type", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "source_type": {
+          "enum": [
+            "current_observation",
+            "preceding_action",
+            "prior_unresolved_question",
+            "ongoing_exchange",
+            "urgent_event"
+          ]
+        },
+        "description": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+      }
+    },
+    "conversationOnset": {
+      "type": "object",
+      "required": [
+        "pre_conversation_activity",
+        "shared_immediate_context",
+        "initiator_character_id",
+        "onset_source",
+        "reason_to_speak_now",
+        "reason_not_to_speak",
+        "opening_intent",
+        "entry_topic",
+        "underlying_topic",
+        "topic_bridge",
+        "direct_opening_justification"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pre_conversation_activity": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "shared_immediate_context": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "initiator_character_id": {"$ref": "common.schema.json#/$defs/characterId"},
+        "onset_source": {"$ref": "#/$defs/onsetSource"},
+        "reason_to_speak_now": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "reason_not_to_speak": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        },
+        "opening_intent": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "entry_topic": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "underlying_topic": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "topic_bridge": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        },
+        "direct_opening_justification": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "exposureBoundary": {
+      "type": "object",
+      "required": ["may_be_spoken_directly", "may_be_implied_only", "must_remain_unspoken"],
+      "additionalProperties": false,
+      "properties": {
+        "may_be_spoken_directly": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        },
+        "may_be_implied_only": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        },
+        "must_remain_unspoken": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        }
+      }
+    },
+    "interactionGuidance": {
+      "type": "object",
+      "required": [
+        "interaction_mode",
+        "source_dynamic_ids",
+        "completed_dynamic_ids",
+        "reason",
+        "psychological_pressures",
+        "conversation_onset",
+        "exposure_boundary",
+        "observable_nonverbal_behavior",
+        "intended_change"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "interaction_mode": {"$ref": "#/$defs/interactionMode"},
+        "source_dynamic_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/interactionDynamicId"}
+        },
+        "completed_dynamic_ids": {
+          "type": "array",
+          "maxItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/interactionDynamicId"}
+        },
+        "reason": {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+        "psychological_pressures": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/interactionPressure"}
+        },
+        "conversation_onset": {
+          "anyOf": [
+            {"$ref": "#/$defs/conversationOnset"},
+            {"type": "null"}
+          ]
+        },
+        "exposure_boundary": {"$ref": "#/$defs/exposureBoundary"},
+        "observable_nonverbal_behavior": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/nonEmptyString"}
+        },
+        "intended_change": {
+          "anyOf": [
+            {"$ref": "#/$defs/intendedChange"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "interaction_mode": {
+                "enum": ["negotiation", "emotional_exchange", "practical_exchange"]
+              }
+            },
+            "required": ["interaction_mode"]
+          },
+          "then": {
+            "properties": {
+              "source_dynamic_ids": {"minItems": 1},
+              "conversation_onset": {"$ref": "#/$defs/conversationOnset"}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"interaction_mode": {"const": "nonverbal"}},
+            "required": ["interaction_mode"]
+          },
+          "then": {
+            "properties": {
+              "source_dynamic_ids": {"minItems": 1},
+              "conversation_onset": {"type": "null"},
+              "observable_nonverbal_behavior": {"minItems": 1}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "completed_dynamic_ids": {"maxItems": 0}
+            },
+            "required": ["completed_dynamic_ids"]
+          },
+          "then": {
+            "properties": {
+              "intended_change": {"type": "null"}
+            }
+          },
+          "else": {
+            "properties": {
+              "intended_change": {"$ref": "#/$defs/intendedChange"}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"interaction_mode": {"const": "none"}},
+            "required": ["interaction_mode"]
+          },
+          "then": {
+            "properties": {
+              "source_dynamic_ids": {"maxItems": 0},
+              "completed_dynamic_ids": {"maxItems": 0},
+              "psychological_pressures": {"maxItems": 0},
+              "conversation_onset": {"type": "null"},
+              "observable_nonverbal_behavior": {"maxItems": 0},
+              "intended_change": {"type": "null"}
+            }
+          }
+        }
+      ]
+    },
+    "psychologicalFocus": {
+      "type": "object",
+      "required": [
+        "source_dynamic_ids",
+        "active_character_ids",
+        "expression_channel",
+        "conversation_onset",
+        "surface_conflict",
+        "underlying_conflict",
+        "protected_self_images",
+        "active_misreadings",
+        "unspoken_material",
+        "intended_change"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source_dynamic_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/interactionDynamicId"}
+        },
+        "active_character_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/characterId"}
+        },
+        "expression_channel": {
+          "enum": ["dialogue", "mixed", "nonverbal", "internal", "none"]
+        },
+        "conversation_onset": {
+          "anyOf": [
+            {"$ref": "#/$defs/conversationOnset"},
+            {"type": "null"}
+          ]
+        },
+        "surface_conflict": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        },
+        "underlying_conflict": {
+          "anyOf": [
+            {"$ref": "common.schema.json#/$defs/nonEmptyString"},
+            {"type": "null"}
+          ]
+        },
+        "protected_self_images": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/characterStatement"}
+        },
+        "active_misreadings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/characterStatement"}
+        },
+        "unspoken_material": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/characterStatement"}
+        },
+        "intended_change": {
+          "anyOf": [
+            {"$ref": "#/$defs/intendedChange"},
+            {"type": "null"}
+          ]
+        }
+      }
+    }
+  }
+}

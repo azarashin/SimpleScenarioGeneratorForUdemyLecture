@@ -943,12 +943,6 @@ class PipelineConsistencyChecker:
                     valid_character_ids=valid_characters,
                     min_characters=body_config["min_characters"] * subsection_multiplier,
                     max_characters=body_config["max_characters"] * subsection_multiplier,
-                    min_dialogue_blocks=body_config.get("min_dialogue_blocks", 1)
-                    * subsection_multiplier,
-                    max_dialogue_blocks=body_config.get(
-                        "max_dialogue_blocks", 2**31 - 1
-                    )
-                    * subsection_multiplier,
                     require_event_mentions=body_config["require_event_mentions"],
                 )
             if "scenario_outline_traceability" in data:
@@ -995,6 +989,25 @@ class PipelineConsistencyChecker:
                     f"character {tag['speaker_id']} does not support expression "
                     f"{tag['expression']!r}"
                 )
+        if (
+            len(tags) >= 4
+            and all(tag["expression"] == "neutral" for tag in tags)
+            and any(
+                any(
+                    rule.get("expression") != "neutral"
+                    for rule in profiles[speaker_id]["emotion_model"].get(
+                        "expression_rules", []
+                    )
+                )
+                for speaker_id in {
+                    tag["speaker_id"] for tag in tags
+                }
+            )
+        ):
+            self._fail(
+                "dialogue expression tags collapse every dialogue block to "
+                "neutral despite available non-neutral expressions"
+            )
 
     @staticmethod
     def _pipeline_input(data: dict[str, Any]) -> dict[str, Any]:

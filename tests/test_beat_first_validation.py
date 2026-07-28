@@ -313,4 +313,6 @@ def test_validate_raises_error_with_all_issues(
         validate_beat_first_artifacts(**artifacts)
 
     assert len(caught.value.issues) == 2
-    assert "and 1 more issue" in str(caught.value)
+    message = str(caught.value)
+    assert "story-design.plot_id" in message
+    assert "story-design.final_state" in message

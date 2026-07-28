@@ -20,6 +20,7 @@ from pipeline.prompts import PromptCatalog
 from pipeline.scenario_review import (
     ReviewOutlineStep,
     ReviewSectionsStep,
+    SectionReviewUnitExhausted,
     _inline_common_refs,
 )
 from pipeline.steps import (
@@ -254,6 +255,9 @@ def test_p1_config_default_and_partial_override(tmp_path: Path) -> None:
                 "text_generation": {
                     "model": "overridden",
                     "timeout_seconds": 30,
+                    "step_timeout_seconds": {
+                        "step-02f1-plan-character-interaction-dynamics": 600
+                    },
                     "api_key_env": "TEST_TEXT_API_KEY",
                 },
                 "image_generation": {"provider": "stub"},
@@ -267,6 +271,10 @@ def test_p1_config_default_and_partial_override(tmp_path: Path) -> None:
     assert conf.model_name == "overridden"
     assert conf.text_generation.provider == "mock"
     assert conf.text_generation.timeout_seconds == 30
+    assert conf.text_generation.timeout_override_for(
+        "step-02f1-plan-character-interaction-dynamics"
+    ) == 600
+    assert conf.text_generation.timeout_override_for("step-other") is None
     assert conf.text_generation.api_key_env == "TEST_TEXT_API_KEY"
     assert conf.retry_strategy == RetryStrategyConfig()
     assert conf.temperature_policy == TemperaturePolicyConfig()
@@ -288,6 +296,25 @@ def test_p1_config_default_and_partial_override(tmp_path: Path) -> None:
     assert conf.planning_input_generation.require_review is True
     assert conf.scenario_review.enabled is False
     assert conf.scenario_review.require_human_review is False
+
+
+def test_config_rejects_nonpositive_step_timeout(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "cfg.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "text_generation": {
+                    "step_timeout_seconds": {
+                        "step-02f1-plan-character-interaction-dynamics": 0
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="step timeout"):
+        load_config(str(cfg_path))
 
 
 def test_scenario_review_can_be_enabled(tmp_path: Path) -> None:
@@ -828,6 +855,38 @@ def test_outline_review_unit_retries_with_exact_validation_feedback(
     assert failed[0]["unit"] == "chapter-003"
 
 
+def test_outline_review_unit_does_not_locally_retry_quota_failure(
+    make_context,
+) -> None:
+    context, _trace = make_context()
+
+    class QuotaError(RuntimeError):
+        code = "insufficient_quota"
+
+    class QuotaProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate_json(self, **_kwargs) -> GenerationResponse:
+            self.calls += 1
+            raise QuotaError("quota exhausted")
+
+    provider = QuotaProvider()
+    context.text_generation_provider = provider
+
+    with pytest.raises(QuotaError, match="quota exhausted"):
+        ReviewOutlineStep()._generate_review_unit(
+            context=context,
+            unit_key="chapter-quota",
+            prompt="review",
+            response_schema={"type": "object"},
+            response_name="chapter_quota",
+            transform=lambda data: data,
+        )
+
+    assert provider.calls == 1
+
+
 def test_outline_review_rejected_checkpoint_feedback_reaches_first_retry(
     make_context,
 ) -> None:
@@ -915,6 +974,9 @@ def test_non_retryable_unit_failure_stops_outer_step_retry() -> None:
     assert ReviewSectionsStep().retry_phase_for_error(
         ConsistencyCheckError("reviewed section is too short")
     ) == "none"
+    assert ReviewSectionsStep().retry_phase_for_error(
+        SectionReviewUnitExhausted("unit retries exhausted")
+    ) == "none"
 
 
 def test_section_review_size_contract_includes_both_quality_ranges(
@@ -934,10 +996,87 @@ def test_section_review_size_contract_includes_both_quality_ranges(
 
     contract = ReviewSectionsStep._section_size_contract(context, original)
 
-    assert "3096 non-whitespace characters and 24 dialogue blocks" in contract
+    assert "3096 non-whitespace characters" in contract
     assert "2550-4800 non-whitespace characters" in contract
-    assert "18-42 independent dialogue blocks" in contract
+    assert "Dialogue quantity is not a size target" in contract
+    assert "independent dialogue blocks" not in contract
     assert "return the GENERATED SECTION verbatim" in contract
+
+
+def test_section_review_patch_preserves_dialogue_and_end_state_boundary(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    budget = {
+        "target_characters": 1200,
+        "beat_count": 1,
+        "scene_count": 1,
+        "dialogue_ratio": 0.55,
+        "narration_ratio": 0.45,
+        "state_changes_required": 1,
+        "major_decisions_required": 0,
+        "unresolved_elements_required": 0,
+    }
+    outline = {
+        "subsections": [
+            {
+                "start_state": "The proposal exists.",
+                "end_state": "The contract remains unsigned.",
+                "planned_state_updates": {
+                    "resulting_state_summary": "The contract remains unsigned."
+                },
+                "structural_budget": budget,
+            }
+        ]
+    }
+    original = {
+        "narrative_blocks": [
+            {
+                "block_id": "n1",
+                "type": "narration",
+                "text": "They review the proposal.",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "d1",
+                "type": "dialogue",
+                "text": "We have not signed it.",
+                "speaker_id": "c001",
+            },
+        ],
+        "state_updates": {"completed_event_ids": ["phase-1-beat-1"]},
+    }
+    prompt = ReviewSectionsStep._section_patch_prompt(
+        context=context,
+        original_section=original,
+        outline_section=outline,
+        previous_reviewed_section=None,
+        audit_report={"findings": []},
+        previous_outline_section={
+            "subsections": [
+                {
+                    "end_state": "Only the proposal exists.",
+                    "planned_state_updates": {
+                        "resulting_state_summary": (
+                            "Only the proposal exists."
+                        )
+                    },
+                }
+            ]
+        },
+    )
+
+    assert "SECTION PROSE BALANCE CONTRACT" in prompt
+    assert "dialogue_ratio=0.55" in prompt
+    assert "does not authorize converting all direct speech to narration" in prompt
+    assert "end_state" in prompt
+    assert "PREVIOUS SECTION OUTLINE" in prompt
+    assert "Only the proposal exists." in prompt
+    assert (
+        "do not preview, execute, or report a later section's state change"
+        in prompt.casefold()
+    )
+    assert "factual-boundary finding alone is not a reason" in prompt
 
 
 def test_section_review_without_findings_preserves_original_verbatim() -> None:
@@ -1066,7 +1205,11 @@ def test_section_patch_changes_only_audit_cited_blocks() -> None:
                 ],
             }
         ],
-        "state_updates": None,
+        "state_updates": {
+            "continuity_summary": (
+                "Reviewer attempted to replace the durable state."
+            )
+        },
     }
 
     result = ReviewSectionsStep._apply_section_patch(
@@ -1090,6 +1233,57 @@ def test_section_patch_schema_excludes_plan_owned_completed_events() -> None:
 
     assert "completed_event_ids" not in state_schema["required"]
     assert "completed_event_ids" not in state_schema["properties"]
+
+
+def test_section_review_keeps_factual_boundary_finding_internal() -> None:
+    report = {
+        "passed": True,
+        "score": 94,
+        "repair_scope": "none",
+        "findings": [
+            {
+                "severity": "warning",
+                "category": "fact-and-dramatization-boundary",
+                "block_ids": ["b-2"],
+                "problem": "The dialogue is not a documented verbatim quote.",
+                "repair_instruction": "Keep the distinction clear.",
+            }
+        ],
+    }
+    section = {
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "dialogue",
+                "text": (
+                    "（現場の制約をもとにした創作上の再構成。）"
+                    "「今月の作業時間の話です」"
+                ),
+                "speaker_id": "c001",
+            }
+        ]
+    }
+
+    merged = ReviewSectionsStep._merge_production_note_findings(
+        report,
+        section=section,
+    )
+
+    assert merged["passed"] is False
+    assert merged["repair_scope"] == "local"
+    assert {
+        finding["category"] for finding in merged["findings"]
+    } == {
+        "fact-and-dramatization-boundary",
+        "production_note_leakage",
+    }
+    leakage = next(
+        finding
+        for finding in merged["findings"]
+        if finding["category"] == "production_note_leakage"
+    )
+    assert leakage["block_ids"] == ["b-1"]
+    assert "finding only" in leakage["repair_instruction"]
 
 
 def test_section_patch_rejects_uncited_and_normalizes_replacement_ids() -> None:
@@ -1166,6 +1360,26 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
         "chapter_no": 1,
         "section_no": 2,
         "section_title": "時計が止まった時刻",
+        "state_updates": {
+            "completed_event_ids": [
+                "phase-2-beat-1",
+                "phase-2-beat-2",
+                "phase-2-beat-3",
+            ],
+            "unresolved_plot_threads": ["thread-original"],
+            "resolved_plot_threads": [],
+            "state_change_evidence": [
+                {
+                    "state_change_id": "change-original",
+                    "affected_state_fields": [
+                        "unresolved_plot_threads"
+                    ],
+                    "evidence_event_ids": ["phase-2-beat-3"],
+                    "effective_event_id": "phase-2-beat-3",
+                }
+            ],
+            "continuity_summary": "Original validated summary.",
+        },
     }
     reviewed = {
         "chapter_no": 1,
@@ -1202,14 +1416,7 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
     )
 
     assert restored["section_title"] == "時計が止まった時刻"
-    assert restored["state_updates"]["completed_event_ids"] == [
-        "phase-2-beat-1",
-        "phase-2-beat-2",
-        "phase-2-beat-3",
-    ]
-    assert restored["state_updates"]["continuity_summary"] == (
-        "Reviewer summary. Required final state."
-    )
+    assert restored["state_updates"] == original["state_updates"]
 
 
 def test_outline_review_aligns_thread_lifecycle_to_ledger_events() -> None:
@@ -1549,8 +1756,6 @@ def test_scenario_body_quality_checks_length_and_required_events(make_context) -
         "_scenario_body_generation_config": {
             "min_characters": body_config.min_characters * subsection_count,
             "max_characters": body_config.max_characters * subsection_count,
-            "min_dialogue_blocks": body_config.min_dialogue_blocks * subsection_count,
-            "max_dialogue_blocks": body_config.max_dialogue_blocks * subsection_count,
             "require_event_mentions": True,
         },
     }
@@ -1803,7 +2008,11 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
                     {
                         "condition": "examining a contradiction",
                         "expression": "thinking",
-                    }
+                    },
+                    {
+                        "condition": "taking control of the investigation",
+                        "expression": "confident",
+                    },
                 ],
             }
         ],
@@ -1819,7 +2028,14 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
     output = engine.run(context)
 
     assert context.paused_after_step == "step-00-generate-planning-input"
-    assert output["input"] == generated_input
+    expected_input = deepcopy(generated_input)
+    expected_input["character_overviews"][0]["emotion_range"] = [
+        "neutral",
+        "thinking",
+        "confident",
+        "determined",
+    ]
+    assert output["input"] == expected_input
     assert "character_profiles" not in output
 
     resumed = engine.run(
@@ -1828,8 +2044,55 @@ def test_free_form_planning_input_pauses_and_resumes_at_step_01(make_context) ->
     )
 
     assert context.paused_after_step is None
-    assert resumed["input"] == generated_input
+    assert resumed["input"] == expected_input
     assert resumed["character_profiles"][0]["character_id"] == "c001"
+
+
+def test_planning_input_completes_expression_ranges_in_canonical_order() -> None:
+    planning_input = {
+        "character_overviews": [
+            {
+                "emotion_range": ["determined", "neutral", "thinking"],
+                "expression_rules": [
+                    {"condition": "receives decisive evidence", "expression": "shocked"},
+                    {"condition": "takes control", "expression": "confident"},
+                ],
+            }
+        ]
+    }
+
+    GeneratePlanningInputStep._complete_expression_ranges(planning_input)
+
+    assert planning_input["character_overviews"][0]["emotion_range"] == [
+        "neutral",
+        "thinking",
+        "confident",
+        "shocked",
+        "determined",
+    ]
+
+
+def test_planning_input_revision_prompt_includes_exact_failure(make_context) -> None:
+    context, _ = make_context(include_input=False)
+    context.shared_data["rough_idea"] = "A negotiation between former allies."
+    schema = json.loads(
+        (Path(__file__).parent.parent / "schemas" / "ai-pipeline-input.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    reason = (
+        "AI planning input character c005 has expression rules outside "
+        "emotion_range: ['confident', 'shocked']"
+    )
+
+    prompt = GeneratePlanningInputStep()._generation_prompt(
+        context,
+        response_schema=schema,
+        failure_reason=reason,
+    )
+
+    assert "CORRECTION REQUIRED" in prompt
+    assert reason in prompt
+    assert "Correct that failure while preserving all valid planning details." in prompt
 
 
 def test_consistency_checker_rejects_ambiguous_character_names(make_context) -> None:

@@ -26,7 +26,11 @@ class TextGenerationConfig:
     provider: str = "mock"
     model: str = "gpt-4.1-mini"
     timeout_seconds: float = 60.0
+    step_timeout_seconds: dict[str, float] = field(default_factory=dict)
     api_key_env: str = "TEXT_GENERATION_API_KEY"
+
+    def timeout_override_for(self, step_name: str) -> float | None:
+        return self.step_timeout_seconds.get(step_name)
 
 
 @dataclass(slots=True)
@@ -47,8 +51,6 @@ class ScenarioBodyGenerationConfig:
     target_characters: int = 1200
     min_characters: int = 850
     max_characters: int = 1600
-    min_dialogue_blocks: int = 6
-    max_dialogue_blocks: int = 14
     require_event_mentions: bool = True
 
 
@@ -80,6 +82,7 @@ class TemperaturePolicyConfig:
         "step-02b-generate-story-beats",
         "step-02b2-interpolate-story-beats",
         "step-02d-build-story-plot",
+        "step-02f1-plan-character-interaction-dynamics",
         "step-02g-assemble-story-scenes",
         "step-02i-assemble-story-chapters",
         "step-04-generate-sections",
@@ -158,6 +161,9 @@ def _to_default_dict() -> dict[str, Any]:
             "provider": DEFAULT_CONFIG.text_generation.provider,
             "model": DEFAULT_CONFIG.text_generation.model,
             "timeout_seconds": DEFAULT_CONFIG.text_generation.timeout_seconds,
+            "step_timeout_seconds": dict(
+                DEFAULT_CONFIG.text_generation.step_timeout_seconds
+            ),
             "api_key_env": DEFAULT_CONFIG.text_generation.api_key_env,
         },
         "character_profile_generation": {
@@ -175,8 +181,6 @@ def _to_default_dict() -> dict[str, Any]:
             "target_characters": DEFAULT_CONFIG.scenario_body_generation.target_characters,
             "min_characters": DEFAULT_CONFIG.scenario_body_generation.min_characters,
             "max_characters": DEFAULT_CONFIG.scenario_body_generation.max_characters,
-            "min_dialogue_blocks": DEFAULT_CONFIG.scenario_body_generation.min_dialogue_blocks,
-            "max_dialogue_blocks": DEFAULT_CONFIG.scenario_body_generation.max_dialogue_blocks,
             "require_event_mentions": (
                 DEFAULT_CONFIG.scenario_body_generation.require_event_mentions
             ),
@@ -273,10 +277,25 @@ def load_config(config_path: str | None) -> AppConfig:
     text_model = str(text_conf.get("model", "")).strip()
     api_key_env = str(text_conf.get("api_key_env", "")).strip()
     timeout_seconds = float(text_conf.get("timeout_seconds", 60))
+    raw_step_timeouts = text_conf.get("step_timeout_seconds", {})
+    if not isinstance(raw_step_timeouts, dict):
+        raise ValueError("Text generation step_timeout_seconds must be an object.")
+    step_timeout_seconds = {
+        str(step_name).strip(): float(value)
+        for step_name, value in raw_step_timeouts.items()
+    }
     if not text_provider or not text_model or not api_key_env:
         raise ValueError("Text generation provider, model, and api_key_env are required.")
     if timeout_seconds <= 0:
         raise ValueError("Text generation timeout_seconds must be greater than zero.")
+    if any(
+        not step_name or value <= 0
+        for step_name, value in step_timeout_seconds.items()
+    ):
+        raise ValueError(
+            "Text generation step timeout names must be non-empty and values "
+            "must be greater than zero."
+        )
     target_characters = int(
         body_conf.get(
             "target_characters",
@@ -299,18 +318,6 @@ def load_config(config_path: str | None) -> AppConfig:
             DEFAULT_CONFIG.scenario_body_generation.subsections_per_section,
         )
     )
-    min_dialogue_blocks = int(
-        body_conf.get(
-            "min_dialogue_blocks",
-            DEFAULT_CONFIG.scenario_body_generation.min_dialogue_blocks,
-        )
-    )
-    max_dialogue_blocks = int(
-        body_conf.get(
-            "max_dialogue_blocks",
-            DEFAULT_CONFIG.scenario_body_generation.max_dialogue_blocks,
-        )
-    )
     if (
         subsections_per_section <= 0
         or min_characters <= 0
@@ -318,8 +325,6 @@ def load_config(config_path: str | None) -> AppConfig:
         or not min_characters <= target_characters <= max_characters
     ):
         raise ValueError("Scenario body character limits are invalid.")
-    if min_dialogue_blocks <= 0 or max_dialogue_blocks < min_dialogue_blocks:
-        raise ValueError("Scenario body dialogue block limits are invalid.")
     return AppConfig(
         output_root=str(merged["output_root"]),
         artifacts_dir_name=str(merged["artifacts_dir_name"]),
@@ -342,6 +347,7 @@ def load_config(config_path: str | None) -> AppConfig:
             provider=text_provider,
             model=text_model,
             timeout_seconds=timeout_seconds,
+            step_timeout_seconds=step_timeout_seconds,
             api_key_env=api_key_env,
         ),
         character_profile_generation=CharacterProfileGenerationConfig(
@@ -357,8 +363,6 @@ def load_config(config_path: str | None) -> AppConfig:
             target_characters=target_characters,
             min_characters=min_characters,
             max_characters=max_characters,
-            min_dialogue_blocks=min_dialogue_blocks,
-            max_dialogue_blocks=max_dialogue_blocks,
             require_event_mentions=bool(body_conf.get("require_event_mentions", True)),
         ),
         scenario_review=ScenarioReviewConfig(

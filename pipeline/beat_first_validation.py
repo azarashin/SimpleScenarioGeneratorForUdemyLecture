@@ -35,15 +35,16 @@ class BeatFirstValidationError(ValueError):
         self.issues = tuple(issues)
         if not self.issues:
             raise ValueError("BeatFirstValidationError requires at least one issue")
-        first = self.issues[0]
-        suffix = (
-            ""
-            if len(self.issues) == 1
-            else f" (and {len(self.issues) - 1} more issue(s))"
+        details = "; ".join(
+            (
+                f"{issue.code} at {issue.artifact}.{issue.path}: "
+                f"{issue.message}"
+            )
+            for issue in self.issues
         )
         super().__init__(
-            f"Beat-first validation failed: {first.code} at "
-            f"{first.artifact}.{first.path}: {first.message}{suffix}"
+            f"Beat-first validation failed ({len(self.issues)} issue(s)): "
+            f"{details}"
         )
 
 

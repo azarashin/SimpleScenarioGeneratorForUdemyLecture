@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 
@@ -13,6 +14,7 @@ def convert_beat_first_outline(
     beats: dict[str, Any],
     plot: dict[str, Any],
     design: dict[str, Any],
+    dynamics: dict[str, Any],
     scenes: dict[str, Any],
     chapters: dict[str, Any],
     target_characters: int = 1200,
@@ -20,6 +22,10 @@ def convert_beat_first_outline(
     """Convert reviewed beat-first artifacts to the legacy prose outline shape."""
     beat_by_id = {item["beat_id"]: item for item in beats["beats"]}
     scene_by_id = {item["scene_id"]: item for item in scenes["scenes"]}
+    dynamic_by_id = {
+        item["interaction_dynamic_id"]: item
+        for item in dynamics["dynamics"]
+    }
     ordered_scene_ids = [
         scene_id
         for chapter in chapters["chapters"]
@@ -166,6 +172,14 @@ def convert_beat_first_outline(
                     if event["event_id"] == first_event_id_by_beat[beat_id]
                     else []
                 )
+                psychological_focus = _psychological_focus_for(
+                    scene=scene,
+                    beat_id=beat_id,
+                    beat_participant_character_ids=beat[
+                        "participating_character_ids"
+                    ],
+                    dynamic_by_id=dynamic_by_id,
+                )
                 subsections.append(
                     {
                         "subsection_no": beat_index,
@@ -193,6 +207,7 @@ def convert_beat_first_outline(
                             if state["character_id"]
                             in scene["participating_character_ids"]
                         ],
+                        "psychological_focus": psychological_focus,
                         "planned_state_updates": {
                             "character_locations": [],
                             "possessions": [],
@@ -231,8 +246,18 @@ def convert_beat_first_outline(
                             "target_characters": target_characters,
                             "beat_count": 1,
                             "scene_count": 1,
-                            "dialogue_ratio": 0.55,
-                            "narration_ratio": 0.45,
+                            "dialogue_ratio": (
+                                0.0
+                                if psychological_focus["expression_channel"]
+                                == "nonverbal"
+                                else 0.55
+                            ),
+                            "narration_ratio": (
+                                1.0
+                                if psychological_focus["expression_channel"]
+                                == "nonverbal"
+                                else 0.45
+                            ),
                             "state_changes_required": 1,
                             "major_decisions_required": int(
                                 any(
@@ -431,6 +456,156 @@ def convert_beat_first_outline(
     }
     traceability = {"plot_id": plot["plot_id"], "chapters": trace_chapters}
     return outline, traceability
+
+
+def _psychological_focus_for(
+    *,
+    scene: dict[str, Any],
+    beat_id: str,
+    beat_participant_character_ids: list[str],
+    dynamic_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    guidance = scene["interaction_guidance"]
+    active_dynamics = [
+        dynamic_by_id[dynamic_id]
+        for dynamic_id in guidance["source_dynamic_ids"]
+        if beat_id in dynamic_by_id[dynamic_id]["source_beat_ids"]
+    ]
+    if guidance["interaction_mode"] == "none" or not active_dynamics:
+        return {
+            "source_dynamic_ids": [],
+            "active_character_ids": [],
+            "expression_channel": "none",
+            "conversation_onset": None,
+            "surface_conflict": None,
+            "underlying_conflict": None,
+            "protected_self_images": [],
+            "active_misreadings": [],
+            "unspoken_material": [],
+            "intended_change": None,
+        }
+
+    local_participant_ids = (
+        set(beat_participant_character_ids)
+        & set(scene["participating_character_ids"])
+    )
+    active_character_ids = list(
+        dict.fromkeys(
+            character_id
+            for dynamic in active_dynamics
+            for character_id in dynamic["participant_character_ids"]
+            if character_id in local_participant_ids
+        )
+    )
+    psychologies = [
+        psychology
+        for dynamic in active_dynamics
+        for psychology in dynamic["participant_psychologies"]
+        if psychology["character_id"] in active_character_ids
+    ]
+    expression_channel = {
+        "negotiation": "mixed",
+        "emotional_exchange": "mixed",
+        "practical_exchange": "dialogue",
+        "nonverbal": "nonverbal",
+    }[guidance["interaction_mode"]]
+    scene_beat_ids = [
+        realization["beat_id"] for realization in scene["beat_realizations"]
+    ]
+    active_source_beats = {
+        source_beat_id
+        for dynamic in active_dynamics
+        for source_beat_id in dynamic["source_beat_ids"]
+    }
+    completed_dynamic_ids = _completed_dynamic_ids_for_beat(
+        scene=scene,
+        beat_id=beat_id,
+        dynamic_by_id=dynamic_by_id,
+    )
+    onset_beat_id = next(
+        (
+            scene_beat_id
+            for scene_beat_id in scene_beat_ids
+            if scene_beat_id in active_source_beats
+        ),
+        None,
+    )
+    unspoken_owner = (
+        active_character_ids[0] if active_character_ids else None
+    )
+    return {
+        "source_dynamic_ids": [
+            dynamic["interaction_dynamic_id"] for dynamic in active_dynamics
+        ],
+        "active_character_ids": active_character_ids,
+        "expression_channel": expression_channel,
+        "conversation_onset": (
+            deepcopy(guidance["conversation_onset"])
+            if beat_id == onset_beat_id
+            else None
+        ),
+        "surface_conflict": scene["conflict"],
+        "underlying_conflict": " / ".join(
+            dynamic["dramatic_pressure"] for dynamic in active_dynamics
+        ),
+        "protected_self_images": [
+            {
+                "character_id": psychology["character_id"],
+                "statement": psychology["self_image_to_protect"],
+            }
+            for psychology in psychologies
+        ],
+        "active_misreadings": [
+            {
+                "character_id": psychology["character_id"],
+                "statement": misreading["interpretation"],
+            }
+            for psychology in psychologies
+            for misreading in psychology["possible_misreadings"]
+        ],
+        "unspoken_material": [
+            {
+                "character_id": unspoken_owner,
+                "statement": statement,
+            }
+            for statement in guidance["exposure_boundary"][
+                "must_remain_unspoken"
+            ]
+            if unspoken_owner is not None
+        ],
+        "intended_change": (
+            deepcopy(guidance["intended_change"])
+            if completed_dynamic_ids
+            and guidance["intended_change"] is not None
+            else None
+        ),
+    }
+
+
+def _completed_dynamic_ids_for_beat(
+    *,
+    scene: dict[str, Any],
+    beat_id: str,
+    dynamic_by_id: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Return dynamics whose scene-level completion belongs to this beat."""
+    guidance = scene["interaction_guidance"]
+    completed_dynamic_ids = set(guidance["completed_dynamic_ids"])
+    scene_beat_ids = [
+        realization["beat_id"] for realization in scene["beat_realizations"]
+    ]
+    result = []
+    for dynamic_id in guidance["source_dynamic_ids"]:
+        if dynamic_id not in completed_dynamic_ids:
+            continue
+        dynamic = dynamic_by_id[dynamic_id]
+        final_source_beat_id = dynamic["source_beat_ids"][-1]
+        if (
+            final_source_beat_id in scene_beat_ids
+            and beat_id == final_source_beat_id
+        ):
+            result.append(dynamic_id)
+    return result
 
 
 def _validate_inputs(

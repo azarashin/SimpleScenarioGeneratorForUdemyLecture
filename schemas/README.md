@@ -19,6 +19,7 @@
 - `final-polish-state-validation.schema.json`: 最終推敲後の状態不変検証結果
 - `story-plot.schema.json`: 監査済みビートの因果構造とプロットスレッド
 - `story-design.schema.json`: プロット監査後に確定する物語全体設計
+- `character-interaction-dynamics.schema.json`: ビート単位の人物間心理力学とシーン・本文向け共通定義
 - `story-beat-review.schema.json`: ビート候補の意味監査報告
 - `story-plot-review.schema.json`: プロットの意味監査報告
 - `story-scenes.schema.json`: 監査済みビートを集約したシーン列
@@ -48,6 +49,7 @@
 - `step-02e-review-story-plot.schema.json`
 - `step-02e1-plan-causal-debts.schema.json`
 - `step-02f-finalize-story-design.schema.json`
+- `step-02f1-plan-character-interaction-dynamics.schema.json`
 - `step-02g-assemble-story-scenes.schema.json`
 - `step-02h-review-story-scenes.schema.json`
 - `step-02i-assemble-story-chapters.schema.json`
@@ -84,6 +86,7 @@ story-requirements
   → story-beats（主要＋補助ビート）
   → story-plot
   → story-design
+  → character-interaction-dynamics
 ```
 
 - `story-requirements` は入力由来の必須・禁止事項と希望条件を保持します。AIが創作した展開を要件として追加しません。
@@ -115,6 +118,10 @@ story-requirements
   件数を報告し、生成後Validatorが計画値および本文から算出した値と照合します。
 - `story-plot` はビート間の因果、プロットスレッド、クライマックス、要件充足状況を保持します。
 - `story-design` は監査済みプロットを基に、テーマ、人物アーク、伏線、情報開示、連続性、シーン編成条件を確定します。章・シーンそのものは後続工程で生成します。
+- `character-interaction-dynamics` は、人物間の相互依存、心理的圧力、誤認、開示境界、期待する心理・関係変化をビート単位で保持します。会話ターン数や具体的な発言順は保持しません。
+- `scenario-outline.subsections[].psychological_focus` は、親シーンの人物間力学から
+  本文生成に必要な対象人物、会話導入、表現経路、未開示内容、期待変化だけを
+  該当ビートへ局所化します。
 
 スキーマだけでは、別成果物に記載されたIDが実在するか、因果関係が循環していないか、必須要件がすべて網羅されているかまでは検証できません。これらは中間成果物間の意味検証で扱います。
 

@@ -129,7 +129,11 @@ class OpenAIImageGenerationProvider(ImageGenerationProvider):
                 raise RuntimeError(
                     "The openai package is required for image provider 'openai'"
                 ) from exc
-            client = OpenAI(api_key=api_key, timeout=timeout_seconds)
+            client = OpenAI(
+                api_key=api_key,
+                timeout=timeout_seconds,
+                max_retries=0,
+            )
         self.client = client
         self.quality = quality
         self.output_format = output_format

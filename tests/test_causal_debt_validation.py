@@ -8,6 +8,7 @@ import pytest
 
 from pipeline.causal_debt_validation import (
     CausalDebtValidationError,
+    normalize_terminal_causal_debts,
     restore_causal_debt_source_decisions,
     validate_story_causal_debts,
 )
@@ -75,6 +76,45 @@ def test_intentionally_open_debt_must_not_declare_a_payoff() -> None:
         _validate(causal_debts)
 
 
+def test_terminal_debt_is_normalized_to_open_without_backward_schedule() -> None:
+    plot = _load("story-plot.reviewed.json")
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    debt = causal_debts["causal_debts"][-1]
+    debt["earliest_manifestation_beat_id"] = plot["main_beat_ids"][0]
+    debt["deadline_beat_id"] = plot["main_beat_ids"][1]
+    debt["planned_payoff_beat_id"] = plot["main_beat_ids"][1]
+    debt["planned_ending_status"] = "resolved"
+
+    normalize_terminal_causal_debts(
+        plot=plot,
+        causal_debts=causal_debts,
+    )
+
+    assert debt["earliest_manifestation_beat_id"] is None
+    assert debt["deadline_beat_id"] is None
+    assert debt["planned_payoff_beat_id"] is None
+    assert debt["planned_ending_status"] == "intentionally_open"
+    _validate(causal_debts)
+
+
+def test_nonterminal_backward_schedule_is_not_normalized() -> None:
+    plot = _load("story-plot.reviewed.json")
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    debt = causal_debts["causal_debts"][1]
+    debt["earliest_manifestation_beat_id"] = plot["main_beat_ids"][0]
+
+    normalize_terminal_causal_debts(
+        plot=plot,
+        causal_debts=causal_debts,
+    )
+
+    with pytest.raises(
+        CausalDebtValidationError,
+        match="schedules a consequence before its source",
+    ):
+        _validate(causal_debts)
+
+
 def test_source_decision_is_restored_from_selected_source_beat() -> None:
     beats = _load("story-beats.reviewed.json")
     causal_debts = deepcopy(_load("story-causal-debts.json"))
@@ -112,3 +152,20 @@ def test_unknown_source_beat_remains_an_id_error_after_restoration() -> None:
             plot=_load("story-plot.reviewed.json"),
             causal_debts=causal_debts,
         )
+
+
+def test_causal_debt_validation_reports_all_independent_issues() -> None:
+    causal_debts = deepcopy(_load("story-causal-debts.json"))
+    first = causal_debts["causal_debts"][0]
+    second = causal_debts["causal_debts"][1]
+    first["planned_ending_status"] = "resolved"
+    first["planned_payoff_beat_id"] = None
+    second["earliest_manifestation_beat_id"] = "beat-unknown"
+
+    with pytest.raises(CausalDebtValidationError) as caught:
+        _validate(causal_debts)
+
+    assert len(caught.value.issues) >= 2
+    message = str(caught.value)
+    assert "resolved but has no planned payoff" in message
+    assert "references unknown schedule beats" in message

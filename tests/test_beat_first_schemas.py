@@ -9,6 +9,9 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from pipeline.beat_first_validation import validate_beat_first_artifacts
+from pipeline.character_interaction_validation import (
+    validate_character_interaction_dynamics,
+)
 
 
 SCHEMAS_DIR = Path(__file__).resolve().parent.parent / "schemas"
@@ -455,6 +458,74 @@ def test_story_design_rejects_scene_or_chapter_structure(
     assert errors
 
 
+def test_story_scene_requires_completed_dynamic_ids() -> None:
+    invalid = _golden_example("story-scenes.reviewed.json")
+    del invalid["scenes"][0]["interaction_guidance"][
+        "completed_dynamic_ids"
+    ]
+
+    errors = list(
+        _validator("story-scenes.schema.json").iter_errors(invalid)
+    )
+
+    assert errors
+
+
+def test_story_scene_completion_and_intended_change_must_agree() -> None:
+    without_completion = _golden_example("story-scenes.reviewed.json")
+    active_guidance = next(
+        scene["interaction_guidance"]
+        for scene in without_completion["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    active_guidance["completed_dynamic_ids"] = []
+    assert list(
+        _validator("story-scenes.schema.json").iter_errors(
+            without_completion
+        )
+    )
+
+    without_change = _golden_example("story-scenes.reviewed.json")
+    active_guidance = next(
+        scene["interaction_guidance"]
+        for scene in without_change["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    active_guidance["intended_change"] = None
+    assert list(
+        _validator("story-scenes.schema.json").iter_errors(without_change)
+    )
+
+
+def test_story_scene_allows_only_one_completion_per_intended_change() -> None:
+    invalid = _golden_example("story-scenes.reviewed.json")
+    guidance = next(
+        scene["interaction_guidance"]
+        for scene in invalid["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    guidance["completed_dynamic_ids"].append(
+        "interaction-dynamic-second-completion"
+    )
+
+    assert list(
+        _validator("story-scenes.schema.json").iter_errors(invalid)
+    )
+
+
+def test_nonverbal_story_scene_can_set_up_a_later_completion() -> None:
+    setup = _golden_example("story-scenes.reviewed.json")
+    guidance = next(
+        scene["interaction_guidance"]
+        for scene in setup["scenes"]
+        if scene["interaction_guidance"]["interaction_mode"] == "nonverbal"
+    )
+    guidance["completed_dynamic_ids"] = []
+    guidance["intended_change"] = None
+
+    _validator("story-scenes.schema.json").validate(setup)
+
+
 @pytest.mark.parametrize(
     ("schema_name", "example_name"),
     [
@@ -462,6 +533,10 @@ def test_story_design_rejects_scene_or_chapter_structure(
         ("story-beats.schema.json", "story-beats.reviewed.json"),
         ("story-plot.schema.json", "story-plot.reviewed.json"),
         ("story-design.schema.json", "story-design.json"),
+        (
+            "character-interaction-dynamics.schema.json",
+            "character-interaction-dynamics.json",
+        ),
         ("story-scenes.schema.json", "story-scenes.reviewed.json"),
         ("story-chapters.schema.json", "story-chapters.reviewed.json"),
     ],
@@ -478,10 +553,22 @@ def test_golden_examples_have_consistent_references() -> None:
     beats = _golden_example("story-beats.reviewed.json")
     plot = _golden_example("story-plot.reviewed.json")
     design = _golden_example("story-design.json")
+    dynamics = _golden_example("character-interaction-dynamics.json")
+    character_profiles = _golden_example("character-profiles.json")
 
     validate_beat_first_artifacts(
         requirements=requirements,
         beats=beats,
         plot=plot,
         design=design,
+    )
+    assert (
+        validate_character_interaction_dynamics(
+            dynamics=dynamics,
+            beats=beats,
+            plot=plot,
+            design=design,
+            character_profiles=character_profiles,
+        )
+        == ()
     )

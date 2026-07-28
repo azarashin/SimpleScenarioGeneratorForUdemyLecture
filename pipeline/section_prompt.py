@@ -42,8 +42,6 @@ class ScenarioSectionPromptBuilder:
         target_characters: int = 1200,
         min_characters: int = 850,
         max_characters: int = 1600,
-        min_dialogue_blocks: int = 6,
-        max_dialogue_blocks: int = 14,
         version: str | None = None,
     ) -> RenderedSectionPrompt:
         definition = self.catalog.resolve(self.step_name, version)
@@ -77,8 +75,6 @@ class ScenarioSectionPromptBuilder:
             "target_characters": str(target_characters),
             "min_characters": str(min_characters),
             "max_characters": str(max_characters),
-            "min_dialogue_blocks": str(min_dialogue_blocks),
-            "max_dialogue_blocks": str(max_dialogue_blocks),
         }
         template_text = definition.text.replace(
             "\n\nPREVIOUS SECTION STATE OR SUMMARY",
@@ -172,6 +168,22 @@ class ScenarioSectionPromptBuilder:
             "may use only known_information plus established prior state. Do not turn "
             "one participant into an always-correct lecturer or another into an "
             "irrational obstacle.\n"
+            "- TARGET SUBSECTION.psychological_focus is the local interpersonal "
+            "contract. For each active character, let protected_self_images, "
+            "active_misreadings, and unspoken_material shape interpretation, "
+            "omission, gesture, and choice. Keep unspoken_material out of explicit "
+            "dialogue. Realize intended_change only when it is non-null, through "
+            "observable evidence rather than explanatory narration.\n"
+            "- Follow psychological_focus.expression_channel. dialogue and mixed "
+            "permit speech; nonverbal must realize the pressure without dialogue; "
+            "internal uses viewpoint-sensitive perception or thought; none adds no "
+            "interpersonal exchange merely to fill space.\n"
+            "- When psychological_focus supplies a conversation_onset, "
+            "enter from its concrete activity, observation, prior question, ongoing "
+            "exchange, or urgent event before approaching the underlying conflict. "
+            "Do not jump directly from outline facts into the underlying topic. Do "
+            "not add greetings, small talk, repeated objections, a prescribed number "
+            "of turns, or a fixed exchange sequence.\n"
             "- TARGET SECTION.causal_links is binding. Make it unambiguous in the prose who "
             "does what to whom or to what, which prior event or explicit trigger causes the "
             "action, and what observable outcome follows. Do not replace a planned actor, "
