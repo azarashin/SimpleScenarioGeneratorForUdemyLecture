@@ -93,6 +93,128 @@ def test_step_generates_one_supported_tag_per_dialogue(make_context):
     ).exists()
 
 
+def test_step_uses_character_rules_and_local_context_for_expressions(
+    make_context,
+):
+    context, _ = make_context()
+    profile = deepcopy(_profiles()[0])
+    profile["emotion_model"] = {
+        "available_expressions": [
+            "neutral",
+            "confident",
+            "serious",
+            "shocked",
+            "determined",
+        ],
+        "preferred_expressions": [
+            "neutral",
+            "confident",
+            "serious",
+            "shocked",
+            "determined",
+        ],
+        "expression_rules": [
+            {
+                "condition": "中核企画を未来へ広げるとき",
+                "expression": "confident",
+            },
+            {
+                "condition": "契約条件と権利を確認するとき",
+                "expression": "serious",
+            },
+            {
+                "condition": "内定取り消しや解雇を告げられたとき",
+                "expression": "shocked",
+            },
+            {
+                "condition": "記録を必ず残すと決めるとき",
+                "expression": "determined",
+            },
+        ],
+    }
+    section = _sections()[0]
+    section["narrative_blocks"] = [
+        {
+            "block_id": "n1",
+            "type": "narration",
+            "text": "会議が始まった。",
+            "speaker_id": None,
+        },
+        {
+            "block_id": "b-1-1-1-002",
+            "type": "dialogue",
+            "text": "この企画を会社の中核にして、未来へ広げます。",
+            "speaker_id": "c001",
+        },
+        {
+            "block_id": "b-1-1-1-003",
+            "type": "dialogue",
+            "text": "契約条件と権利の範囲を確認します。",
+            "speaker_id": "c001",
+        },
+        {
+            "block_id": "b-1-1-1-004",
+            "type": "dialogue",
+            "text": "内定取り消しという話は、いつ決まったのですか。",
+            "speaker_id": "c001",
+        },
+        {
+            "block_id": "b-1-1-1-005",
+            "type": "dialogue",
+            "text": "会社が消滅しても、この記録は必ず残すと決めました。",
+            "speaker_id": "c001",
+        },
+    ]
+    context.shared_data.update(
+        {
+            "character_profiles": [profile],
+            "scenario_sections": [section],
+            "scenario_outline": {
+                "chapters": [
+                    {
+                        "chapter_no": 1,
+                        "sections": [
+                            {
+                                "section_no": 1,
+                                "section_purpose": "決断の代償を示す。",
+                                "scene_activity": "契約と雇用を確認する。",
+                                "subsections": [
+                                    {
+                                        "subsection_no": 1,
+                                        "subsection_purpose": "判断する。",
+                                        "start_state": "条件は未確認。",
+                                        "end_state": "判断が下る。",
+                                        "character_states": [],
+                                        "psychological_focus": {
+                                            "protected_self_images": [],
+                                            "active_misreadings": [],
+                                            "unspoken_material": [],
+                                            "intended_change": None,
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+    )
+
+    result = GenerateDialogueTagsStep().run(context)
+    tags = result.output["dialogue_expression_tags"]
+
+    assert [tag["expression"] for tag in tags] == [
+        "confident",
+        "serious",
+        "shocked",
+        "determined",
+    ]
+    assert all(
+        "人物別表情ルール" in tag["emotion_reason"] for tag in tags
+    )
+
+
 def test_consistency_rejects_missing_dialogue_tag():
     tags = [
         {
@@ -137,4 +259,55 @@ def test_consistency_rejects_unsupported_expression():
         PipelineConsistencyChecker().check(
             {"character_profiles": _profiles(), "scenario_sections": _sections()},
             {"dialogue_expression_tags": invalid},
+        )
+
+
+def test_consistency_rejects_all_neutral_expression_collapse():
+    profiles = _profiles()
+    profiles[0]["emotion_model"]["expression_rules"] = [
+        {
+            "condition": "感謝を伝えるとき",
+            "expression": "smile",
+        }
+    ]
+    sections = _sections()
+    sections[0]["narrative_blocks"].extend(
+        [
+            {
+                "block_id": "d3",
+                "type": "dialogue",
+                "text": "続けます。",
+                "speaker_id": "c001",
+            },
+            {
+                "block_id": "d4",
+                "type": "dialogue",
+                "text": "確認します。",
+                "speaker_id": "c001",
+            },
+        ]
+    )
+    tags = [
+        {
+            "chapter_no": 1,
+            "section_no": 1,
+            "block_id": block["block_id"],
+            "speaker_id": "c001",
+            "expression": "neutral",
+            "emotion_reason": "中立",
+        }
+        for block in sections[0]["narrative_blocks"]
+        if block["type"] == "dialogue"
+    ]
+
+    with pytest.raises(
+        ConsistencyCheckError,
+        match="collapse every dialogue block to neutral",
+    ):
+        PipelineConsistencyChecker().check(
+            {
+                "character_profiles": profiles,
+                "scenario_sections": sections,
+            },
+            {"dialogue_expression_tags": tags},
         )
