@@ -2391,7 +2391,7 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             self._failure_history.append(failure_reason)
         candidate = self._failed_candidate_for(context)
         if candidate is not None:
-            if self._candidate_requires_full_regeneration():
+            if self._candidate_requires_full_regeneration(context):
                 return self._run_full_candidate_regeneration(
                     context,
                     failure_reason,
@@ -2425,17 +2425,29 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             f"{self._json(candidate)}\n\n"
             "STRUCTURED CURRENT VALIDATION ISSUES\n"
             f"{self._json(self._failed_issue_payloads)}\n\n"
+            "CURRENT COVERAGE LEDGER FOR THE REJECTED CANDIDATE\n"
+            f"{self._json(_scene_interaction_coverage_ledger(context, candidate))}"
+            "\n\n"
             "VALIDATION FAILURES AND NON-REGRESSION CONDITIONS\n"
             f"{self._format_failure_history()}\n\n"
             "These issues cannot be repaired by replacing an existing scene "
             "while preserving its scene_id. Return a complete corrected story "
             "scene artifact. You may correct plot_id, scene IDs, scene count, "
             "or scene order when required. Preserve every valid beat, dynamic, "
-            "participant, and causal constraint."
+            "participant, and causal constraint. When completion_slot_conflicts "
+            "lists multiple dynamics that must complete at the same final source "
+            "beat, split that beat across enough consecutive scenes to give each "
+            "dynamic its own completion scene. Partition the beat's declared "
+            "scene_functions across those scenes so every function is realized "
+            "exactly once and every split scene realizes at least one function. "
+            "Keep state_before/state_after continuity across the split scenes."
         )
         return self._run_with_prompt(context, prompt)
 
-    def _candidate_requires_full_regeneration(self) -> bool:
+    def _candidate_requires_full_regeneration(
+        self,
+        context: StepContext,
+    ) -> bool:
         candidate = self._failed_candidate
         if (
             not isinstance(candidate, dict)
@@ -2445,6 +2457,29 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         for issue in self._failed_issue_payloads:
             if issue.get("code") in self._full_regeneration_issue_codes:
                 return True
+            if issue.get("code") == "interaction_change_not_realized":
+                dynamic_id = (
+                    issue.get("dynamic_id") or issue.get("entity_id")
+                )
+                ledger = _scene_interaction_coverage_ledger(
+                    context,
+                    candidate,
+                )
+                matching_entry = next(
+                    (
+                        entry
+                        for entry in ledger["dynamics"]
+                        if entry["dynamic_id"] == dynamic_id
+                    ),
+                    None,
+                )
+                if (
+                    matching_entry is not None
+                    and matching_entry["completion_target"][
+                        "requires_scene_split"
+                    ]
+                ):
+                    return True
             if issue.get("code") != "scene_schema_violation":
                 continue
             path = str(issue.get("path", ""))
@@ -2506,6 +2541,10 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             "exactly when one dynamic "
             "completes in that scene. This permits one dynamic to "
             "continue while another completes in the same scene. "
+            "If multiple dynamics must complete at the same final source beat, "
+            "split that beat across consecutive scenes as needed: give each "
+            "dynamic its own completion scene and partition the beat's declared "
+            "scene_functions so each function is realized exactly once. "
             "Do not prescribe utterances, an exchange order, greetings, small talk, "
             "or repeated objections. Do not create chapters."
         )
@@ -3213,6 +3252,7 @@ def _scene_interaction_coverage_ledger(
             )
 
     entries: list[dict[str, Any]] = []
+    completion_slot_conflicts: list[dict[str, Any]] = []
     for dynamic in dynamics:
         dynamic_id = dynamic["interaction_dynamic_id"]
         dynamic_participants = set(
@@ -3236,6 +3276,50 @@ def _scene_interaction_coverage_ledger(
             if assigned_final_source_scenes
             else None
         )
+        completion_scene_index = (
+            candidate_scenes.index(completion_scene)
+            if completion_scene is not None
+            else None
+        )
+        occupied_by_dynamic_ids = (
+            list(
+                completion_scene["interaction_guidance"].get(
+                    "completed_dynamic_ids",
+                    [],
+                )
+            )
+            if completion_scene is not None
+            else []
+        )
+        later_available_completion_scene_ids = [
+            scene["scene_id"]
+            for scene_index, scene in enumerate(candidate_scenes)
+            if (
+                completion_scene_index is not None
+                and scene_index > completion_scene_index
+                and final_source_beat_id in scene["included_beat_ids"]
+                and not scene["interaction_guidance"].get(
+                    "completed_dynamic_ids",
+                    [],
+                )
+            )
+        ]
+        requires_scene_split = bool(
+            completion_scene is not None
+            and dynamic_id not in occupied_by_dynamic_ids
+            and occupied_by_dynamic_ids
+            and not later_available_completion_scene_ids
+        )
+        if requires_scene_split:
+            completion_slot_conflicts.append(
+                {
+                    "dynamic_id": dynamic_id,
+                    "final_source_beat_id": final_source_beat_id,
+                    "occupied_scene_id": completion_scene["scene_id"],
+                    "occupied_by_dynamic_ids": occupied_by_dynamic_ids,
+                    "required_repair": "split_final_source_beat_scene",
+                }
+            )
         completion_required_character_ids = sorted(
             dynamic_participants
             & set(final_source_beat["participating_character_ids"])
@@ -3324,6 +3408,11 @@ def _scene_interaction_coverage_ledger(
                         if completion_scene is not None
                         else None
                     ),
+                    "occupied_by_dynamic_ids": occupied_by_dynamic_ids,
+                    "later_available_completion_scene_ids": (
+                        later_available_completion_scene_ids
+                    ),
+                    "requires_scene_split": requires_scene_split,
                     "required_character_ids": (
                         completion_required_character_ids
                     ),
@@ -3342,7 +3431,10 @@ def _scene_interaction_coverage_ledger(
                 },
             }
         )
-    return {"dynamics": entries}
+    return {
+        "dynamics": entries,
+        "completion_slot_conflicts": completion_slot_conflicts,
+    }
 
 
 def _scene_patch_authoritative_context(

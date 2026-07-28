@@ -1105,6 +1105,98 @@ def test_scene_assembly_uses_full_regeneration_for_topology_failure(
     assert "Return scene_patches" not in retry_prompt
 
 
+def test_scene_assembly_uses_full_regeneration_for_completion_slot_collision(
+    make_context,
+) -> None:
+    context, _trace = make_context(
+        "scene-assembly-completion-slot-collision"
+    )
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    dynamics = context.shared_data["character_interaction_dynamics"][
+        "dynamics"
+    ]
+    original_dynamic = next(
+        dynamic
+        for dynamic in dynamics
+        if dynamic["interaction_dynamic_id"]
+        == "interaction-dynamic-bank-terms"
+    )
+    colliding_dynamic = deepcopy(original_dynamic)
+    colliding_dynamic["interaction_dynamic_id"] = (
+        "interaction-dynamic-bank-terms-parallel"
+    )
+    dynamics.append(colliding_dynamic)
+
+    invalid = _load_example("story-scenes.reviewed.json")
+    completion_scene = next(
+        scene
+        for scene in invalid["scenes"]
+        if "interaction-dynamic-bank-terms"
+        in scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    completion_scene["interaction_guidance"]["source_dynamic_ids"].append(
+        colliding_dynamic["interaction_dynamic_id"]
+    )
+    step = AssembleStoryScenesStep()
+    context.text_generation_provider = MockTextGenerationProvider([invalid])
+
+    with pytest.raises(
+        ValueError,
+        match="interaction_change_not_realized",
+    ) as initial_error:
+        step.run(context)
+
+    ledger = _scene_interaction_coverage_ledger(context, invalid)
+    assert ledger["completion_slot_conflicts"] == [
+        {
+            "dynamic_id": colliding_dynamic["interaction_dynamic_id"],
+            "final_source_beat_id": original_dynamic[
+                "source_beat_ids"
+            ][-1],
+            "occupied_scene_id": completion_scene["scene_id"],
+            "occupied_by_dynamic_ids": [
+                original_dynamic["interaction_dynamic_id"]
+            ],
+            "required_repair": "split_final_source_beat_scene",
+        }
+    ]
+
+    provider = MockTextGenerationProvider(
+        [RuntimeError("stop after inspecting regeneration prompt")]
+    )
+    context.text_generation_provider = provider
+    with pytest.raises(
+        RuntimeError,
+        match="stop after inspecting regeneration prompt",
+    ):
+        step.run_with_prompt_revision(
+            context,
+            str(initial_error.value),
+        )
+
+    retry_prompt = provider.requests[0].prompt
+    assert "STRUCTURALLY UNREPAIRABLE CANDIDATE" in retry_prompt
+    assert "CURRENT COVERAGE LEDGER FOR THE REJECTED CANDIDATE" in (
+        retry_prompt
+    )
+    assert '"required_repair": "split_final_source_beat_scene"' in (
+        retry_prompt
+    )
+    assert "split that beat across enough consecutive scenes" in retry_prompt
+    assert "Return scene_patches" not in retry_prompt
+
+
 def test_scene_patch_failure_reason_reaches_the_next_patch_prompt(
     make_context,
 ) -> None:
