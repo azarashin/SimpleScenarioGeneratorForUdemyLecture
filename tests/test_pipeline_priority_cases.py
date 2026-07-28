@@ -1129,7 +1129,11 @@ def test_section_patch_changes_only_audit_cited_blocks() -> None:
                 ],
             }
         ],
-        "state_updates": None,
+        "state_updates": {
+            "continuity_summary": (
+                "Reviewer attempted to replace the durable state."
+            )
+        },
     }
 
     result = ReviewSectionsStep._apply_section_patch(
@@ -1229,6 +1233,26 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
         "chapter_no": 1,
         "section_no": 2,
         "section_title": "時計が止まった時刻",
+        "state_updates": {
+            "completed_event_ids": [
+                "phase-2-beat-1",
+                "phase-2-beat-2",
+                "phase-2-beat-3",
+            ],
+            "unresolved_plot_threads": ["thread-original"],
+            "resolved_plot_threads": [],
+            "state_change_evidence": [
+                {
+                    "state_change_id": "change-original",
+                    "affected_state_fields": [
+                        "unresolved_plot_threads"
+                    ],
+                    "evidence_event_ids": ["phase-2-beat-3"],
+                    "effective_event_id": "phase-2-beat-3",
+                }
+            ],
+            "continuity_summary": "Original validated summary.",
+        },
     }
     reviewed = {
         "chapter_no": 1,
@@ -1265,14 +1289,7 @@ def test_section_review_restores_section_specific_completed_event_ids() -> None:
     )
 
     assert restored["section_title"] == "時計が止まった時刻"
-    assert restored["state_updates"]["completed_event_ids"] == [
-        "phase-2-beat-1",
-        "phase-2-beat-2",
-        "phase-2-beat-3",
-    ]
-    assert restored["state_updates"]["continuity_summary"] == (
-        "Reviewer summary. Required final state."
-    )
+    assert restored["state_updates"] == original["state_updates"]
 
 
 def test_outline_review_aligns_thread_lifecycle_to_ledger_events() -> None:

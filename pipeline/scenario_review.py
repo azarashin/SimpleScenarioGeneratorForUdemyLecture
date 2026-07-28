@@ -1544,8 +1544,11 @@ class ReviewSectionsStep(Step):
             "- Preserve the target block_id when returning one corrected block. When "
             "splitting or adding turns, use globally unique IDs derived from it.\n"
             "- Do not include unchanged blocks in block_replacements.\n"
-            "- Set state_updates to null when no durable state repair is required; "
-            "otherwise return the complete corrected state_updates object.\n"
+            "- state_updates is an application-owned durable-state contract that "
+            "already passed generation validation. Always set state_updates to "
+            "null. Repair the cited prose so the existing state change remains "
+            "observable; do not redesign thread lifecycle, event evidence, or "
+            "completed state.\n"
             "- The patched result must satisfy both size ranges and every outline, "
             "continuity, speaker, event, and state requirement.\n"
             "- review_report must assess the patched result and passed=true only when "
@@ -1617,8 +1620,11 @@ class ReviewSectionsStep(Step):
                 replacements_by_id.get(block["block_id"], [deepcopy(block)])
             )
         patched["narrative_blocks"] = patched_blocks
-        if patch_data["state_updates"] is not None:
-            patched["state_updates"] = deepcopy(patch_data["state_updates"])
+        # Section review repairs prose. The original state update has already
+        # passed event-evidence, thread-lifecycle, and beat-first state
+        # validation. Letting a reviewer replace it here can create a new state
+        # transition without recomputing downstream scenario state.
+        patched["state_updates"] = deepcopy(original_section["state_updates"])
         return patched
 
     @staticmethod
@@ -1792,19 +1798,7 @@ class ReviewSectionsStep(Step):
             restored["structure_metrics"] = deepcopy(
                 original_section["structure_metrics"]
             )
-        restored["state_updates"]["completed_event_ids"] = [
-            event["event_id"] for event in outline_section["key_events"]
-        ]
-        subsections = outline_section.get("subsections", [])
-        if subsections:
-            required_summary = subsections[-1]["planned_state_updates"][
-                "resulting_state_summary"
-            ]
-            reviewed_summary = restored["state_updates"]["continuity_summary"]
-            if required_summary not in reviewed_summary:
-                restored["state_updates"]["continuity_summary"] = (
-                    f"{reviewed_summary} {required_summary}".strip()
-                )
+        restored["state_updates"] = deepcopy(original_section["state_updates"])
         return restored
 
     def requires_review_after_success(self, context: StepContext) -> bool:
