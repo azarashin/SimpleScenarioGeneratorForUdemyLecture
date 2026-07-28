@@ -164,6 +164,128 @@ def _validate_complete_scene_artifact(
         raise SceneAssemblyValidationError(errors)
 
 
+def _normalize_scene_contract_drift(
+    *,
+    beats: dict[str, Any],
+    dynamics: dict[str, Any],
+    scenes: dict[str, Any],
+) -> None:
+    """Repair only scene metadata that is uniquely determined upstream."""
+    beat_items = beats.get("beats")
+    dynamic_items = dynamics.get("dynamics")
+    scene_items = scenes.get("scenes")
+    if not all(
+        isinstance(items, list)
+        for items in (beat_items, dynamic_items, scene_items)
+    ):
+        return
+    beat_by_id = {
+        beat.get("beat_id"): beat
+        for beat in beat_items
+        if isinstance(beat, dict) and isinstance(beat.get("beat_id"), str)
+    }
+    dynamic_by_id = {
+        dynamic.get("interaction_dynamic_id"): dynamic
+        for dynamic in dynamic_items
+        if isinstance(dynamic, dict)
+        and isinstance(dynamic.get("interaction_dynamic_id"), str)
+    }
+
+    for scene in scene_items:
+        if not isinstance(scene, dict):
+            continue
+        realizations = scene.get("beat_realizations")
+        if isinstance(realizations, list):
+            for realization in realizations:
+                if not isinstance(realization, dict):
+                    continue
+                beat = beat_by_id.get(realization.get("beat_id"))
+                scene_functions = realization.get("scene_functions")
+                declared_functions = (
+                    beat.get("scene_functions")
+                    if isinstance(beat, dict)
+                    else None
+                )
+                if not isinstance(scene_functions, list) or not isinstance(
+                    declared_functions,
+                    list,
+                ):
+                    continue
+                declared = {
+                    function
+                    for function in declared_functions
+                    if isinstance(function, str)
+                }
+                realization["scene_functions"] = list(
+                    dict.fromkeys(
+                        function
+                        for function in scene_functions
+                        if isinstance(function, str)
+                        and function in declared
+                    )
+                )
+
+        participating_character_ids = scene.get(
+            "participating_character_ids"
+        )
+        included_beat_ids = scene.get("included_beat_ids")
+        guidance = scene.get("interaction_guidance")
+        if (
+            not isinstance(participating_character_ids, list)
+            or not isinstance(included_beat_ids, list)
+            or not isinstance(guidance, dict)
+            or not isinstance(guidance.get("source_dynamic_ids"), list)
+        ):
+            continue
+        present = {
+            character_id
+            for character_id in participating_character_ids
+            if isinstance(character_id, str)
+        }
+        included = {
+            beat_id
+            for beat_id in included_beat_ids
+            if isinstance(beat_id, str)
+        }
+        for dynamic_id in guidance["source_dynamic_ids"]:
+            dynamic = dynamic_by_id.get(dynamic_id)
+            if not isinstance(dynamic, dict):
+                continue
+            source_beat_ids = dynamic.get("source_beat_ids")
+            dynamic_participants = dynamic.get(
+                "participant_character_ids"
+            )
+            if not isinstance(source_beat_ids, list) or not isinstance(
+                dynamic_participants,
+                list,
+            ):
+                continue
+            realized_source_beat_ids = [
+                beat_id
+                for beat_id in source_beat_ids
+                if beat_id in included and beat_id in beat_by_id
+            ]
+            if not realized_source_beat_ids:
+                continue
+            source_beat_participants = {
+                character_id
+                for beat_id in realized_source_beat_ids
+                for character_id in beat_by_id[beat_id].get(
+                    "participating_character_ids",
+                    [],
+                )
+                if isinstance(character_id, str)
+            }
+            for character_id in dynamic_participants:
+                if (
+                    isinstance(character_id, str)
+                    and character_id in source_beat_participants
+                    and character_id not in present
+                ):
+                    participating_character_ids.append(character_id)
+                    present.add(character_id)
+
+
 class _BeatFirstGenerationStep(Step):
     artifact_key: str
     artifact_schema_name: str
@@ -2231,7 +2353,7 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         self._failed_candidate_reason = ""
         self._failed_issue_payloads: list[dict[str, Any]] = []
         self._failure_history: list[str] = []
-        self._best_issue_count: int | None = None
+        self._current_issue_count: int | None = None
 
     def run(self, context: StepContext) -> StepResult:
         self._clear_failed_candidate()
@@ -2393,8 +2515,14 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         context: StepContext,
         artifact: dict[str, Any],
     ) -> None:
-        del context
         normalize_none_interaction_guidance(artifact)
+        _normalize_scene_contract_drift(
+            beats=context.shared_data["story_beats"],
+            dynamics=context.shared_data[
+                "character_interaction_dynamics"
+            ],
+            scenes=artifact,
+        )
 
     def _validate_artifact_schema(
         self,
@@ -2593,7 +2721,7 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         self._failed_candidate_reason = ""
         self._failed_issue_payloads = []
         self._failure_history = []
-        self._best_issue_count = None
+        self._current_issue_count = None
 
     def _remember_failed_candidate(
         self,
@@ -2606,18 +2734,19 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
         if reason not in self._failure_history:
             self._failure_history.append(reason)
         issue_count = len(error.issues)
-        if (
-            self._best_issue_count is None
-            or issue_count < self._best_issue_count
-        ):
-            self._failed_candidate = deepcopy(artifact)
-            self._failed_candidate_context = context
-            self._failed_candidate_reason = reason
-            self._failed_issue_payloads = [
-                _validation_issue_payload(issue)
-                for issue in error.issues
-            ]
-            self._best_issue_count = issue_count
+        # Every repair response is based on the immediately preceding candidate.
+        # Keep that latest state and its current issues together even when the
+        # number of issues is unchanged or increases. Retaining an older
+        # lower-count candidate makes later prompts target already-corrected
+        # scenes while merely mentioning the new failures in history.
+        self._failed_candidate = deepcopy(artifact)
+        self._failed_candidate_context = context
+        self._failed_candidate_reason = reason
+        self._failed_issue_payloads = [
+            _validation_issue_payload(issue)
+            for issue in error.issues
+        ]
+        self._current_issue_count = issue_count
         self._persist_rejected_candidate(context)
 
     def _format_failure_history(self) -> str:
@@ -2648,7 +2777,7 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
                 "failure_reason": self._failed_candidate_reason,
                 "issues": self._failed_issue_payloads,
                 "failure_history": self._failure_history,
-                "issue_count": self._best_issue_count,
+                "issue_count": self._current_issue_count,
             },
         )
 
@@ -2673,32 +2802,47 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             != self._candidate_fingerprint(candidate)
         ):
             return False
+        if not _scene_candidate_supports_local_patch(candidate):
+            return False
+        self._normalize_artifact(context, candidate)
         schema_issues = _collect_generated_artifact_schema_issues(
             schema=_load_dereferenced_schema(self.artifact_schema_name),
             instance=candidate,
             code="scene_schema_violation",
         )
         if schema_issues:
-            return False
+            current_error = SceneAssemblyValidationError(schema_issues)
+        else:
+            try:
+                _validate_complete_scene_artifact(
+                    beats=context.shared_data["story_beats"],
+                    plot=context.shared_data["story_plot"],
+                    design=context.shared_data["story_design"],
+                    dynamics=context.shared_data[
+                        "character_interaction_dynamics"
+                    ],
+                    scenes=candidate,
+                )
+            except SceneAssemblyValidationError as exc:
+                current_error = exc
+            else:
+                self._delete_rejected_candidate(context)
+                return False
         self._failed_candidate = candidate
         self._failed_candidate_context = context
-        self._failed_candidate_reason = str(
-            metadata.get("failure_reason", "")
-        )
+        self._failed_candidate_reason = str(current_error)
         self._failed_issue_payloads = [
-            item
-            for item in metadata.get("issues", [])
-            if isinstance(item, dict)
+            _validation_issue_payload(issue)
+            for issue in current_error.issues
         ]
         self._failure_history = [
             str(item)
             for item in metadata.get("failure_history", [])
             if item
         ]
-        issue_count = metadata.get("issue_count")
-        self._best_issue_count = (
-            issue_count if isinstance(issue_count, int) else None
-        )
+        if self._failed_candidate_reason not in self._failure_history:
+            self._failure_history.append(self._failed_candidate_reason)
+        self._current_issue_count = len(current_error.issues)
         return True
 
     def _delete_rejected_candidate(self, context: StepContext) -> None:

@@ -735,6 +735,40 @@ def test_scene_assembly_semantic_failure_uses_revision_prompt(
     )
 
 
+def test_scene_assembly_normalizes_upstream_determined_scene_metadata(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-assembly-contract-normalization")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("story-scenes.reviewed.json")
+    invalid = deepcopy(valid)
+    scene = next(
+        item
+        for item in invalid["scenes"]
+        if item["scene_id"] == "scene-bank-offer"
+    )
+    scene["beat_realizations"][0]["scene_functions"].append("signal")
+    scene["participating_character_ids"].remove("c-kamiya")
+    provider = MockTextGenerationProvider([invalid])
+    context.text_generation_provider = provider
+
+    result = AssembleStoryScenesStep().run(context)
+
+    assert result.output["story_scenes_draft"] == valid
+    assert len(provider.requests) == 1
+
+
 def test_scene_assembly_fallback_receives_all_validation_failures(
     make_context,
 ) -> None:
@@ -833,6 +867,106 @@ def test_scene_assembly_fallback_receives_latest_failed_candidate(
     )
 
 
+def test_scene_assembly_keeps_latest_candidate_when_issue_count_is_equal(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-assembly-equal-issue-count")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("story-scenes.reviewed.json")
+    target_scene = next(
+        scene
+        for scene in valid["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    initial = deepcopy(valid)
+    initial_scene = next(
+        scene
+        for scene in initial["scenes"]
+        if scene["scene_id"] == target_scene["scene_id"]
+    )
+    initial_scene["interaction_guidance"]["completed_dynamic_ids"] = []
+
+    equal_count_repair = deepcopy(target_scene)
+    other_dynamic_id = next(
+        dynamic["interaction_dynamic_id"]
+        for dynamic in context.shared_data[
+            "character_interaction_dynamics"
+        ]["dynamics"]
+        if set(dynamic["source_beat_ids"]).isdisjoint(
+            target_scene["included_beat_ids"]
+        )
+    )
+    equal_count_repair["interaction_guidance"][
+        "source_dynamic_ids"
+    ].append(other_dynamic_id)
+    provider = MockTextGenerationProvider(
+        [
+            initial,
+            {
+                "scene_patches": [
+                    {
+                        "scene_id": target_scene["scene_id"],
+                        "scene": equal_count_repair,
+                    }
+                ]
+            },
+            {
+                "scene_patches": [
+                    {
+                        "scene_id": target_scene["scene_id"],
+                        "scene": target_scene,
+                    }
+                ]
+            },
+        ]
+    )
+    context.text_generation_provider = provider
+    step = AssembleStoryScenesStep()
+
+    with pytest.raises(ValueError) as initial_error:
+        step.run(context)
+    with pytest.raises(
+        ValueError,
+        match="dynamic_without_source_beat_in_scene",
+    ) as repair_error:
+        step.run_with_prompt_revision(
+            context,
+            str(initial_error.value),
+        )
+
+    assert {
+        issue["code"] for issue in step._failed_issue_payloads
+    } == {"dynamic_without_source_beat_in_scene"}
+    latest_candidate = step._failed_candidate_for(context)
+    assert latest_candidate is not None
+    latest_scene = next(
+        scene
+        for scene in latest_candidate["scenes"]
+        if scene["scene_id"] == target_scene["scene_id"]
+    )
+    assert other_dynamic_id in latest_scene["interaction_guidance"][
+        "source_dynamic_ids"
+    ]
+
+    result = step.run_fallback(context, str(repair_error.value))
+
+    assert result.output["story_scenes_draft"] == valid
+    assert "dynamic_without_source_beat_in_scene" in (
+        provider.requests[2].prompt
+    )
+
+
 def test_scene_assembly_new_initial_run_reuses_persisted_failed_candidate(
     make_context,
 ) -> None:
@@ -882,6 +1016,62 @@ def test_scene_assembly_new_initial_run_reuses_persisted_failed_candidate(
         Path(context.artifacts_dir)
         / "story-scenes.draft.rejected.validation.json"
     ).exists()
+
+
+def test_scene_assembly_resumes_schema_invalid_rejected_candidate(
+    make_context,
+) -> None:
+    context, _trace = make_context("scene-assembly-schema-resume")
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    valid = _load_example("story-scenes.reviewed.json")
+    target_scene = next(
+        scene
+        for scene in valid["scenes"]
+        if scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    invalid = deepcopy(valid)
+    invalid_scene = next(
+        scene
+        for scene in invalid["scenes"]
+        if scene["scene_id"] == target_scene["scene_id"]
+    )
+    invalid_scene["interaction_guidance"]["completed_dynamic_ids"] = []
+    context.text_generation_provider = MockTextGenerationProvider([invalid])
+
+    with pytest.raises(ValueError, match="scene_schema_violation"):
+        AssembleStoryScenesStep().run(context)
+
+    provider = MockTextGenerationProvider(
+        [
+            {
+                "scene_patches": [
+                    {
+                        "scene_id": target_scene["scene_id"],
+                        "scene": target_scene,
+                    }
+                ]
+            }
+        ]
+    )
+    context.text_generation_provider = provider
+
+    result = AssembleStoryScenesStep().run(context)
+
+    assert result.output["story_scenes_draft"] == valid
+    assert len(provider.requests) == 1
+    assert "PREVIOUS COMPLETE SCENE CANDIDATE" in provider.requests[0].prompt
+    assert "scene_schema_violation" in provider.requests[0].prompt
 
 
 def test_scene_assembly_uses_full_regeneration_for_topology_failure(

@@ -963,6 +963,9 @@ source beatを実現するシーンで完了させます。別dynamicが同じbe
 - 因果債務の`source_decision`をsource beatの決定内容から復元する
 - `interaction_mode=none`なら、`source_dynamic_ids`、`completed_dynamic_ids`、`psychological_pressures`、
   `conversation_onset`、`observable_nonverbal_behavior`、`intended_change`を空にする
+- sceneの`scene_functions`から、そのbeatが宣言していない機能だけを除去する
+- sceneがsource dynamicを参照している場合、そのsource beatとdynamicの双方で必須となる
+  既存人物IDを`participating_character_ids`へ復元する
 
 一方、次は意味を捏造しないと直せないため停止条件として残します。
 
@@ -1002,9 +1005,15 @@ source beatを実現するシーンで完了させます。別dynamicが同じbe
 問題のあるシーンだけを置換patchで修復します。直前の完全候補、構造化issue、同じ実行中の
 失敗履歴を保存し、既に満たした契約が後退していないことも再検証します。失敗候補は
 upstream fingerprintとcandidate fingerprint付きのrejected artifactとして保存し、同じ入力かつ
-候補hashと完全Schemaが一致する場合だけ再利用します。patch対象scene IDはissue、関連scene、
-不足source beatから算出した許可集合へ限定します。`plot_id`、scene ID、scene配列など既存sceneの
-置換では直せない構造問題だけは、失敗候補を修正資料として添えて完全artifact再生成へ切り替えます。
+候補hashが一致し、scene配列とpatch対象IDを安全に読める場合だけ再利用します。再開時には
+完全Schemaと意味Validatorを再実行して、保存metadataではなく現在のissueを再構築します。
+そのため、scene単位で修復可能なSchema違反候補は再利用し、壊れたJSONやscene配列自体を
+読めない候補は破棄します。patch対象scene IDはissue、関連scene、不足source beatから算出した
+許可集合へ限定します。`plot_id`、scene ID、scene配列など既存sceneの置換では直せない構造問題
+だけは、失敗候補を修正資料として添えて完全artifact再生成へ切り替えます。
+patch後の問題数が前候補と同数または増加しても、次のpatchは常に直近候補と直近issueを
+一組で基準にします。問題数だけで古い候補を保持すると、解消済みsceneを修正し続け、
+新しい問題が失敗履歴に表示されるだけでpatch対象へ反映されません。
 
 全issue集約は人物間Validatorだけに限定しません。因果債務、beat-first状態、本文品質、
 JSON Schema、scene/chapter reviewの参照先も、一回の検証で安全に判定できる問題をまとめて
