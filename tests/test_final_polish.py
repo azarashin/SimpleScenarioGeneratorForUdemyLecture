@@ -165,6 +165,85 @@ def _prepare_polish_context(context, sections: list[dict]) -> None:
     context.shared_data["character_profiles"] = _profiles()
 
 
+def _quality_checked_section() -> dict:
+    section = _section()
+    section["narrative_blocks"][0]["text"] = "n" * 50
+    section["narrative_blocks"][1]["text"] = "d" * 50
+    section["state_updates"] = {
+        "character_locations": [
+            {
+                "character_id": "c001",
+                "location": "Room",
+                "location_id": "loc-room",
+            }
+        ],
+        "possessions": [],
+        "known_information": [],
+        "relationship_changes": [],
+        "introduced_entities": [],
+        "completed_event_ids": ["phase-1-beat-1"],
+        "unresolved_plot_threads": ["What follows?"],
+        "resolved_plot_threads": [],
+        "state_change_evidence": [
+            {
+                "state_change_id": "change-question",
+                "affected_state_fields": ["unresolved_plot_threads"],
+                "description": "The event opens a new question.",
+                "evidence_event_ids": ["phase-1-beat-1"],
+                "effective_event_id": "phase-1-beat-1",
+            }
+        ],
+    }
+    return section
+
+
+def _quality_checked_outline_section() -> dict:
+    section = _outline_section()
+    section.update(
+        {
+            "participating_characters": ["c001"],
+            "participant_presence": [
+                {
+                    "character_id": "c001",
+                    "presence_mode": "in_person",
+                    "participation_status": "active",
+                }
+            ],
+            "scene_location_id": "loc-room",
+            "key_events": [{"event_id": "phase-1-beat-1"}],
+        }
+    )
+    section["subsections"][0]["structural_budget"] = {
+        "target_characters": 100,
+        "beat_count": 1,
+        "scene_count": 1,
+        "dialogue_ratio": 0.5,
+        "narration_ratio": 0.5,
+        "state_changes_required": 1,
+        "major_decisions_required": 1,
+        "unresolved_elements_required": 1,
+    }
+    return section
+
+
+def _prepare_quality_checked_polish_context(context) -> dict:
+    section = _quality_checked_section()
+    context.config.scenario_body_generation.min_characters = 1
+    context.config.scenario_body_generation.max_characters = 1000
+    context.config.scenario_body_generation.require_event_mentions = False
+    context.shared_data["scenario_sections"] = [section]
+    context.shared_data["scenario_outline"] = {
+        "chapters": [
+            {
+                "chapter_no": 1,
+                "sections": [_quality_checked_outline_section()],
+            }
+        ]
+    }
+    context.shared_data["character_profiles"] = _profiles()
+    return section
+
+
 def test_final_polish_changes_only_block_text() -> None:
     original = _section()
     polished = _apply_polished_texts(
@@ -269,6 +348,86 @@ def test_final_polish_rejects_interaction_contract_violation(
         match="nonverbal_focus_contains_dialogue",
     ):
         FinalPolishStep().run(context)
+
+
+def test_final_polish_rejects_ratio_drift_before_saving_checkpoint(
+    make_context,
+) -> None:
+    context, _trace = make_context("final-polish-ratio-validation")
+    section = _prepare_quality_checked_polish_context(context)
+    context.text_generation_provider = MockTextGenerationProvider(
+        [
+            {
+                "polished_texts": {
+                    section["narrative_blocks"][0]["block_id"]: "n" * 80,
+                    section["narrative_blocks"][1]["block_id"]: "d" * 20,
+                }
+            },
+            {
+                "polished_texts": {
+                    section["narrative_blocks"][0]["block_id"]: "n" * 50,
+                    section["narrative_blocks"][1]["block_id"]: "d" * 50,
+                }
+            },
+        ]
+    )
+    step = FinalPolishStep()
+
+    with pytest.raises(
+        FinalPolishResponseError,
+        match="dialogue ratio",
+    ) as failure:
+        step.run(context)
+
+    checkpoint = (
+        Path(context.artifacts_dir)
+        / "final-polish-sections"
+        / "chapter-001-section-001.json"
+    )
+    assert not checkpoint.exists()
+
+    result = step.run_with_prompt_revision(context, str(failure.value))
+
+    assert result.output["scenario_sections"][0]["narrative_blocks"][
+        1
+    ]["text"] == "d" * 50
+    retry_prompt = context.text_generation_provider.requests[1].prompt
+    assert "Preserve the accepted dialogue share" in retry_prompt
+    assert "without adding conversational turns" in retry_prompt
+    assert checkpoint.exists()
+
+
+def test_final_polish_fallback_restores_valid_source_on_ratio_drift(
+    make_context,
+) -> None:
+    context, trace = make_context("final-polish-ratio-source-fallback")
+    section = _prepare_quality_checked_polish_context(context)
+    context.text_generation_provider = MockTextGenerationProvider(
+        [
+            {
+                "polished_texts": {
+                    section["narrative_blocks"][0]["block_id"]: "n" * 80,
+                    section["narrative_blocks"][1]["block_id"]: "d" * 20,
+                }
+            }
+        ]
+    )
+
+    result = FinalPolishStep().run_fallback(
+        context,
+        (
+            "Consistency check failed (2 issue(s)): chapter 1 section 1 "
+            "dialogue ratio must be within 0.15 of 0.50, got 0.20; "
+            "chapter 1 section 1 narration ratio must be within 0.15 of "
+            "0.50, got 0.80"
+        ),
+    )
+
+    assert result.output["scenario_sections"] == [section]
+    assert any(
+        event.get("event") == "final_polish_source_text_restored"
+        for event in trace.events
+    )
 
 
 def test_final_polish_retry_reuses_successful_sections_and_scopes_feedback(

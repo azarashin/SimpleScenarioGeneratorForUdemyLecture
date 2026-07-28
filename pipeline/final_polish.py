@@ -10,6 +10,8 @@ from .body_interaction_validation import (
     BodyInteractionValidationError,
     validate_body_interaction_realization,
 )
+from .errors import ConsistencyCheckError
+from .scenario_quality import ScenarioBodyQualityChecker
 from .story_state_snapshot import (
     validate_story_state_unchanged,
 )
@@ -54,6 +56,7 @@ class FinalPolishStep(Step):
             context,
             retry_feedback=None,
             retry_unit_key=None,
+            allow_source_fallback=False,
         )
 
     def run_with_prompt_revision(
@@ -63,6 +66,7 @@ class FinalPolishStep(Step):
             context,
             retry_feedback=failure_reason,
             retry_unit_key=self._retry_unit_key,
+            allow_source_fallback=False,
         )
 
     def run_fallback(
@@ -72,6 +76,7 @@ class FinalPolishStep(Step):
             context,
             retry_feedback=failure_reason,
             retry_unit_key=self._retry_unit_key,
+            allow_source_fallback=True,
         )
 
     def retry_phase_for_error(self, error: Exception) -> str | None:
@@ -85,6 +90,7 @@ class FinalPolishStep(Step):
         *,
         retry_feedback: str | None,
         retry_unit_key: str | None,
+        allow_source_fallback: bool,
     ) -> StepResult:
         sections = context.shared_data["scenario_sections"]
         outline_by_location = {
@@ -206,12 +212,38 @@ class FinalPolishStep(Step):
                         polished_texts=polished_texts,
                     )
                     warnings = self._validate_polished_section(
+                        context=context,
                         outline_section=outline_section,
                         polished_section=polished_section,
                     )
-                except Exception:  # noqa: BLE001
-                    self._retry_unit_key = unit_key
-                    raise
+                except Exception as exc:  # noqa: BLE001
+                    if (
+                        allow_source_fallback
+                        and isinstance(exc, FinalPolishResponseError)
+                        and self._is_prose_balance_failure(str(exc))
+                    ):
+                        polished_texts = {
+                            block["block_id"]: block["text"]
+                            for block in section["narrative_blocks"]
+                        }
+                        polished_section = deepcopy(section)
+                        warnings = self._validate_polished_section(
+                            context=context,
+                            outline_section=outline_section,
+                            polished_section=polished_section,
+                        )
+                        context.trace_logger.log(
+                            {
+                                "run_id": context.run_id,
+                                "step": self.name,
+                                "event": "final_polish_source_text_restored",
+                                "unit": unit_key,
+                                "failure_reason": str(exc),
+                            }
+                        )
+                    else:
+                        self._retry_unit_key = unit_key
+                        raise
 
                 self._write_section_checkpoint(
                     checkpoint_path=checkpoint_path,
@@ -332,6 +364,7 @@ class FinalPolishStep(Step):
                 polished_texts=checkpoint["polished_texts"],
             )
             warnings = self._validate_polished_section(
+                context=context,
                 outline_section=outline_section,
                 polished_section=polished_section,
             )
@@ -366,17 +399,55 @@ class FinalPolishStep(Step):
         return polished_section, warnings
 
     @staticmethod
+    def _is_prose_balance_failure(failure_reason: str) -> bool:
+        return any(
+            marker in failure_reason
+            for marker in (
+                "body length must be",
+                "dialogue ratio must be",
+                "narration ratio must be",
+            )
+        )
+
+    @staticmethod
     def _validate_polished_section(
         *,
+        context: StepContext,
         outline_section: dict[str, Any],
         polished_section: dict[str, Any],
     ) -> tuple[Any, ...]:
         try:
+            if "key_events" in outline_section:
+                body = context.config.scenario_body_generation
+                subsection_count = max(
+                    1,
+                    len(outline_section.get("subsections", [])),
+                )
+                ScenarioBodyQualityChecker().check_section(
+                    generated_section=polished_section,
+                    outline_section=outline_section,
+                    valid_character_ids={
+                        profile["character_id"]
+                        for profile in context.shared_data[
+                            "character_profiles"
+                        ]
+                    },
+                    min_characters=(
+                        body.min_characters * subsection_count
+                    ),
+                    max_characters=(
+                        body.max_characters * subsection_count
+                    ),
+                    require_event_mentions=body.require_event_mentions,
+                )
             return validate_body_interaction_realization(
                 outline_section=outline_section,
                 generated_section=polished_section,
             )
-        except BodyInteractionValidationError as exc:
+        except (
+            BodyInteractionValidationError,
+            ConsistencyCheckError,
+        ) as exc:
             raise FinalPolishResponseError(str(exc)) from exc
 
     @staticmethod
@@ -542,9 +613,24 @@ def _build_polish_prompt(
         f"SECTION\n{json.dumps({'chapter_no': section['chapter_no'], 'section_no': section['section_no'], 'section_title': section['section_title'], 'blocks': blocks}, ensure_ascii=False, indent=2)}"
     )
     if retry_feedback:
+        ratio_guidance = ""
+        if "dialogue ratio must be" in retry_feedback:
+            ratio_guidance += (
+                "Preserve the accepted dialogue share by non-whitespace "
+                "character count. Do not shorten dialogue or expand narration "
+                "past the stated ratio band. Improve psychologically motivated "
+                "speech in place without adding conversational turns.\n"
+            )
+        if "narration ratio must be" in retry_feedback:
+            ratio_guidance += (
+                "Keep narration within its stated ratio band while preserving "
+                "actions, interior response, and nonverbal behavior. Do not add "
+                "filler dialogue or a monologue to rebalance it.\n"
+            )
         prompt += (
             "\n\nPREVIOUS ATTEMPT FAILURE\n"
             f"{retry_feedback}\n\n"
+            f"{ratio_guidance}"
             "Correct this exact failure in the new response. Re-check the source "
             "SECTION and return every response-schema block_id key exactly once. "
             "Do not preserve the invalid response structure from the previous attempt."

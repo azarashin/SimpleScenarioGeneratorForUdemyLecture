@@ -1049,6 +1049,7 @@ revisionへ渡します。SDK内部retryは無効化し、outline/section review
 | Step 04 body generation | 会話比率0.39が許容下限0.40へわずかに届かず、補修後も最後のfallbackが即時終了 | fallbackが本文長・dialogue/narration比率のような局所品質問題でも実生成を行わず、補修失敗時には改善後でなく補修前候補をrejected artifactへ保存していた | 比率基準は維持し、局所品質問題に限ってfallbackでも実生成と局所補修を行う。比率補修は会話ターン数を増やさず、交渉・隠蔽・譲歩・反応の自然な発話量を調整する。補修後も失敗した場合は最新候補を保存する |
 | Step 04 section review | 最終セクションで`resolved_plot_threads`のevidence不足と未完了event参照が5回交互に発生 | 生成時に完全検証済みの`state_updates`をレビューpatchが書き換え、本文修正工程から新しいthread遷移とevent evidenceを作っていた | section reviewは引用された本文blockだけを修正し、`state_updates`、`completed_event_ids`、thread lifecycle、evidence、continuity summaryは生成済みsectionから決定論的に復元する。レビューpromptにも`state_updates=null`を明記する |
 | Step 04c final polish | 後半セクションの一件失敗で前半も再生成 | Step全体にしか成果物境界がなく、失敗feedbackも全セクションへ付加 | セクション単位のfingerprint付きcheckpointを保存し、失敗セクションだけへfeedbackを渡して局所再開 |
+| Step 04c final polish | 推敲前の会話比率0.4037が推敲後0.3980へ下がり、表示上はいずれも0.40なのに5回停止 | checkpoint保存前・読込時は人物間契約だけを検証し、本文品質を検証していなかった。不合格checkpointを全再試行で再利用した | 構造予算を持つsectionは推敲直後とcheckpoint読込時に本文長・dialogue/narration比率を再検証し、不合格候補を保存しない。比率再試行は会話ターン数でなく既存発話の厚みを調整し、最終fallbackでも失敗する場合は推敲前の検証済み本文へ戻す |
 
 タイムアウトは、直ちに同じコマンドを繰り返すより先に`trace.jsonl`を確認します。
 SDK内部の再試行とパイプライン側の複数試行が重なると、一回のStepが多数のHTTP試行へ
