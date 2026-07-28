@@ -11,6 +11,11 @@ from .body_interaction_validation import (
     validate_body_interaction_realization,
 )
 from .errors import ConsistencyCheckError
+from .prose_metadata_validation import (
+    PRODUCTION_NOTE_PROMPT_CONTRACT,
+    ProseMetadataLeakageError,
+    validate_no_production_notes,
+)
 from .scenario_quality import ScenarioBodyQualityChecker
 from .story_state_snapshot import (
     validate_story_state_unchanged,
@@ -29,7 +34,7 @@ class FinalPolishResponseError(ValueError):
 class FinalPolishStep(Step):
     name = "step-04c-final-polish"
     schema_name = "step-04c-final-polish.schema.json"
-    checkpoint_contract = "final-polish-section-v1"
+    checkpoint_contract = "final-polish-section-v2"
     input_keys = (
         "character_profiles",
         "scenario_outline",
@@ -440,6 +445,7 @@ class FinalPolishStep(Step):
                     ),
                     require_event_mentions=body.require_event_mentions,
                 )
+            validate_no_production_notes(polished_section)
             return validate_body_interaction_realization(
                 outline_section=outline_section,
                 generated_section=polished_section,
@@ -447,6 +453,7 @@ class FinalPolishStep(Step):
         except (
             BodyInteractionValidationError,
             ConsistencyCheckError,
+            ProseMetadataLeakageError,
         ) as exc:
             raise FinalPolishResponseError(str(exc)) from exc
 
@@ -519,6 +526,7 @@ class ValidateFinalPolishStateStep(Step):
         interaction_warnings = []
         for section in context.shared_data["scenario_sections"]:
             location = (section["chapter_no"], section["section_no"])
+            validate_no_production_notes(section)
             warnings = validate_body_interaction_realization(
                 outline_section=outline_by_location[location],
                 generated_section=section,
@@ -599,6 +607,13 @@ def _build_polish_prompt(
         "relationships, possessions, locations, chronology, speaker attribution, "
         "or causal-debt realization. Preserve ambiguity and unresolved matters. "
         "A wording change must not imply a new fact or remove an existing fact.\n\n"
+        "PRODUCTION NOTE CLEANUP CONTRACT\n"
+        "Review findings and factual-boundary analysis belong to internal artifacts, "
+        "not to the audience-facing scenario. Remove any source-provenance label, "
+        "review explanation, or parenthetical production note already present in a "
+        "block while preserving its supported dialogue, action, meaning, and dramatic "
+        "function. Such a label is not a story fact and must not survive polishing."
+        f"{PRODUCTION_NOTE_PROMPT_CONTRACT}\n\n"
         "PSYCHOLOGICAL FOCUS CONTRACT\n"
         f"{json.dumps(psychological_focus, ensure_ascii=False, indent=2)}\n\n"
         "Preserve each Subsection's expression_channel, conversation_onset, "

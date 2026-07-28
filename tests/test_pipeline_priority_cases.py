@@ -1159,6 +1159,57 @@ def test_section_patch_schema_excludes_plan_owned_completed_events() -> None:
     assert "completed_event_ids" not in state_schema["properties"]
 
 
+def test_section_review_keeps_factual_boundary_finding_internal() -> None:
+    report = {
+        "passed": True,
+        "score": 94,
+        "repair_scope": "none",
+        "findings": [
+            {
+                "severity": "warning",
+                "category": "fact-and-dramatization-boundary",
+                "block_ids": ["b-2"],
+                "problem": "The dialogue is not a documented verbatim quote.",
+                "repair_instruction": "Keep the distinction clear.",
+            }
+        ],
+    }
+    section = {
+        "narrative_blocks": [
+            {
+                "block_id": "b-1",
+                "type": "dialogue",
+                "text": (
+                    "（現場の制約をもとにした創作上の再構成。）"
+                    "「今月の作業時間の話です」"
+                ),
+                "speaker_id": "c001",
+            }
+        ]
+    }
+
+    merged = ReviewSectionsStep._merge_production_note_findings(
+        report,
+        section=section,
+    )
+
+    assert merged["passed"] is False
+    assert merged["repair_scope"] == "local"
+    assert {
+        finding["category"] for finding in merged["findings"]
+    } == {
+        "fact-and-dramatization-boundary",
+        "production_note_leakage",
+    }
+    leakage = next(
+        finding
+        for finding in merged["findings"]
+        if finding["category"] == "production_note_leakage"
+    )
+    assert leakage["block_ids"] == ["b-1"]
+    assert "finding only" in leakage["repair_instruction"]
+
+
 def test_section_patch_rejects_uncited_and_normalizes_replacement_ids() -> None:
     original = {
         "narrative_blocks": [

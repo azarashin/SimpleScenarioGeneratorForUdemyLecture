@@ -14,6 +14,7 @@ from pipeline.final_polish import (
     _build_polish_prompt,
     _polish_response_schema,
 )
+from pipeline.prose_metadata_validation import ProseMetadataLeakageError
 from pipeline.story_state_snapshot import (
     StoryStateSnapshotMismatch,
     build_story_state_snapshot,
@@ -318,6 +319,62 @@ def test_final_polish_routes_format_failure_to_prompt_revision() -> None:
     )
 
 
+def test_final_polish_rejects_production_note_before_checkpoint_and_repairs_it(
+    make_context,
+) -> None:
+    context, _trace = make_context("final-polish-production-note")
+    source = _section()
+    source["narrative_blocks"][1]["text"] = (
+        "（現場の制約をもとにした創作上の再構成。）"
+        "「中へ入ろう」"
+    )
+    _prepare_polish_context(context, [source])
+    clean_texts = {
+        block["block_id"]: (
+            "「中へ入ろう」"
+            if block["block_id"] == "d1"
+            else block["text"]
+        )
+        for block in source["narrative_blocks"]
+    }
+    context.text_generation_provider = MockTextGenerationProvider(
+        [
+            {
+                "polished_texts": {
+                    block["block_id"]: block["text"]
+                    for block in source["narrative_blocks"]
+                }
+            },
+            {"polished_texts": clean_texts},
+        ]
+    )
+    step = FinalPolishStep()
+
+    with pytest.raises(
+        FinalPolishResponseError,
+        match="production_note_leakage",
+    ) as failure:
+        step.run(context)
+
+    checkpoint = (
+        Path(context.artifacts_dir)
+        / "final-polish-sections"
+        / "chapter-001-section-001.json"
+    )
+    assert not checkpoint.exists()
+
+    result = step.run_with_prompt_revision(context, str(failure.value))
+
+    assert result.output["scenario_sections"][0]["narrative_blocks"][1][
+        "text"
+    ] == "「中へ入ろう」"
+    assert checkpoint.exists()
+    retry_prompt = context.text_generation_provider.requests[1].prompt
+    assert "PRODUCTION NOTE CLEANUP CONTRACT" in retry_prompt
+    assert "review_report.findings" in retry_prompt
+    assert "production_note_leakage" in retry_prompt
+
+
 def test_final_polish_rejects_interaction_contract_violation(
     make_context,
 ) -> None:
@@ -607,6 +664,43 @@ def test_final_validation_records_nonblocking_interaction_warning(
     assert [warning["code"] for warning in warnings] == [
         "expected_dialogue_not_observed"
     ]
+
+
+def test_final_validation_rejects_production_note_leakage(
+    make_context,
+) -> None:
+    context, _trace = make_context("final-polish-leakage-validation")
+    section = _section()
+    section["narrative_blocks"][1]["text"] = (
+        "This is a fictional reconstruction. Enter."
+    )
+    snapshot = build_story_state_snapshot(
+        causal_debt_plan=_plan(),
+        scenario_sections=[section],
+        causal_debt_queue=_queue(),
+    )
+    context.shared_data.update(
+        {
+            "story_state_snapshot": snapshot,
+            "story_causal_debts": _plan(),
+            "scenario_sections": [section],
+            "causal_debt_queue": _queue(),
+            "scenario_outline": {
+                "chapters": [
+                    {
+                        "chapter_no": 1,
+                        "sections": [_outline_section(channel="mixed")],
+                    }
+                ]
+            },
+        }
+    )
+
+    with pytest.raises(
+        ProseMetadataLeakageError,
+        match="production_note_leakage",
+    ):
+        ValidateFinalPolishStateStep().run(context)
 
 
 def test_post_polish_validator_accepts_text_only_changes() -> None:

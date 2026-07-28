@@ -11,6 +11,11 @@ from .body_interaction_validation import (
     validate_body_interaction_realization,
 )
 from .input_normalization import normalize_story_rules
+from .prose_metadata_validation import (
+    PRODUCTION_NOTE_PROMPT_CONTRACT,
+    find_production_note_leakage,
+    validate_no_production_notes,
+)
 from .scenario_quality import ScenarioBodyQualityChecker
 from .text_generation import (
     _scenario_section_response_schema,
@@ -1176,6 +1181,7 @@ class ReviewSectionsStep(Step):
                 "repair is clearly necessary. Warnings may remain when passed=true. "
                 "Do not demand a dialogue count, fixed exchange sequence, greeting, "
                 "small talk, or repeated objection. Do not merely describe the repair."
+                f"{PRODUCTION_NOTE_PROMPT_CONTRACT}"
             )
             reviewed_section, report, metrics = self._review_section_unit(
                 context=context,
@@ -1287,6 +1293,7 @@ class ReviewSectionsStep(Step):
             f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
             f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
             f"SECTION TO AUDIT\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
+            f"{PRODUCTION_NOTE_PROMPT_CONTRACT}"
         )
         audit_response = generate_json_with_optional_timeout(
             context.text_generation_provider,
@@ -1299,7 +1306,10 @@ class ReviewSectionsStep(Step):
                 context.config.text_generation.timeout_override_for(self.name)
             ),
         )
-        audit_report = audit_response.data["review_report"]
+        audit_report = self._merge_production_note_findings(
+            audit_response.data["review_report"],
+            section=original_section,
+        )
         if audit_report["passed"]:
             reviewed, report = self._validate_reviewed_section(
                 {
@@ -1557,7 +1567,61 @@ class ReviewSectionsStep(Step):
             "Never convert nonverbal focus into dialogue or directly speak "
             "unspoken_material. Repair conversation onset through the planned concrete "
             "context without adding filler or a fixed number of turns."
+            f"{PRODUCTION_NOTE_PROMPT_CONTRACT}"
         )
+
+    @staticmethod
+    def _merge_production_note_findings(
+        report: dict[str, Any],
+        *,
+        section: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Keep leakage findings internal and force their prose to be repaired."""
+        merged = deepcopy(report)
+        issues = find_production_note_leakage(section)
+        if not issues:
+            return merged
+
+        leaked_block_ids = list(
+            dict.fromkeys(issue.block_id for issue in issues)
+        )
+        existing = next(
+            (
+                finding
+                for finding in merged["findings"]
+                if finding["category"] == "production_note_leakage"
+            ),
+            None,
+        )
+        if existing is None:
+            merged["findings"].append(
+                {
+                    "severity": "critical",
+                    "category": "production_note_leakage",
+                    "block_ids": leaked_block_ids,
+                    "problem": (
+                        "Review or source-provenance commentary leaked into "
+                        "audience-facing scenario prose."
+                    ),
+                    "repair_instruction": (
+                        "Remove the production note from each cited block and "
+                        "rewrite the remaining content as natural story prose. "
+                        "Keep factual-boundary analysis in this finding only."
+                    ),
+                }
+            )
+        else:
+            existing["severity"] = "critical"
+            existing["block_ids"] = list(
+                dict.fromkeys(
+                    [*existing["block_ids"], *leaked_block_ids]
+                )
+            )
+        merged["passed"] = False
+        merged["score"] = min(merged["score"], 80)
+        if merged["repair_scope"] == "none":
+            merged["repair_scope"] = "local"
+        return merged
 
     @staticmethod
     def _apply_section_patch(
@@ -1722,6 +1786,7 @@ class ReviewSectionsStep(Step):
             max_characters=body.max_characters * subsection_count,
             require_event_mentions=body.require_event_mentions,
         )
+        validate_no_production_notes(reviewed)
         interaction_warnings = validate_body_interaction_realization(
             outline_section=outline_section,
             generated_section=reviewed,
