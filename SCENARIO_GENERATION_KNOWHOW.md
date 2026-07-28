@@ -970,6 +970,8 @@ coverage ledgerの`completion_slot_conflicts`で構造衝突として検出し�
 - `interaction_mode=none`なら、`source_dynamic_ids`、`completed_dynamic_ids`、`psychological_pressures`、
   `conversation_onset`、`observable_nonverbal_behavior`、`intended_change`を空にする
 - sceneの`scene_functions`から、そのbeatが宣言していない機能だけを除去する
+- 同じbeatを連続シーンへ分割した際、後続シーンが一機能だけを持ち、直前シーンに同じ機能と
+  他の機能が残った場合は、後続シーンを空にせず直前側の重複だけを除去する
 - sceneがsource dynamicを参照している場合、そのsource beatとdynamicの双方で必須となる
   既存人物IDを`participating_character_ids`へ復元する
 
@@ -1018,7 +1020,11 @@ upstream fingerprintとcandidate fingerprint付きのrejected artifactとして�
 許可集合へ限定します。`plot_id`、scene ID、scene配列など既存sceneの置換では直せない構造問題
 だけは、失敗候補を修正資料として添えて完全artifact再生成へ切り替えます。同じ最終source
 beatで複数dynamicの完了枠が衝突し、後続の空きシーンもない場合も、既存scene IDだけの置換では
-解けないため同じ構造再生成経路へ送ります。
+解けないため同じ構造再生成経路へ送ります。構造再生成が後続シーンだけを作り、
+`interaction_mode=none`のままdynamic割り当てを残した場合は、再び全体を作り直しません。
+空き完了シーン、占有中のdynamic、正本の`intended_change`、重複したscene functionとその
+出現シーンを局所修復計画として列挙します。`none`のままIDだけを追加すると正規化で消えるため、
+active modeの完全契約へ変更する必要も明示します。
 patch後の問題数が前候補と同数または増加しても、次のpatchは常に直近候補と直近issueを
 一組で基準にします。問題数だけで古い候補を保持すると、解消済みsceneを修正し続け、
 新しい問題が失敗履歴に表示されるだけでpatch対象へ反映されません。
@@ -1038,7 +1044,7 @@ revisionへ渡します。SDK内部retryは無効化し、outline/section review
 | Step 02f1 interaction dynamics | 相互依存や非対称性を含む多数のissueが最後まで残る | 全参加者への相互依存を要求する過剰制約、途中ビートで利用可能になる優位の誤判定、最初のissueしか修正情報に出ない | 相互依存を二人以上へ修正し、利用可能時期は全source beat後だけをエラー化。全issueをrevisionとfallbackへ渡す |
 | Step 02g scene assembly | `interaction_mode=none`に非言語行動などが残り14件のissue | none用の空契約とモデルの補完傾向が衝突 | draft生成後とreview後にnone専用フィールドを決定論的に空へ正規化。真の割当・参加・変化エラーは維持 |
 | Step 02g scene assembly | `unrealized_dynamic_source_beat`と`duplicate_interaction_change`が交互に再発 | 複数の`source_dynamic_ids`に一つの`intended_change`しかなく、活動中と完了を区別できない。全シーン再生成が修正済み制約を壊す | `completed_dynamic_ids`を分離し、coverage ledger、構造化issue、局所scene patch、fingerprint付きrejected candidateで非回帰修復 |
-| Step 02g scene assembly | `interaction_change_not_realized`が一件だけ残り、局所patchとfallbackでも解消しない | 複数dynamicが同じ最終source beat・同じ最終シーンで完了を要求する一方、契約は一シーン一完了で、既存シーン置換だけでは完了枠を増やせない | coverage ledgerで完了枠衝突を明示し、後続の空き完了シーンがなければ構造再生成へ切り替える。同じbeatを連続シーンへ分割し、scene functionを重複なく配分する |
+| Step 02g scene assembly | `interaction_change_not_realized`が一件だけ残り、構造再生成後は`duplicate_scene_function_realization`との二件が反復 | 複数dynamicが同じ最終source beat・同じ最終シーンで完了を要求する。構造再生成は後続シーンを作ったが、`none`のままdynamicを割り当てず、scene functionも元シーンに残した | coverage ledgerで完了枠衝突を明示し、空きがなければ同じbeatを連続シーンへ分割する構造再生成へ切り替える。後続シーンができた後は、空き完了枠、正本の変化、重複functionの全出現位置、`none`解除を局所修復計画として提示する |
 | Step 04 body generation | 改変・旧checkpointを再利用後に同じ状態・人物間検証で停止。またはstate不整合をprose補完へ送り一回分のAPI呼出しを浪費 | checkpoint読込時の契約が生成時より弱く、局所補完対象が広すぎる | Schema、品質、人物間実現、forward progress、前状態から再計算したstateをすべて再検証。局所補完はProseQualityと実本文のdialogue/narration比率だけに限定し、budget定義、beat/metric、unresolved要素、continuity、event、evidence、state、interactionは外側revisionへ直送。rejected artifactもatomic置換 |
 | Step 04c final polish | 後半セクションの一件失敗で前半も再生成 | Step全体にしか成果物境界がなく、失敗feedbackも全セクションへ付加 | セクション単位のfingerprint付きcheckpointを保存し、失敗セクションだけへfeedbackを渡して局所再開 |
 

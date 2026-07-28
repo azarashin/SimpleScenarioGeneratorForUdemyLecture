@@ -25,8 +25,11 @@ from pipeline.beat_first_steps import (
     _load_dereferenced_schema,
     _hard_beat_requirements,
     _mock_supporting_beats_by_gap,
+    _normalize_scene_contract_drift,
     _review_supporting_beats_response_schema,
     _scene_interaction_coverage_ledger,
+    _scene_patch_authoritative_context,
+    _scene_patch_repair_plan,
     _strict_api_schema,
     _strip_optional_nulls,
     _supporting_beats_response_schema,
@@ -1195,6 +1198,190 @@ def test_scene_assembly_uses_full_regeneration_for_completion_slot_collision(
     )
     assert "split that beat across enough consecutive scenes" in retry_prompt
     assert "Return scene_patches" not in retry_prompt
+
+
+def test_scene_patch_targets_partially_created_completion_split(
+    make_context,
+) -> None:
+    context, _trace = make_context(
+        "scene-assembly-partial-completion-split"
+    )
+    context.shared_data.update(
+        {
+            "story_beats": _load_example("story-beats.reviewed.json"),
+            "story_plot": _load_example("story-plot.reviewed.json"),
+            "story_causal_debts": _load_example("story-causal-debts.json"),
+            "story_design": _load_example("story-design.json"),
+            "character_interaction_dynamics": _load_example(
+                "character-interaction-dynamics.json"
+            ),
+            "character_profiles": _load_example("character-profiles.json"),
+        }
+    )
+    dynamics = context.shared_data["character_interaction_dynamics"][
+        "dynamics"
+    ]
+    original_dynamic = next(
+        dynamic
+        for dynamic in dynamics
+        if dynamic["interaction_dynamic_id"]
+        == "interaction-dynamic-bank-terms"
+    )
+    missing_dynamic = deepcopy(original_dynamic)
+    missing_dynamic["interaction_dynamic_id"] = (
+        "interaction-dynamic-bank-terms-parallel"
+    )
+    dynamics.append(missing_dynamic)
+
+    candidate = _load_example("story-scenes.reviewed.json")
+    occupied_scene_index = next(
+        index
+        for index, scene in enumerate(candidate["scenes"])
+        if original_dynamic["interaction_dynamic_id"]
+        in scene["interaction_guidance"]["completed_dynamic_ids"]
+    )
+    occupied_scene = candidate["scenes"][occupied_scene_index]
+    occupied_scene["interaction_guidance"]["source_dynamic_ids"].append(
+        missing_dynamic["interaction_dynamic_id"]
+    )
+    final_source_beat_id = missing_dynamic["source_beat_ids"][-1]
+    duplicated_function = "immediate_result"
+    final_source_beat = next(
+        beat
+        for beat in context.shared_data["story_beats"]["beats"]
+        if beat["beat_id"] == final_source_beat_id
+    )
+    final_source_beat["scene_functions"].append(duplicated_function)
+    occupied_scene["beat_realizations"][-1]["scene_functions"].append(
+        duplicated_function
+    )
+    split_scene = deepcopy(occupied_scene)
+    split_scene["scene_id"] = "scene-bank-offer-followup"
+    split_scene["included_beat_ids"] = [final_source_beat_id]
+    split_scene["beat_realizations"] = [
+        {
+            "beat_id": final_source_beat_id,
+            "scene_functions": [duplicated_function],
+        }
+    ]
+    split_scene["interaction_guidance"] = {
+        "interaction_mode": "none",
+        "source_dynamic_ids": [],
+        "completed_dynamic_ids": [],
+        "reason": "The structural split exists but is not yet assigned.",
+        "psychological_pressures": [],
+        "conversation_onset": None,
+        "exposure_boundary": deepcopy(
+            occupied_scene["interaction_guidance"]["exposure_boundary"]
+        ),
+        "observable_nonverbal_behavior": [],
+        "intended_change": None,
+    }
+    candidate["scenes"].insert(
+        occupied_scene_index + 1,
+        split_scene,
+    )
+    issues = [
+        {
+            "code": "duplicate_scene_function_realization",
+            "path": "scenes",
+            "message": "a beat scene function is realized more than once",
+            "entity_id": final_source_beat_id,
+            "severity": "error",
+        },
+        {
+            "code": "interaction_change_not_realized",
+            "path": "scenes",
+            "message": "one assigned scene must realize the intended change",
+            "entity_id": missing_dynamic["interaction_dynamic_id"],
+            "dynamic_id": missing_dynamic["interaction_dynamic_id"],
+            "related_scene_ids": [
+                occupied_scene["scene_id"],
+                split_scene["scene_id"],
+            ],
+            "severity": "error",
+        },
+    ]
+
+    plan = _scene_patch_repair_plan(context, candidate, issues)
+
+    assert plan["missing_dynamic_completions"][0][
+        "later_available_completion_scene_ids"
+    ] == [split_scene["scene_id"]]
+    assert plan["missing_dynamic_completions"][0][
+        "required_intended_change"
+    ] == missing_dynamic["intended_change"]
+    assert plan["duplicate_scene_functions"] == [
+        {
+            "beat_id": final_source_beat_id,
+            "scene_function": duplicated_function,
+            "scene_ids": [
+                occupied_scene["scene_id"],
+                split_scene["scene_id"],
+            ],
+            "required_occurrence_count": 1,
+        }
+    ]
+    authoritative = _scene_patch_authoritative_context(
+        context,
+        candidate,
+        issues,
+    )
+    assert {
+        dynamic["interaction_dynamic_id"]
+        for dynamic in authoritative["dynamics"]
+    } >= {
+        original_dynamic["interaction_dynamic_id"],
+        missing_dynamic["interaction_dynamic_id"],
+    }
+    normalized = deepcopy(candidate)
+    _normalize_scene_contract_drift(
+        beats=context.shared_data["story_beats"],
+        dynamics=context.shared_data["character_interaction_dynamics"],
+        scenes=normalized,
+    )
+    normalized_occupied = next(
+        scene
+        for scene in normalized["scenes"]
+        if scene["scene_id"] == occupied_scene["scene_id"]
+    )
+    normalized_split = next(
+        scene
+        for scene in normalized["scenes"]
+        if scene["scene_id"] == split_scene["scene_id"]
+    )
+    assert duplicated_function not in normalized_occupied[
+        "beat_realizations"
+    ][-1]["scene_functions"]
+    assert normalized_split["beat_realizations"][0][
+        "scene_functions"
+    ] == [duplicated_function]
+
+    step = AssembleStoryScenesStep()
+    step._failed_candidate = candidate
+    step._failed_candidate_context = context
+    step._failed_candidate_reason = "partial split remains invalid"
+    step._failed_issue_payloads = issues
+    provider = MockTextGenerationProvider(
+        [RuntimeError("stop after inspecting focused patch prompt")]
+    )
+    context.text_generation_provider = provider
+
+    with pytest.raises(
+        RuntimeError,
+        match="stop after inspecting focused patch prompt",
+    ):
+        step.run_with_prompt_revision(
+            context,
+            step._failed_candidate_reason,
+        )
+
+    retry_prompt = provider.requests[0].prompt
+    assert "DETERMINISTIC REPAIR TARGETS" in retry_prompt
+    assert '"interaction_mode": "none"' in retry_prompt
+    assert "changing IDs alone is ineffective" in retry_prompt
+    assert '"required_occurrence_count": 1' in retry_prompt
+    assert "Do not return an unchanged replacement" in retry_prompt
 
 
 def test_scene_patch_failure_reason_reaches_the_next_patch_prompt(

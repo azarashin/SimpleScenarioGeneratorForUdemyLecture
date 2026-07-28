@@ -285,6 +285,48 @@ def _normalize_scene_contract_drift(
                     participating_character_ids.append(character_id)
                     present.add(character_id)
 
+    function_occurrences: dict[
+        tuple[str, str],
+        list[tuple[int, dict[str, Any]]],
+    ] = {}
+    for scene_index, scene in enumerate(scene_items):
+        if not isinstance(scene, dict):
+            continue
+        for realization in scene.get("beat_realizations", []):
+            if not isinstance(realization, dict):
+                continue
+            beat_id = realization.get("beat_id")
+            scene_functions = realization.get("scene_functions")
+            if not isinstance(beat_id, str) or not isinstance(
+                scene_functions,
+                list,
+            ):
+                continue
+            for scene_function in scene_functions:
+                if isinstance(scene_function, str):
+                    function_occurrences.setdefault(
+                        (beat_id, scene_function),
+                        [],
+                    ).append((scene_index, realization))
+    for occurrences in function_occurrences.values():
+        if len(occurrences) != 2:
+            continue
+        (earlier_index, earlier), (later_index, later) = occurrences
+        earlier_functions = earlier["scene_functions"]
+        later_functions = later["scene_functions"]
+        if (
+            later_index != earlier_index + 1
+            or len(earlier_functions) <= 1
+            or len(later_functions) != 1
+        ):
+            continue
+        duplicated_function = later_functions[0]
+        earlier["scene_functions"] = [
+            scene_function
+            for scene_function in earlier_functions
+            if scene_function != duplicated_function
+        ]
+
 
 class _BeatFirstGenerationStep(Step):
     artifact_key: str
@@ -2641,6 +2683,8 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             f"{self._json(sorted(allowed_patch_scene_ids))}"
             "\n\nSTRUCTURED CURRENT VALIDATION ISSUES\n"
             f"{self._json(self._failed_issue_payloads)}"
+            "\n\nDETERMINISTIC REPAIR TARGETS\n"
+            f"{self._json(_scene_patch_repair_plan(context, candidate, self._failed_issue_payloads))}"
             "\n\nVALIDATION FAILURES AND NON-REGRESSION CONDITIONS\n"
             f"{self._format_failure_history()}\n\n"
             "Each scene_patch must identify an existing scene_id and provide its "
@@ -2654,8 +2698,16 @@ class AssembleStoryScenesStep(_BeatFirstGenerationStep):
             "than dropping source_dynamic_ids. Move an early completion to the "
             "completion_target.final_assigned_scene_id, or assign the dynamic to "
             "an appropriate candidate scene that realizes final_source_beat_id. "
+            "When a listed completion candidate currently has "
+            "interaction_mode=none, changing IDs alone is ineffective: switch it "
+            "to an active interaction mode and populate the complete active "
+            "guidance contract, because none-mode interaction content is "
+            "deterministically cleared. For every duplicate scene function listed "
+            "in the repair targets, retain it in exactly one realization and "
+            "remove it from the other listed scenes; every split realization must "
+            "still retain at least one declared scene function. "
             "Preserve source-beat-local participants and all valid beat "
-            "realizations."
+            "realizations. Do not return an unchanged replacement."
         )
         temperature = context.config.temperature_for(self.name)
         if isinstance(
@@ -3475,6 +3527,11 @@ def _scene_patch_authoritative_context(
             affected_scene_ids.add(entity_id)
         elif entity_id in beat_by_id:
             affected_beat_ids.add(entity_id)
+        affected_scene_ids.update(
+            scene_id
+            for scene_id in issue.get("related_scene_ids", [])
+            if scene_id in scene_by_id
+        )
         scene_index = _scene_index_from_issue_path(
             str(issue.get("path", ""))
         )
@@ -3519,6 +3576,121 @@ def _scene_patch_authoritative_context(
             for beat in beats
             if beat["beat_id"] in affected_beat_ids
         ],
+    }
+
+
+def _scene_patch_repair_plan(
+    context: StepContext,
+    candidate: dict[str, Any],
+    issues: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Describe exact repairable topology without inventing story content."""
+    scenes = candidate.get("scenes", [])
+    dynamics = context.shared_data["character_interaction_dynamics"][
+        "dynamics"
+    ]
+    dynamic_by_id = {
+        dynamic["interaction_dynamic_id"]: dynamic
+        for dynamic in dynamics
+    }
+    ledger_by_id = {
+        entry["dynamic_id"]: entry
+        for entry in _scene_interaction_coverage_ledger(
+            context,
+            candidate,
+        )["dynamics"]
+    }
+
+    completion_repairs: list[dict[str, Any]] = []
+    missing_dynamic_ids = list(
+        dict.fromkeys(
+            dynamic_id
+            for issue in issues
+            if issue.get("code") == "interaction_change_not_realized"
+            for dynamic_id in (
+                issue.get("dynamic_id") or issue.get("entity_id"),
+            )
+            if dynamic_id in dynamic_by_id
+        )
+    )
+    for dynamic_id in missing_dynamic_ids:
+        dynamic = dynamic_by_id[dynamic_id]
+        target = ledger_by_id[dynamic_id]["completion_target"]
+        final_source_beat_id = target["final_source_beat_id"]
+        final_beat_scenes = [
+            {
+                "scene_id": scene["scene_id"],
+                "interaction_mode": scene["interaction_guidance"][
+                    "interaction_mode"
+                ],
+                "source_dynamic_ids": scene["interaction_guidance"][
+                    "source_dynamic_ids"
+                ],
+                "completed_dynamic_ids": scene["interaction_guidance"].get(
+                    "completed_dynamic_ids",
+                    [],
+                ),
+            }
+            for scene in scenes
+            if final_source_beat_id in scene["included_beat_ids"]
+        ]
+        completion_repairs.append(
+            {
+                "dynamic_id": dynamic_id,
+                "final_source_beat_id": final_source_beat_id,
+                "current_final_assigned_scene_id": target[
+                    "final_assigned_scene_id"
+                ],
+                "occupied_by_dynamic_ids": target[
+                    "occupied_by_dynamic_ids"
+                ],
+                "later_available_completion_scene_ids": target[
+                    "later_available_completion_scene_ids"
+                ],
+                "final_source_beat_scene_states": final_beat_scenes,
+                "required_completed_dynamic_ids": [dynamic_id],
+                "required_intended_change": dynamic["intended_change"],
+                "required_outcome": (
+                    "Complete this dynamic exactly once in its final assigned "
+                    "scene. If an existing later empty scene is used, add the "
+                    "dynamic to source_dynamic_ids there and make that scene's "
+                    "interaction_mode active. Alternatively, move the occupying "
+                    "dynamic to the later scene and complete this dynamic in the "
+                    "current final assigned scene."
+                ),
+            }
+        )
+
+    duplicate_beat_ids = {
+        issue.get("entity_id")
+        for issue in issues
+        if issue.get("code") == "duplicate_scene_function_realization"
+        and isinstance(issue.get("entity_id"), str)
+    }
+    occurrences: dict[tuple[str, str], list[str]] = {}
+    for scene in scenes:
+        for realization in scene.get("beat_realizations", []):
+            beat_id = realization.get("beat_id")
+            if beat_id not in duplicate_beat_ids:
+                continue
+            for scene_function in realization.get("scene_functions", []):
+                occurrences.setdefault(
+                    (beat_id, scene_function),
+                    [],
+                ).append(scene["scene_id"])
+    duplicate_scene_functions = [
+        {
+            "beat_id": beat_id,
+            "scene_function": scene_function,
+            "scene_ids": scene_ids,
+            "required_occurrence_count": 1,
+        }
+        for (beat_id, scene_function), scene_ids in occurrences.items()
+        if len(scene_ids) > 1
+    ]
+    return {
+        "missing_dynamic_completions": completion_repairs,
+        "duplicate_scene_functions": duplicate_scene_functions,
     }
 
 
