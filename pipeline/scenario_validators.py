@@ -161,20 +161,81 @@ class StructuralBudgetValidator:
         contract_issues: list[str] = []
         prose_ratio_issues: list[str] = []
         subsections = context.outline_section.get("subsections", [])
-        budget = (
-            subsections[0].get("structural_budget")
-            if len(subsections) == 1
-            else None
-        )
-        if budget is None:
+        budgets = [
+            subsection.get("structural_budget")
+            for subsection in subsections
+        ]
+        if not budgets or any(budget is None for budget in budgets):
             return
-        if abs(
-            budget["dialogue_ratio"] + budget["narration_ratio"] - 1.0
-        ) > 0.001:
-            contract_issues.append(
-                f"{context.location} structural budget dialogue and narration "
-                "ratios must sum to 1.0"
+        concrete_budgets = [
+            budget for budget in budgets if budget is not None
+        ]
+        dialogue_ratio, narration_ratio = (
+            aggregate_structural_budget_ratios(
+                context.outline_section
             )
+        )
+        for index, budget in enumerate(concrete_budgets, start=1):
+            if abs(
+                budget["dialogue_ratio"]
+                + budget["narration_ratio"]
+                - 1.0
+            ) > 0.001:
+                contract_issues.append(
+                    f"{context.location} subsection {index} structural budget "
+                    "dialogue and narration ratios must sum to 1.0"
+                )
+
+        if len(concrete_budgets) == 1:
+            budget = concrete_budgets[0]
+            self._validate_single_subsection_contract(
+                context=context,
+                budget=budget,
+                contract_issues=contract_issues,
+            )
+
+        dialogue_characters = context.character_count("dialogue")
+        narration_characters = context.character_count("narration")
+        total_characters = dialogue_characters + narration_characters
+        if not total_characters:
+            _raise_validation_issues(contract_issues)
+            return
+        actual_dialogue_ratio = dialogue_characters / total_characters
+        actual_narration_ratio = narration_characters / total_characters
+        if (
+            abs(actual_dialogue_ratio - dialogue_ratio)
+            > self.ratio_tolerance
+        ):
+            prose_ratio_issues.append(
+                f"{context.location} dialogue ratio must be within "
+                f"{self.ratio_tolerance:.2f} of {dialogue_ratio:.2f}, "
+                f"got {actual_dialogue_ratio:.2f}"
+            )
+        if (
+            abs(actual_narration_ratio - narration_ratio)
+            > self.ratio_tolerance
+        ):
+            prose_ratio_issues.append(
+                f"{context.location} narration ratio must be within "
+                f"{self.ratio_tolerance:.2f} of {narration_ratio:.2f}, "
+                f"got {actual_narration_ratio:.2f}"
+            )
+        if contract_issues:
+            _raise_validation_issues(
+                [*contract_issues, *prose_ratio_issues]
+            )
+        _raise_validation_issues(
+            prose_ratio_issues,
+            locally_repairable=True,
+        )
+
+    @staticmethod
+    def _validate_single_subsection_contract(
+        *,
+        context: ScenarioSectionValidationContext,
+        budget: dict[str, Any],
+        contract_issues: list[str],
+    ) -> None:
         metrics = context.generated_section.get("structure_metrics")
         if metrics is None:
             contract_issues.append(
@@ -215,40 +276,44 @@ class StructuralBudgetValidator:
                 f"{budget['unresolved_elements_required']}, got {unresolved_count}"
             )
 
-        dialogue_characters = context.character_count("dialogue")
-        narration_characters = context.character_count("narration")
-        total_characters = dialogue_characters + narration_characters
-        if not total_characters:
-            _raise_validation_issues(contract_issues)
-            return
-        actual_dialogue_ratio = dialogue_characters / total_characters
-        actual_narration_ratio = narration_characters / total_characters
-        if (
-            abs(actual_dialogue_ratio - budget["dialogue_ratio"])
-            > self.ratio_tolerance
-        ):
-            prose_ratio_issues.append(
-                f"{context.location} dialogue ratio must be within "
-                f"{self.ratio_tolerance:.2f} of {budget['dialogue_ratio']:.2f}, "
-                f"got {actual_dialogue_ratio:.2f}"
-            )
-        if (
-            abs(actual_narration_ratio - budget["narration_ratio"])
-            > self.ratio_tolerance
-        ):
-            prose_ratio_issues.append(
-                f"{context.location} narration ratio must be within "
-                f"{self.ratio_tolerance:.2f} of {budget['narration_ratio']:.2f}, "
-                f"got {actual_narration_ratio:.2f}"
-            )
-        if contract_issues:
-            _raise_validation_issues(
-                [*contract_issues, *prose_ratio_issues]
-            )
-        _raise_validation_issues(
-            prose_ratio_issues,
-            locally_repairable=True,
+
+def aggregate_structural_budget_ratios(
+    outline_section: dict[str, Any],
+) -> tuple[float, float]:
+    """Return target-character-weighted prose ratios for a complete section."""
+    budgets = [
+        subsection.get("structural_budget")
+        for subsection in outline_section.get("subsections", [])
+    ]
+    if not budgets or any(budget is None for budget in budgets):
+        raise ValueError(
+            "Every subsection must define structural_budget to aggregate ratios"
         )
+    concrete_budgets = [
+        budget for budget in budgets if budget is not None
+    ]
+    weights = [
+        max(1, int(budget["target_characters"]))
+        for budget in concrete_budgets
+    ]
+    total_weight = sum(weights)
+    dialogue_ratio = sum(
+        weight * float(budget["dialogue_ratio"])
+        for budget, weight in zip(
+            concrete_budgets,
+            weights,
+            strict=True,
+        )
+    ) / total_weight
+    narration_ratio = sum(
+        weight * float(budget["narration_ratio"])
+        for budget, weight in zip(
+            concrete_budgets,
+            weights,
+            strict=True,
+        )
+    ) / total_weight
+    return dialogue_ratio, narration_ratio
 
 
 class StateChangeEvidenceValidator:

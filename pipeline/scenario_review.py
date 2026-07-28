@@ -17,6 +17,10 @@ from .prose_metadata_validation import (
     validate_no_production_notes,
 )
 from .scenario_quality import ScenarioBodyQualityChecker
+from .scenario_validators import (
+    StructuralBudgetValidator,
+    aggregate_structural_budget_ratios,
+)
 from .text_generation import (
     _scenario_section_response_schema,
     generate_json_with_optional_timeout,
@@ -30,6 +34,19 @@ class OutlineReviewUnitExhausted(RuntimeError):
 
 class SectionReviewUnitExhausted(RuntimeError):
     """Raised after one section review unit has exhausted local retries."""
+
+
+SECTION_END_STATE_AUTHORITY_CONTRACT = (
+    "\n- SECTION OUTLINE is authoritative about this section's temporal boundary. "
+    "For each subsection, start_state is already true before its prose and end_state "
+    "plus planned_state_updates.resulting_state_summary define how far the prose may "
+    "advance. Do not preview, execute, or report a later section's state change. When "
+    "a broad key-event description conflicts with the more specific end_state, "
+    "intended_change.observable_evidence, or resulting_state_summary, obey those "
+    "specific fields. Likewise, do not reject a current required event as a duplicate "
+    "solely because PREVIOUS REVIEWED SECTION accidentally previewed it; repair the "
+    "boundary according to the current and previous section outlines."
+)
 
 
 def _review_report_schema() -> dict[str, Any]:
@@ -1148,6 +1165,16 @@ class ReviewSectionsStep(Step):
             location = (section["chapter_no"], section["section_no"])
             outline_section = outline_by_location[location]
             previous_reviewed_section = reviewed[-1] if reviewed else None
+            previous_outline_section = (
+                outline_by_location[
+                    (
+                        previous_reviewed_section["chapter_no"],
+                        previous_reviewed_section["section_no"],
+                    )
+                ]
+                if previous_reviewed_section is not None
+                else None
+            )
             prompt = (
                 "Review and repair one completed scenario section. Return exactly one revised section. "
                 "The report must assess the revised section, and passed may be true only when no "
@@ -1155,6 +1182,7 @@ class ReviewSectionsStep(Step):
                 f"SCENARIO IDEA\n{json.dumps(context.shared_data['input']['scenario_idea'], ensure_ascii=False, indent=2)}\n\n"
                 f"CHARACTER PROFILES\n{json.dumps(context.shared_data['character_profiles'], ensure_ascii=False, indent=2)}\n\n"
                 f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
+                f"PREVIOUS SECTION OUTLINE\n{json.dumps(previous_outline_section, ensure_ascii=False, indent=2)}\n\n"
                 f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
                 f"GENERATED SECTION\n{json.dumps(section, ensure_ascii=False, indent=2)}\n\n"
                 "Check chronology and location continuity, speaker attribution, character voice, planning "
@@ -1182,6 +1210,7 @@ class ReviewSectionsStep(Step):
                 "Do not demand a dialogue count, fixed exchange sequence, greeting, "
                 "small talk, or repeated objection. Do not merely describe the repair."
                 f"{PRODUCTION_NOTE_PROMPT_CONTRACT}"
+                f"{SECTION_END_STATE_AUTHORITY_CONTRACT}"
             )
             reviewed_section, report, metrics = self._review_section_unit(
                 context=context,
@@ -1190,6 +1219,7 @@ class ReviewSectionsStep(Step):
                 location=location,
                 original_section=section,
                 outline_section=outline_section,
+                previous_outline_section=previous_outline_section,
                 previous_reviewed_section=previous_reviewed_section,
             )
             reviewed.append(reviewed_section)
@@ -1220,6 +1250,7 @@ class ReviewSectionsStep(Step):
         location: tuple[int, int],
         original_section: dict[str, Any],
         outline_section: dict[str, Any],
+        previous_outline_section: dict[str, Any] | None,
         previous_reviewed_section: dict[str, Any] | None,
     ) -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
         unit_key = f"chapter-{location[0]:03d}-section-{location[1]:03d}"
@@ -1291,9 +1322,12 @@ class ReviewSectionsStep(Step):
             f"SCENARIO IDEA\n{json.dumps(context.shared_data['input']['scenario_idea'], ensure_ascii=False, indent=2)}\n\n"
             f"CHARACTER PROFILES\n{json.dumps(context.shared_data['character_profiles'], ensure_ascii=False, indent=2)}\n\n"
             f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
+            f"PREVIOUS SECTION OUTLINE\n{json.dumps(previous_outline_section, ensure_ascii=False, indent=2)}\n\n"
             f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
             f"SECTION TO AUDIT\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
             f"{PRODUCTION_NOTE_PROMPT_CONTRACT}"
+            f"{SECTION_END_STATE_AUTHORITY_CONTRACT}"
+            f"{self._section_prose_balance_contract(outline_section, original_section)}"
         )
         audit_response = generate_json_with_optional_timeout(
             context.text_generation_provider,
@@ -1372,6 +1406,7 @@ class ReviewSectionsStep(Step):
             outline_section=outline_section,
             previous_reviewed_section=previous_reviewed_section,
             audit_report=audit_report,
+            previous_outline_section=previous_outline_section,
         )
         for attempt, phase in enumerate(phases, start=1):
             attempt_prompt = patch_prompt
@@ -1536,6 +1571,7 @@ class ReviewSectionsStep(Step):
         outline_section: dict[str, Any],
         previous_reviewed_section: dict[str, Any] | None,
         audit_report: dict[str, Any],
+        previous_outline_section: dict[str, Any] | None = None,
     ) -> str:
         return (
             "Repair a completed scenario section by returning a block-level patch. "
@@ -1543,9 +1579,11 @@ class ReviewSectionsStep(Step):
             "every original block that is not explicitly targeted.\n\n"
             f"AUDIT FINDINGS\n{json.dumps(audit_report, ensure_ascii=False, indent=2)}\n\n"
             f"SECTION OUTLINE\n{json.dumps(outline_section, ensure_ascii=False, indent=2)}\n\n"
+            f"PREVIOUS SECTION OUTLINE\n{json.dumps(previous_outline_section, ensure_ascii=False, indent=2)}\n\n"
             f"PREVIOUS REVIEWED SECTION\n{json.dumps(previous_reviewed_section, ensure_ascii=False, indent=2)}\n\n"
             f"ORIGINAL SECTION\n{json.dumps(original_section, ensure_ascii=False, indent=2)}"
             f"{cls._section_size_contract(context, original_section)}\n\n"
+            f"{cls._section_prose_balance_contract(outline_section, original_section)}\n\n"
             "PATCH RULES\n"
             "- block_replacements[].block_id must identify an existing ORIGINAL "
             "SECTION block cited by AUDIT FINDINGS.\n"
@@ -1568,6 +1606,7 @@ class ReviewSectionsStep(Step):
             "unspoken_material. Repair conversation onset through the planned concrete "
             "context without adding filler or a fixed number of turns."
             f"{PRODUCTION_NOTE_PROMPT_CONTRACT}"
+            f"{SECTION_END_STATE_AUTHORITY_CONTRACT}"
         )
 
     @staticmethod
@@ -1728,6 +1767,52 @@ class ReviewSectionsStep(Step):
             "findings[].block_ids. Every existing block not cited there must be copied "
             "byte-for-byte, including block_id, type, text, and speaker_id. Give every "
             "new block a new globally unique block_id."
+        )
+
+    @staticmethod
+    def _section_prose_balance_contract(
+        outline_section: dict[str, Any],
+        original_section: dict[str, Any],
+    ) -> str:
+        try:
+            dialogue_ratio, narration_ratio = (
+                aggregate_structural_budget_ratios(outline_section)
+            )
+        except ValueError:
+            return ""
+
+        dialogue_characters = sum(
+            not character.isspace()
+            for block in original_section["narrative_blocks"]
+            if block["type"] == "dialogue"
+            for character in block["text"]
+        )
+        narration_characters = sum(
+            not character.isspace()
+            for block in original_section["narrative_blocks"]
+            if block["type"] == "narration"
+            for character in block["text"]
+        )
+        total_characters = dialogue_characters + narration_characters
+        original_dialogue_ratio = (
+            dialogue_characters / total_characters
+            if total_characters
+            else 0.0
+        )
+        tolerance = StructuralBudgetValidator.ratio_tolerance
+        return (
+            "\n\nSECTION PROSE BALANCE CONTRACT\n"
+            f"The complete section targets dialogue_ratio={dialogue_ratio:.2f} "
+            f"and narration_ratio={narration_ratio:.2f}, each with tolerance "
+            f"{tolerance:.2f}. The original section dialogue ratio is "
+            f"{original_dialogue_ratio:.2f}.\n"
+            "The repaired section must remain inside both ratio bands. Preserve "
+            "dialogue blocks and psychologically motivated exchange unless a cited "
+            "defect requires changing their content. A factual-boundary finding does "
+            "not authorize converting all direct speech to narration. When removing "
+            "a repeated exchange, replace it with new dialogue that realizes this "
+            "section's own planned pressure, decision, consequence, or unresolved "
+            "question; do not add filler or a prescribed number of turns."
         )
 
     def _validate_reviewed_section(

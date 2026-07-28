@@ -1003,6 +1003,82 @@ def test_section_review_size_contract_includes_both_quality_ranges(
     assert "return the GENERATED SECTION verbatim" in contract
 
 
+def test_section_review_patch_preserves_dialogue_and_end_state_boundary(
+    make_context,
+) -> None:
+    context, _ = make_context()
+    budget = {
+        "target_characters": 1200,
+        "beat_count": 1,
+        "scene_count": 1,
+        "dialogue_ratio": 0.55,
+        "narration_ratio": 0.45,
+        "state_changes_required": 1,
+        "major_decisions_required": 0,
+        "unresolved_elements_required": 0,
+    }
+    outline = {
+        "subsections": [
+            {
+                "start_state": "The proposal exists.",
+                "end_state": "The contract remains unsigned.",
+                "planned_state_updates": {
+                    "resulting_state_summary": "The contract remains unsigned."
+                },
+                "structural_budget": budget,
+            }
+        ]
+    }
+    original = {
+        "narrative_blocks": [
+            {
+                "block_id": "n1",
+                "type": "narration",
+                "text": "They review the proposal.",
+                "speaker_id": None,
+            },
+            {
+                "block_id": "d1",
+                "type": "dialogue",
+                "text": "We have not signed it.",
+                "speaker_id": "c001",
+            },
+        ],
+        "state_updates": {"completed_event_ids": ["phase-1-beat-1"]},
+    }
+    prompt = ReviewSectionsStep._section_patch_prompt(
+        context=context,
+        original_section=original,
+        outline_section=outline,
+        previous_reviewed_section=None,
+        audit_report={"findings": []},
+        previous_outline_section={
+            "subsections": [
+                {
+                    "end_state": "Only the proposal exists.",
+                    "planned_state_updates": {
+                        "resulting_state_summary": (
+                            "Only the proposal exists."
+                        )
+                    },
+                }
+            ]
+        },
+    )
+
+    assert "SECTION PROSE BALANCE CONTRACT" in prompt
+    assert "dialogue_ratio=0.55" in prompt
+    assert "does not authorize converting all direct speech to narration" in prompt
+    assert "end_state" in prompt
+    assert "PREVIOUS SECTION OUTLINE" in prompt
+    assert "Only the proposal exists." in prompt
+    assert (
+        "do not preview, execute, or report a later section's state change"
+        in prompt.casefold()
+    )
+    assert "factual-boundary finding alone is not a reason" in prompt
+
+
 def test_section_review_without_findings_preserves_original_verbatim() -> None:
     original = {
         "chapter_no": 1,
